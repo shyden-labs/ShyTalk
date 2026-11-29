@@ -31,7 +31,12 @@ beforeAll(async () => {
   ({ env: local, dispose } = await localDev());
   provider = await issuer(inject('idTokenKeys'));
   auth = createAuth(settings, { database: local.DB, googleKeys: provider.keys, appleKeys: provider.keys });
-  signInEnv = { ...settings, DB: local.DB, SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+  signInEnv = {
+    ...settings,
+    DB: local.DB,
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  };
   env = { ENVIRONMENT_NAME: 'dev', DB: local.DB, SHYDESK_CALLBACK_SECRET: SECRET } as unknown as ShyDeskCallbackEnv;
 });
 

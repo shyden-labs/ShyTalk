@@ -57,6 +57,7 @@ const HOLDING_TEXT: Record<string, (locale: Locale) => string> = {
   'h1 span': () => 'Talk',
   'p.badge': (locale) => t(locale, 'holding.comingSoon'),
   'p.tagline': (locale) => t(locale, 'site.tagline'),
+  'p.roadmap-invite': (locale) => t(locale, 'holding.roadmapInvite'),
 };
 
 /** What each selector holds on the site as it should be; `holding` while the holding page is open. */
@@ -156,30 +157,32 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
               : lang
           : selector === VIEWPORT_TAG && name === 'content'
             ? VIEWPORT
-            : selector === '[role="progressbar"]' && name === 'aria-valuenow'
-              ? '57'
-              : selector === 'footer a[data-support]' && name === 'href'
-                ? localePath(locale, SUPPORT_PATH)
-                : selector.startsWith('shydesk-support[view=') && name === 'lang'
-                  ? (picked?.locale ?? locale)
-                  : selector === 'shydesk-support'
-                    ? ((
-                        {
-                          product: 'shytalk',
-                          view:
-                            visited.at(-1)?.includes('/ticket') === true
-                              ? 'ticket'
-                              : visited.at(-1)?.includes('/appeal') === true
-                                ? 'appeal'
-                                : 'contact',
-                          lang: locale,
-                        } as Record<string, string>
-                      )[name] ?? null)
-                    : selector === 'script[src$="/embed.js"]' && name === 'src'
-                      ? `${SHYDESK}/embed.js`
-                      : selector === ROADMAP_BUTTON && name === 'aria-expanded'
-                        ? String(panelOpen)
-                        : null,
+            : (selector === 'a.roadmap-link' || selector === 'main a[data-roadmap]') && name === 'href'
+              ? localePath(locale, '/roadmap')
+              : selector === '[role="progressbar"]' && name === 'aria-valuenow'
+                ? '57'
+                : selector === 'footer a[data-support]' && name === 'href'
+                  ? localePath(locale, SUPPORT_PATH)
+                  : selector.startsWith('shydesk-support[view=') && name === 'lang'
+                    ? (picked?.locale ?? locale)
+                    : selector === 'shydesk-support'
+                      ? ((
+                          {
+                            product: 'shytalk',
+                            view:
+                              visited.at(-1)?.includes('/ticket') === true
+                                ? 'ticket'
+                                : visited.at(-1)?.includes('/appeal') === true
+                                  ? 'appeal'
+                                  : 'contact',
+                            lang: locale,
+                          } as Record<string, string>
+                        )[name] ?? null)
+                      : selector === 'script[src$="/embed.js"]' && name === 'src'
+                        ? `${SHYDESK}/embed.js`
+                        : selector === ROADMAP_BUTTON && name === 'aria-expanded'
+                          ? String(panelOpen)
+                          : null,
       ),
     isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])'),
     text: (selector) => {
@@ -211,7 +214,9 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     roadmapDrawing: () => Promise.resolve({ scheme, covered: [], seeThrough: [], lowContrast: [] }),
     menuLive: () => Promise.resolve(wantedLive(locale, 420, menuOpen)),
     tap: (selector) => {
-      if (selector === ROADMAP_BUTTON) {
+      if (selector === 'a.roadmap-link') {
+        picked = { path: localePath(locale, '/roadmap'), lang: langTag(locale) };
+      } else if (selector === ROADMAP_BUTTON) {
         panelOpen = !panelOpen;
       } else if (selector === `${ROADMAP_PANEL} button.close`) {
         panelOpen = false;
@@ -237,7 +242,8 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     type: () => Promise.resolve(),
     waitForText: () => Promise.resolve(),
     // The site shows no closed-testing link (shyden-labs/ShyTalk#411).
-    visibleLinks: () => Promise.resolve(0),
+    // The holding page's invitation to the roadmap (shyden-labs/ShyTalk#407); no closed-testing link (#411).
+    visibleLinks: (name) => Promise.resolve(name === t(locale, 'holding.roadmapLink') ? 1 : 0),
     links: () => Promise.resolve(0),
     count: (selector) =>
       Promise.resolve(
@@ -280,12 +286,14 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Counted from its Playwright twin's 18 checks (shyden-labs/ShyTalk#273, less the contact's two, #333); confirmed against CI's smoke-totals.
   // The language menu (shyden-labs/ShyTalk#332) replaces the switch's two with seven: shut, opened, axe, shut, at a
   // phone's width, the picked page and its language; to be confirmed on CI.
+  // Five more (shyden-labs/ShyTalk#407): the invitation shown and worded, its link shown and aimed, and a press landing on
+  // the roadmap; counted, to be confirmed on CI.
   "the holding page shows ShyTalk's brand, the language menu and the hellos,": {
-    en: 23,
-    id: 23,
-    th: 23,
-    vi: 23,
-    'zh-Hans': 23,
+    en: 28,
+    id: 28,
+    th: 28,
+    vi: 28,
+    'zh-Hans': 28,
   },
   // Two per page: its title is not empty, and its preview is as wanted (shyden-labs/ShyTalk#198).
   // Four more each for the support and ticket pages (#37), to be confirmed on CI's smoke-totals.
@@ -344,10 +352,9 @@ describe('the iPhone cases', () => {
   );
 
   it.each(cases('the home page answers').map((c) => [c.title, c] as const))(
-    '%s: fails on a hidden or wrong heading, a closed-testing link or a roadmap link',
+    '%s: fails on a hidden or wrong heading, a closed-testing link or a missing roadmap link',
     async (_, c) => {
       const lang = langOf(c.title);
-      const roadmap = t(LOCALE[lang] ?? 'en', 'home.roadmap');
       await expect(c.run(safari(lang, { isVisible: (selector) => Promise.resolve(selector.startsWith('nav')) }))).rejects.toThrow(
         'no visible top heading',
       );
@@ -363,7 +370,17 @@ describe('the iPhone cases', () => {
       await expect(
         c.run(safari(lang, { text: (selector) => (selector === 'main' ? Promise.resolve('the form only') : shown(selector)) })),
       ).rejects.toThrow('no privacy.accountH');
-      await expect(c.run(safari(lang, { links: (name) => Promise.resolve(name === roadmap ? 1 : 0) }))).rejects.toThrow();
+      // #407: the home's roadmap link missing, or aimed elsewhere, fails.
+      const aimed = page.attribute.bind(page);
+      for (const href of [null, '/elsewhere']) {
+        await expect(
+          c.run(
+            safari(lang, {
+              attribute: (selector, name) => (selector === 'main a[data-roadmap]' ? Promise.resolve(href) : aimed(selector, name)),
+            }),
+          ),
+        ).rejects.toThrow();
+      }
     },
   );
 
@@ -536,11 +553,13 @@ describe('the iPhone cases', () => {
                 ? VIEWPORT
                 : selector === SUPPORT_LINK
                   ? localePath(locale, SUPPORT_PATH)
-                  : tapped.at(-1)?.startsWith('details.lang-switch a') === true
-                    ? next
-                    : tapped.length === 0
-                      ? lang
-                      : legalLocale(locale),
+                  : selector === 'main a[data-roadmap]'
+                    ? localePath(locale, '/roadmap')
+                    : tapped.at(-1)?.startsWith('details.lang-switch a') === true
+                      ? next
+                      : tapped.length === 0
+                        ? lang
+                        : legalLocale(locale),
             ),
           tap: (selector) => {
             tapped.push(selector);
@@ -583,9 +602,11 @@ describe('the iPhone cases', () => {
             ? VIEWPORT
             : selector === SUPPORT_LINK
               ? localePath(LOCALE[langOf(c.title)] ?? 'en', SUPPORT_PATH)
-              : tapped
-                ? 'fr'
-                : lang,
+              : selector === 'main a[data-roadmap]'
+                ? localePath(LOCALE[langOf(c.title)] ?? 'en', '/roadmap')
+                : tapped
+                  ? 'fr'
+                  : lang,
         ),
     });
     await expect(c.run(page)).rejects.toThrow(/'fr'/);
@@ -1242,10 +1263,11 @@ describe('the iPhone holding-page cases (shyden-labs/ShyTalk#261, #273)', () => 
     expect(holding.map(([title]) => langOf(title))).toEqual(Object.keys(LOCALE));
   });
 
-  it.each(holding)('%s: opens the holding page', async (title, c) => {
+  it.each(holding)('%s: opens the holding page, and again for its roadmap link', async (title, c) => {
     const page = safari(langOf(title));
     await c.run(page);
-    expect(page.visited).toEqual([`${PREFIX[langOf(title)] ?? '?'}/holding`]);
+    // Opened, then opened again for the press on its roadmap link (shyden-labs/ShyTalk#407).
+    expect(page.visited).toEqual([`${PREFIX[langOf(title)] ?? '?'}/holding`, `${PREFIX[langOf(title)] ?? '?'}/holding`]);
   });
 
   it.each(holding)('%s: fails on anything but 200', async (title, c) => {

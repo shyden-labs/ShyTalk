@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | Đã đăng nhập. Số mã khôi phục còn lại: {count}. | Logged in. Remaining recovery codes: {count} . |
 | holding.building | The ShyTalk app is being built now. | Ứng dụng ShyTalk đang được xây dựng. | The ShyTalk app is currently under development. |
 | holding.comingSoon | Coming soon | Sắp ra mắt | Coming soon |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | Theo dõi chặng đường đến ngày ra mắt của ShyTalk, luôn được cập nhật theo tiến độ công việc. | Follow ShyTalk's journey to launch, staying updated on its progress. |
+| holding.roadmapLink | See the roadmap | Xem lộ trình phát triển | View the development roadmap. |
 | language.label | Language | Ngôn ngữ | Language |
 | language.beta | beta translation | bản dịch beta | beta translation |
 | support.title | Support | Hỗ trợ | Support |
