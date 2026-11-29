@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { main, announceOrigin } from '../../scripts/announce-ui.ts';
-import { DOOR_SECRET_HEADER, SITE_PASSWORD_HEADER } from '../../packages/environment/index.ts';
+import { DOOR_SECRET_HEADER } from '../../packages/environment/index.ts';
 
 /**
  * The deploy's announcement (plan 4 Task 8, shyden-labs/ShyTalk#81; Shyden's
@@ -42,7 +42,6 @@ const settings = {
   ANNOUNCE_ENVIRONMENT: 'dev',
   ANNOUNCE_SECRET: 'fresh-secret',
   DOOR_SECRET: 'the-door-secret',
-  SITE_PASSWORD: 'the-site-password',
 };
 
 describe('announce-ui', () => {
@@ -74,7 +73,8 @@ describe('announce-ui', () => {
     const headers = new Headers(fake.calls[0]?.init?.headers);
     expect(headers.get('authorization')).toBe('Bearer fresh-secret');
     expect(headers.get(DOOR_SECRET_HEADER)).toBe('the-door-secret');
-    expect(headers.get(SITE_PASSWORD_HEADER)).toBe('the-site-password');
+    // shyden-labs/ShyTalk#314: no site password any more; the bearer token and the door secret are all it sends.
+    expect([...headers.keys()].sort()).toEqual(['authorization', DOOR_SECRET_HEADER].sort());
     expect(lines).toEqual(['announce-ui: dev announced UI version 6']);
   });
 
@@ -112,7 +112,7 @@ describe('announce-ui', () => {
     await main([], prodSettings, prodHolding(undefined), fake.fetch, () => undefined);
     expect(fake.calls[0]?.url).toBe('https://shytalk.app/api/app/live/announce');
     expect(new Headers(fake.calls[0]?.init?.headers).has(DOOR_SECRET_HEADER)).toBe(false);
-    expect(new Headers(fake.calls[0]?.init?.headers).has(SITE_PASSWORD_HEADER)).toBe(false);
+    expect([...new Headers(fake.calls[0]?.init?.headers).keys()]).toEqual(['authorization']);
   });
 
   it.each(['dev', 'test'])('fails naming DOOR_SECRET when %s has none, calling nothing', async (environment) => {
@@ -123,19 +123,19 @@ describe('announce-ui', () => {
     expect(fake.calls).toEqual([]);
   });
 
-  // shyden-labs/ShyTalk#262: dev and test ask for the site password; the announce already uses the bearer token.
-  it.each(['dev', 'test'])('fails naming SITE_PASSWORD when %s has none, calling nothing', async (environment) => {
-    const fake = fakeFetch(new Response(null, { status: 200 }));
-    await expect(
-      main(
+  // shyden-labs/ShyTalk#314: dev and test ask for no site password, so the announce needs none.
+  it.each(['dev', 'test'])('announces on %s with no SITE_PASSWORD set', async (environment) => {
+    const fake = fakeFetch(new Response(JSON.stringify({ announced: 6 }), { status: 200 }));
+    expect(
+      await main(
         [],
         { ANNOUNCE_ENVIRONMENT: environment, ANNOUNCE_SECRET: 'fresh-secret', DOOR_SECRET: 'door' },
         read,
         fake.fetch,
         () => undefined,
       ),
-    ).rejects.toThrow(`announce-ui: missing SITE_PASSWORD, which ${environment} needs`);
-    expect(fake.calls).toEqual([]);
+    ).toBe(0);
+    expect(fake.calls).toHaveLength(1);
   });
 
   it('fails naming the status and the error when the Worker refuses', async () => {
@@ -193,7 +193,7 @@ describe('announce-ui', () => {
 });
 
 describe('waiting for the fresh secret to go live (shyden-labs/ShyTalk#154)', () => {
-  const settings = { ANNOUNCE_ENVIRONMENT: 'dev', ANNOUNCE_SECRET: 'fresh-secret', DOOR_SECRET: 'door', SITE_PASSWORD: 'password' };
+  const settings = { ANNOUNCE_ENVIRONMENT: 'dev', ANNOUNCE_SECRET: 'fresh-secret', DOOR_SECRET: 'door' };
   const unauthorized = (): Response => Response.json({ error: 'unauthorized' }, { status: 401 });
   const announced = (): Response => Response.json({ announced: 7 }, { status: 200 });
 

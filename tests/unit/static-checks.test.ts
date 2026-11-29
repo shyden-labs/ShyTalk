@@ -147,7 +147,7 @@ describe('ci.yml', () => {
       { name: 'Smoke', run: '|', if: CODE },
       {
         name: 'List the tests each browser should run',
-        run: 'SMOKE_DOOR_SECRET=list SMOKE_SITE_PASSWORD=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json',
+        run: 'SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json',
         if: `\${{ !cancelled() && ${CODE} }}`,
       },
       {

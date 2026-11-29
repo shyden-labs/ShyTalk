@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handle, type WebEnv } from '../../workers/web/src/web.ts';
-import { DOOR_SECRET_HEADER, SITE_PASSWORD_HEADER } from '../../packages/environment/index.ts';
+import { DOOR_SECRET_HEADER } from '../../packages/environment/index.ts';
 import { renewSessionCookie } from '../../workers/web/src/app/renew-session-cookie.ts';
 
 vi.mock('../../workers/web/src/app/renew-session-cookie.ts', () => ({
@@ -17,7 +17,6 @@ vi.mock('../../workers/web/src/app/renew-session-cookie.ts', () => ({
  */
 
 const SECRET = 'the-door-secret';
-const PASSWORD = 'the-site-password';
 
 /** A D1 stand-in marked `dev`: the marker check passes and nothing else is asked of it on these routes. */
 const db = {
@@ -29,7 +28,6 @@ const db = {
 const base: WebEnv = {
   ENVIRONMENT_NAME: 'dev',
   DOOR_SECRET: SECRET,
-  SITE_PASSWORD: PASSWORD,
   DB: db,
   ASSETS: { fetch: () => Promise.resolve(new Response('page')) },
 };
@@ -44,8 +42,7 @@ const signInReady: WebEnv = {
   SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
 };
 
-const get = (path: string): Request =>
-  new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET, [SITE_PASSWORD_HEADER]: PASSWORD } });
+const get = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });
 
 describe('the app API renews the session cookie', () => {
   it.each(['/api/app/health', '/api/app/unknown'])('passes %s through the renewal, with the request and the answer', async (path) => {

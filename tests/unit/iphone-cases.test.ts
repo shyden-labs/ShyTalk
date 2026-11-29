@@ -815,7 +815,8 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     vi.useFakeTimers({ now: 1700000000000 });
     vi.stubEnv('TEST_MAILBOX_PASSWORD', 'secret');
     vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
-    vi.stubEnv('SMOKE_SITE_PASSWORD', 'site-password');
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+    vi.stubEnv('SMOKE_DEV_PASS', 'the-dev-pass');
     vi.stubEnv('SMOKE_SHYDESK_CALLBACK_SECRET', 'shydesk-secret');
     sent = [];
     // The app's sign-in names the member; ShyDesk's suspension is applied (#343 AC2).
@@ -883,7 +884,9 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
       'https://dev.example/api/app/sign-in/recovery-code',
       'https://dev.example/api/shydesk/callback',
     ]);
-    expect(new Headers(sent[0]?.init.headers).get('authorization')).toBe(`Basic ${btoa('shytalk:site-password')}`);
+    // shyden-labs/ShyTalk#314: DEV's door takes the run's machine pass in its header; no site password is sent.
+    expect(new Headers(sent[0]?.init.headers).get('x-dev-pass')).toBe('the-dev-pass');
+    expect(new Headers(sent[0]?.init.headers).get('authorization')).toBeNull();
     expect(JSON.parse(sent[0]?.init.body as string)).toEqual({ email: address, code: 'APP2-CD34-EF56-GH78' });
     const suspension = JSON.parse(sent[1]?.init.body as string) as { subject_user_id: string };
     expect(suspension.subject_user_id).toBe('u-iphone');
@@ -1014,11 +1017,20 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await expect(run(page)).rejects.toThrow('Something else');
   });
 
-  it('fails naming SMOKE_SITE_PASSWORD when the phone run gives none, asking nothing of DEV (#343)', async () => {
-    vi.stubEnv('SMOKE_SITE_PASSWORD', undefined);
+  it('fails naming SMOKE_DEV_PASS when the phone run gives DEV none, asking nothing of DEV (shyden-labs/ShyTalk#314)', async () => {
+    vi.stubEnv('SMOKE_DEV_PASS', undefined);
     const { page } = accountPages();
-    await expect(run(page)).rejects.toThrow('SMOKE_SITE_PASSWORD is unset');
+    await expect(run(page)).rejects.toThrow('SMOKE_DEV_PASS is unset');
     expect(sent).toEqual([]);
+  });
+
+  it('sends no DEV pass to TEST, which has no DEV door (shyden-labs/ShyTalk#314)', async () => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'test');
+    vi.stubEnv('SMOKE_DEV_PASS', undefined);
+    const { page } = accountPages();
+    await run(page);
+    expect(new Headers(sent[0]?.init.headers).has('x-dev-pass')).toBe(false);
+    expect(new Headers(sent[0]?.init.headers).has('authorization')).toBe(false);
   });
 
   it.each([

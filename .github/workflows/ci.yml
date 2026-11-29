@@ -209,17 +209,15 @@ jobs:
         run: |
           SMOKE_DOOR_SECRET=$(openssl rand -hex 32)
           export SMOKE_DOOR_SECRET
-          SMOKE_SITE_PASSWORD=$(openssl rand -hex 32)
-          export SMOKE_SITE_PASSWORD
           npm run test:smoke
       # One suite, run unchanged on every target (shyden-labs/ShyTalk#109): the package's one-suite prints
       # each browser's total and fails on any difference, skip, unlisted run or untagged group-only test.
       # Both steps run after a red smoke too, so the totals always print.
       # The shared package's checks (shyden-labs/ShyTalk#239) need the tests listed per browser; listing
-      # starts no server, but the config refuses to load without its two values, so placeholders are given.
+      # starts no server, but the config refuses to load without its door secret, so a placeholder is given.
       - name: List the tests each browser should run
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
-        run: SMOKE_DOOR_SECRET=list SMOKE_SITE_PASSWORD=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json
+        run: SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json
       - name: One-suite checks over the desktop browsers
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
         run: node_modules/.bin/one-suite --group desktop=chromium,firefox,webkit,msedge --list test-results/smoke-list.json --report test-results/smoke-report.json --assertions test-results/smoke-assertions.json

@@ -2,10 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
 import { isAppApi, readyForSignIn } from '../../workers/web/src/app/router.ts';
-import { DOOR_SECRET_HEADER, SITE_PASSWORD_HEADER, type D1Like } from '../../packages/environment/index.ts';
+import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
 
 /** The dev and test site password (shyden-labs/ShyTalk#262), given in its header as the app gives it beside a bearer token. */
-const PASSWORD = 'the-site-password';
 
 /**
  * The app's API door (plan 4 Task 1, shyden-labs/ShyTalk#74): `/api/app/*`
@@ -24,14 +23,12 @@ function env(environment: WebEnv['ENVIRONMENT_NAME']): WebEnv {
   return {
     ENVIRONMENT_NAME: environment,
     DOOR_SECRET: SECRET,
-    SITE_PASSWORD: PASSWORD,
     DB: marked(environment),
     ASSETS: { fetch: () => Promise.resolve(new Response('page')) },
   };
 }
 
-const get = (path: string): Request =>
-  new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET, [SITE_PASSWORD_HEADER]: PASSWORD } });
+const get = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });
 
 describe('/api/app/*', () => {
   it.each(['dev', 'test', 'prod'] as const)('health answers 200 naming %s, never cached', async (environment) => {
@@ -58,7 +55,7 @@ describe('/api/app/*', () => {
     const response = await handle(
       new Request('https://site.example.test/api/app/health', {
         method: 'POST',
-        headers: { [DOOR_SECRET_HEADER]: SECRET, [SITE_PASSWORD_HEADER]: PASSWORD },
+        headers: { [DOOR_SECRET_HEADER]: SECRET },
       }),
       env('dev'),
     );
@@ -103,7 +100,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request(`https://site.example.test${path}`, {
       method: 'POST',
       body,
-      headers: { [DOOR_SECRET_HEADER]: SECRET, [SITE_PASSWORD_HEADER]: PASSWORD },
+      headers: { [DOOR_SECRET_HEADER]: SECRET },
     });
 
   it.each(['/api/app/sign-in/google', '/api/app/sign-in/apple'])(
@@ -131,7 +128,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request('https://site.example.test/api/app/email/start', {
       method: 'POST',
       body: JSON.stringify({ email: 'new@example.test', purpose: 'sign-up', locale: 'en' }),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, [SITE_PASSWORD_HEADER]: PASSWORD, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
     });
   /** As `ready`, with a database whose send-limit insert changes nothing, so a start that passes the switch answers 429. */
   const limited = (SIGNUPS_OPEN: string): WebEnv => ({

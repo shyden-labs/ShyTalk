@@ -38,7 +38,6 @@ function setup(
   const env: WebEnv = {
     ENVIRONMENT_NAME: environment,
     DOOR_SECRET: DOOR,
-    SITE_PASSWORD: 'the-site-password',
     ROADMAP_WEBHOOK_SECRET: HOOK_SECRET,
     DB: db(environment),
     ASSETS: {
@@ -180,8 +179,9 @@ describe('POST /hooks/github on DEV', () => {
   });
 });
 
-describe('the password still guards every other address on DEV', () => {
-  it('asks for the password at /hooks/github/other', async () => {
+// shyden-labs/ShyTalk#314: DEV's door is the gate; behind it no address asks for a password.
+describe('every other address on DEV', () => {
+  it('serves /hooks/github/other from the pages, never the webhook, asking for no password', async () => {
     const { env, told, assets } = setup('dev');
     const request = new Request('https://site.example.test/hooks/github/other', {
       method: 'POST',
@@ -189,16 +189,15 @@ describe('the password still guards every other address on DEV', () => {
       body: issueEvent(),
     });
     const answer = await handle(request, env);
-    expect(answer.status).toBe(401);
-    expect(answer.headers.get('www-authenticate')).toMatch(/^Basic /u);
+    expect(answer.headers.get('www-authenticate')).toBeNull();
     expect(told).toEqual([]);
-    expect(assets).toEqual([]);
+    expect(assets).toEqual(['/hooks/github/other']);
   });
 });
 
 describe('POST /hooks/github on production', () => {
   it('reaches the roadmap while production holds', async () => {
-    const { env, told } = setup('prod', { HOLDING: 'true', DOOR_SECRET: undefined, SITE_PASSWORD: undefined });
+    const { env, told } = setup('prod', { HOLDING: 'true', DOOR_SECRET: undefined });
     const request = new Request('https://site.example.test/hooks/github', {
       method: 'POST',
       headers: { 'x-github-event': 'issues', 'x-hub-signature-256': signed(issueEvent()) },

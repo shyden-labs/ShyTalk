@@ -12,10 +12,10 @@ import { MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 // tsconfig with the DOM lib).
 vi.stubEnv('PHONE_BASE_URL', 'https://phone.example.test');
 vi.stubEnv('SMOKE_CDP_ENDPOINT', 'http://127.0.0.1:9');
-vi.stubEnv('SMOKE_SITE_PASSWORD', 'site-pw');
+vi.stubEnv('SMOKE_DEV_PASS', 'the-dev-pass');
 const configUrl = new URL('../smoke/oneplus.config.ts', import.meta.url).href;
 const { default: config } = (await import(/* @vite-ignore */ configUrl)) as {
-  default: { timeout?: number; use?: { httpCredentials?: unknown } };
+  default: { timeout?: number; use?: { httpCredentials?: unknown; storageState?: unknown } };
 };
 
 describe('the OnePlus phone config', () => {
@@ -29,7 +29,24 @@ describe('the OnePlus phone config', () => {
     expect(config.timeout).toBeGreaterThan(MAIL_CEILING_MS);
   });
 
-  it('answers the site’s password box with the run’s site password (shyden-labs/ShyTalk#262)', () => {
-    expect(config.use?.httpCredentials).toEqual({ username: 'shytalk', password: 'site-pw' });
+  // shyden-labs/ShyTalk#314: DEV's door lets in only a DEV pass and no environment asks for a site password, so
+  // Chrome starts holding the run's machine pass as the door's own cookie, for the address's host alone.
+  it('starts Chrome holding the run’s DEV pass as the door’s cookie, and answers no password box', () => {
+    expect(config.use?.httpCredentials).toBeUndefined();
+    expect(config.use?.storageState).toEqual({
+      cookies: [
+        {
+          name: '__Host-devpass',
+          value: 'the-dev-pass',
+          domain: 'phone.example.test',
+          path: '/',
+          expires: -1,
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    });
   });
 });

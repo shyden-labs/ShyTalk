@@ -11,7 +11,10 @@ import { promisify } from 'node:util';
 import { IPHONE_CASES } from './iphone-cases.ts';
 import { APPIUM_LOG, capabilities, WDA_LOCAL_PORT, type PhoneDeps } from './run.ts';
 import { safariPage, type WebDriverCall } from './safari.ts';
-import { SITE_USER } from '../../packages/environment/index.ts';
+import { machinePass } from '../../scripts/dev-pass/machine-pass.ts';
+
+/** The Keychain account every ShyTalk secret on this Mac is kept under. */
+const KEYCHAIN_ACCOUNT = 'shytalk';
 
 const exec = promisify(execFile);
 
@@ -174,23 +177,19 @@ export function realDeps(): PhoneDeps {
       ]);
       return stdout.trim();
     },
-    async sitePassword(environment) {
-      // Shyden stores it (2026-11-20 ruling, shyden-labs/ShyTalk#262); like the mailbox's, it goes nowhere but this
-      // process's environment.
-      const { stdout } = await exec('security', [
-        'find-generic-password',
-        '-s',
-        `shytalk-${environment}-site-password`,
-        '-a',
-        SITE_USER,
-        '-w',
-      ]);
-      return stdout.trim();
+    async devPass(host) {
+      // DEV's door lets in only a DEV pass (shyden-labs/ShyTalk#314): the Mac swaps the Access service token kept in
+      // its Keychain (set by scripts/dev-secret.ts) for a machine pass; it goes nowhere but this process's environment.
+      const read = async (service: string): Promise<string> =>
+        (await exec('security', ['find-generic-password', '-s', service, '-a', KEYCHAIN_ACCOUNT, '-w'])).stdout.trim();
+      const id = await read('shytalk-ci-dev-access-client-id');
+      const secret = await read('shytalk-ci-dev-access-client-secret');
+      return machinePass(host, id, secret);
     },
     async devSecret(service) {
       // Copies of DEV's GitHub environment secrets, kept on this Mac only, set by scripts/dev-secret.ts
       // (shyden-labs/ShyTalk#379, #386).
-      const { stdout } = await exec('security', ['find-generic-password', '-s', service, '-a', SITE_USER, '-w']);
+      const { stdout } = await exec('security', ['find-generic-password', '-s', service, '-a', KEYCHAIN_ACCOUNT, '-w']);
       return stdout.trim();
     },
     async forward() {

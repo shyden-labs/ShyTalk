@@ -24,7 +24,6 @@ import { FULL_NAME_WIDTH, nextLocale, wantedLive, type MenuLive } from '../suppo
 import { MILESTONES, boardDelivery, linePattern, stateEndings, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
 import { smokeShydeskSecret, smokeWebhookSecret } from '../smoke/targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
-import { SITE_USER } from '../../packages/environment/index.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
@@ -794,16 +793,20 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     // A ShyDesk suspension blocks the member (tests/smoke/site.spec.ts, #343 AC2): the app's sign-in names the member,
     // ShyDesk's signed delivery suspends them, and the sign-in page then says so and links the appeal page.
     const base = process.env.PHONE_BASE_URL;
-    const gate = `Basic ${btoa(`${SITE_USER}:${sitePassword()}`)}`;
+    const door = doorPass();
     const viaApp = await fetch(new URL('/api/app/sign-in/recovery-code', base), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: gate },
+      headers: { 'content-type': 'application/json', ...door },
       body: JSON.stringify({ email: address, code: appCode }),
     });
     check.equal(viaApp.status, 200);
     const { userId } = (await viaApp.json()) as { userId: string };
     const suspension = suspensionDelivery(smokeShydeskSecret(), userId, Math.floor(Date.now() / 1000));
-    const delivered = await fetch(new URL('/api/shydesk/callback', base), { method: 'POST', ...suspension });
+    const delivered = await fetch(new URL('/api/shydesk/callback', base), {
+      method: 'POST',
+      ...suspension,
+      headers: { ...suspension.headers, ...door },
+    });
     check.equal(delivered.status, 200);
     await page.goto('/sign-in');
     await page.tap('#use-recovery-code');
@@ -821,11 +824,15 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
   },
 );
 
-/** DEV's site password, given to the phone run as SMOKE_SITE_PASSWORD; failing by name when none is given. */
-function sitePassword(): string {
-  const given = process.env.SMOKE_SITE_PASSWORD ?? '';
-  if (given === '') throw new Error("SMOKE_SITE_PASSWORD is unset: the app sign-in cannot pass DEV's password");
-  return given;
+/**
+ * The header DEV's door lets a machine in with: the run's machine pass, given as SMOKE_DEV_PASS (shyden-labs/ShyTalk#314);
+ * failing by name when DEV has none. TEST and production have no DEV door, so they get no header.
+ */
+function doorPass(): Record<string, string> {
+  if (process.env.SITE_ENVIRONMENT !== 'dev') return {};
+  const given = process.env.SMOKE_DEV_PASS ?? '';
+  if (given === '') throw new Error("SMOKE_DEV_PASS is unset: the app sign-in cannot pass DEV's door");
+  return { 'x-dev-pass': given };
 }
 
 const NOTICE = '#recovery-pending';

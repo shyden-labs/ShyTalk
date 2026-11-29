@@ -152,23 +152,14 @@ describe('deploy-release', () => {
     expect(step).not.toContain('secret put DOOR_SECRET --env $TARGET');
   });
 
-  // shyden-labs/ShyTalk#262: TEST asks for the site password, PROD never does.
-  it('puts the site password on TEST only, after the door secret, failing by name when test lacks it', () => {
-    const step = deployStep();
-    const door = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put DOOR_SECRET --env test ||');
-    const missing = step.indexOf('if [ -z $SITE_PASSWORD ]; then');
-    const put = step.indexOf(
-      'printf %s $SITE_PASSWORD | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put SITE_PASSWORD --env test ||',
-    );
-    const testEnd = step.indexOf('fi', put);
-    const announce = step.indexOf('node scripts/announce-ui.ts');
-    expect(door).toBeGreaterThan(-1);
-    expect(missing).toBeGreaterThan(door);
-    expect(put).toBeGreaterThan(missing);
-    expect(announce).toBeGreaterThan(testEnd);
-    expect(step).toContain('SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}');
-    expect(step).not.toContain('secret put SITE_PASSWORD --env prod');
-    expect(step).not.toContain('secret put SITE_PASSWORD --env $TARGET');
+  // shyden-labs/ShyTalk#314: DEV's door checks the DEV pass and TEST is open, so no workflow puts a site password
+  // or the old partner pass key anywhere.
+  it('no workflow puts SITE_PASSWORD or DEV_PASS_SECRET', () => {
+    for (const file of ['.github/workflows/ci.yml', '.github/workflows/deploy-dev.yml', '.github/workflows/deploy-release.yml']) {
+      const text = readFileSync(file, 'utf8');
+      expect(text, file).not.toContain('SITE_PASSWORD');
+      expect(text, file).not.toContain('DEV_PASS_SECRET');
+    }
   });
 
   // Plan 4 Task 8 (shyden-labs/ShyTalk#81): as on DEV, last, a fresh masked
