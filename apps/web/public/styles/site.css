@@ -196,6 +196,31 @@ main:has(.holding) {
   font-size: 1.125rem;
 }
 
+/* The invitation to the roadmap (shyden-labs/ShyTalk#407): a line, then an amber button as bright as the badge, at
+   least 44px tall for a finger; #2a1600 on #ffb020 reads at 10:1. */
+.roadmap-invite {
+  margin: 0.75rem 0 0;
+  max-width: 32rem;
+  color: #ddd8ff;
+}
+.roadmap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 999px;
+  background: #ffb020;
+  color: #2a1600;
+  font-weight: 800;
+  text-decoration: none;
+}
+.roadmap-link:hover {
+  background: #ffc24d;
+}
+.roadmap-link:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
 /* The bubbles sit in a stage tall enough that a float of 8px keeps each inside it. */
 .hellos {
   position: relative;
@@ -777,19 +802,40 @@ shydesk-support {
   cursor: pointer;
 }
 
-.roadmap svg.bar {
+/* The one bar (shyden-labs/ShyTalk#408): tall and rounded, filled in the hellos' colours, its percent inside it on a
+   navy chip that reads at 17:1 over any part of the bar. */
+.roadmap .bar {
+  position: relative;
+  height: 2.5rem;
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 2px var(--roadmap-edge);
+}
+
+.roadmap .bar svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: 12px;
-  border-radius: 999px;
+  height: 100%;
 }
 
 .roadmap .bar-track {
   fill: var(--roadmap-edge);
 }
 
-.roadmap .bar-done {
-  fill: var(--roadmap-bubble);
+.roadmap .bar-percent {
+  position: absolute;
+  top: 50%;
+  left: 0.375rem;
+  transform: translateY(-50%);
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: #16123a;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 .roadmap .bar-words {

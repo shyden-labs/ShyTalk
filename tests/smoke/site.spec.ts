@@ -122,7 +122,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // The home page, then each footer legal link from it (shyden-labs/ShyTalk#56 AC4; #180: one journey, as both opened
   // the home page first). A legal page in a language without its own text is the English page with an English footer,
   // so the next link in this language is found back on the home page.
-  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
+  test(`${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
     const refusals = cspRefusals(page);
@@ -140,7 +140,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     // No way into closed testing until it collects requests (shyden-labs/ShyTalk#411): neither the home nor the menu.
     await expect.soft(page.getByRole('link', { name: t(locale, 'home.apply') })).toHaveCount(0);
     await expect.soft(page.getByRole('navigation').getByRole('link', { name: t(locale, 'menu.closedTesting') })).toHaveCount(0);
-    await expect.soft(page.getByRole('link', { name: t(locale, 'home.roadmap') })).toHaveCount(0);
+    // The full home invites visitors to the roadmap too (shyden-labs/ShyTalk#407).
+    await expect
+      .soft(page.getByRole('main').getByRole('link', { name: t(locale, 'home.roadmap') }))
+      .toHaveAttribute('href', localePath(locale, '/roadmap'));
     const home = await new AxeBuilder({ page }).analyze();
     expect.soft(home.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3).
@@ -227,6 +230,13 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const tagline = page.locator('p.tagline');
     await expect.soft(tagline).toBeVisible();
     await expect.soft(tagline).toHaveText(t(locale, 'site.tagline'));
+    // The holding page invites visitors to follow the roadmap (shyden-labs/ShyTalk#407).
+    const invite = page.locator('p.roadmap-invite');
+    await expect.soft(invite).toBeVisible();
+    await expect.soft(invite).toHaveText(t(locale, 'holding.roadmapInvite'));
+    const roadmapLink = page.getByRole('link', { name: t(locale, 'holding.roadmapLink'), exact: true });
+    await expect.soft(roadmapLink).toBeVisible();
+    await expect.soft(roadmapLink).toHaveAttribute('href', localePath(locale, '/roadmap'));
     expect
       .soft(
         await page
@@ -251,6 +261,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const narrow = await menuLive(page);
     expect.soft(narrow, "the menu at a phone's width").toEqual(wantedLive(locale, narrow.width, false));
     await menuPicks(page, locale, `/${nextLocale(locale)}/`);
+    // The invitation leads to the roadmap by a real press (shyden-labs/ShyTalk#407).
+    await page.goto(`${prefix}/holding`, { waitUntil: 'load' });
+    await page.getByRole('link', { name: t(locale, 'holding.roadmapLink'), exact: true }).click();
+    await expect.soft(page).toHaveURL(new RegExp(`${localePath(locale, '/roadmap')}$`, 'u'));
     expect(refusals).toEqual([]);
   });
 
@@ -354,6 +368,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const endings = stateEndings(locale);
     expect.soft(labels.filter((label) => !endings.some((ending) => label.endsWith(ending)))).toEqual([]);
     await expect.soft(page.locator('.bar-words')).toHaveText(linePattern(locale, 'roadmap.bar'));
+    // The bar reads as progress (shyden-labs/ShyTalk#408): a progress bar valued at its words' percent, written inside it.
+    const percent = /\d+/.exec((await page.locator('.bar-words').textContent()) ?? '')?.[0] ?? 'none';
+    const bar = page.getByRole('progressbar');
+    await expect.soft(bar).toHaveAttribute('aria-valuenow', percent);
+    await expect.soft(bar.locator('.bar-percent')).toHaveText(`${percent}%`);
     // Worded in the browser's own zone, named, as the page's own code words it.
     const updated = page.locator('#roadmap-updated');
     const readAt = (await updated.getAttribute('data-read-at')) ?? '';

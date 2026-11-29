@@ -145,7 +145,9 @@
   },
   "holding": {
     "building": "Ứng dụng ShyTalk đang được xây dựng.",
-    "comingSoon": "Sắp ra mắt"
+    "comingSoon": "Sắp ra mắt",
+    "roadmapInvite": "Theo dõi chặng đường đến ngày ra mắt của ShyTalk, luôn được cập nhật theo tiến độ công việc.",
+    "roadmapLink": "Xem lộ trình phát triển"
   },
   "support": {
     "title": "Hỗ trợ",

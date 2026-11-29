@@ -90,6 +90,8 @@ const LANGUAGES = [
 const HOLDING_LINES = [
   ['p.badge', 'holding.comingSoon'],
   ['p.tagline', 'site.tagline'],
+  // The invitation to the roadmap (shyden-labs/ShyTalk#407).
+  ['p.roadmap-invite', 'holding.roadmapInvite'],
 ] as const;
 
 /** Playwright's `getByRole('navigation')` and `getByRole('heading', { level: 1 })`, as CSS. */
@@ -199,7 +201,7 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
   return [
     counted(
-      `${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
+      `${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
       async (page, check) => {
         // Each goto starts the console afresh, so the refusals are gathered before each, and checked once at the end,
         // as Playwright checks the whole test's once.
@@ -231,7 +233,7 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             check.equal(await page.links(t(locale, 'menu.closedTesting')), 0);
           },
           async () => {
-            check.equal(await page.links(t(locale, 'home.roadmap')), 0);
+            check.equal(await page.attribute('main a[data-roadmap]', 'href'), localePath(locale, '/roadmap'));
           },
           async () => {
             check.deepEqual(await page.axeViolations(), []);
@@ -304,6 +306,8 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           check.ok(await page.isVisible(selector), `no visible ${selector}`);
           check.equal(await page.text(selector), t(locale, key), selector);
         }
+        check.ok((await page.visibleLinks(t(locale, 'holding.roadmapLink'))) > 0, 'no visible roadmap link');
+        check.equal(await page.attribute('a.roadmap-link', 'href'), localePath(locale, '/roadmap'));
         check.deepEqual(
           await page.rows('ul.hellos > li', ['lang']),
           HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]),
@@ -323,6 +327,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         check.deepEqual(narrow, wantedLive(locale, narrow.width, false), "the menu at a phone's width");
         // A tap's navigation keeps the console's refusals since the last goto, so this reads the picked page's too.
         await menuPicks(page, check, locale, `/${nextLocale(locale)}/`);
+        // The invitation leads to the roadmap by a real tap (shyden-labs/ShyTalk#407).
+        await page.goto(`${prefix}/holding`);
+        await page.tap('a.roadmap-link');
+        check.ok((await page.url()).endsWith(localePath(locale, '/roadmap')), 'the roadmap link did not open the roadmap');
         check.deepEqual(await page.cspRefusals(), []);
       },
     ),
@@ -437,6 +445,15 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           },
           async () => {
             check.match(await page.text('.bar-words'), linePattern(locale, 'roadmap.bar'));
+          },
+          // The bar reads as progress (shyden-labs/ShyTalk#408): valued at its words' percent, written inside it.
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.attribute('[role="progressbar"]', 'aria-valuenow'), percent);
+          },
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.text('[role="progressbar"] .bar-percent'), `${percent}%`);
           },
           async () => {
             check.equal(await page.text('#roadmap-updated'), updatedLine(facts?.readAt ?? '', pageWords(locale), locale, facts?.zone));
