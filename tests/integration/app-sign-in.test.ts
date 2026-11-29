@@ -28,7 +28,12 @@ beforeAll(async () => {
   ({ env: local, dispose } = await localDev());
   provider = await issuer(inject('idTokenKeys'));
   auth = createAuth(settings, { database: local.DB, googleKeys: provider.keys, appleKeys: provider.keys });
-  env = { ...settings, DB: local.DB, SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+  env = {
+    ...settings,
+    DB: local.DB,
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  };
 });
 
 afterAll(async () => {

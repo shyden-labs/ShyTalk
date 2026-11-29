@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | เข้าสู่ระบบแล้ว รหัสกู้คืนที่เหลือ: {count} | Logged in. Remaining recovery codes: {count} |
 | holding.building | The ShyTalk app is being built now. | แอป ShyTalk กำลังอยู่ระหว่างการสร้าง | The ShyTalk app is currently under development. |
 | holding.comingSoon | Coming soon | เปิดตัวเร็ว ๆ นี้ | Launching soon. |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | ติดตามเส้นทางสู่การเปิดตัวของ ShyTalk ซึ่งอัปเดตตามความคืบหน้าของงานเสมอ | Follow the road to ShyTalk's launch, with updates constantly being provided as the project progresses. |
+| holding.roadmapLink | See the roadmap | ดูโรดแมป | See the roadmap. |
 | language.label | Language | ภาษา | language |
 | language.beta | beta translation | คำแปลเวอร์ชันเบต้า | Beta version translation |
 | support.title | Support | ฝ่ายช่วยเหลือ | Support team |

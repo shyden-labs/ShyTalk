@@ -41,6 +41,7 @@ const signInReady: WebEnv = {
   GOOGLE_CLIENT_IDS: 'g',
   APPLE_AUDIENCES: 'a',
   SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
 };
 
 const get = (path: string): Request =>

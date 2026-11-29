@@ -111,8 +111,9 @@ export default defineConfig({
     extraHTTPHeaders: { [DOOR_SECRET_HEADER]: secret },
     httpCredentials: { username: SITE_USER, password },
   },
-  // Locally no Cloudflare sets the connecting address, so every request would share SIGN_IN_LIMIT's one 'unknown' key
-  // (10 a minute); each browser gets its own documentation-range address (RFC 5737) to stay inside it.
+  // Locally no Cloudflare sets the connecting address, so every request would share one 'unknown' address in the sign-in
+  // limits (60 a minute, 10 per account; shyden-labs/ShyTalk#400); each browser gets its own documentation-range address
+  // (RFC 5737) to stay inside them.
   // Each browser's project comes from the shared package (shyden-labs/ShyTalk#239): a real desktop browser, no
   // phone emulation.
   projects: desktopProjects(SMOKE_TARGETS).map((project, index) => ({

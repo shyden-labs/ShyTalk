@@ -1,32 +1,24 @@
 /* The ShyTalk site's styles (plan 3 Task 1): plain CSS, no framework. */
+/* One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the holding home's navy brand look whatever
+   the visitor's light or dark setting, so no colour-scheme query swaps these. Brand tokens: brand/README.md. */
 :root {
-  --ink: #1d2433;
-  --paper: #ffffff;
-  --accent: #2f6fdb;
-  --muted: #5b6475;
-  --error: #b3261e;
-  color-scheme: light dark;
-  /* The roadmap's colours (shyden-labs/ShyTalk#321 AC3), used further down. */
-  --roadmap-field: #dfe8fb;
-  --roadmap-faint: #a9bdee;
-  --roadmap-line: #c9962b;
-  --roadmap-bubble: #6d4fd8;
-  --roadmap-on-bubble: #ffffff;
-  --roadmap-surface: #ffffff;
-  --roadmap-edge: #d3dbe8;
-  --roadmap-dashed: #6a738b;
-  --roadmap-done: #1a7f5a;
-  --roadmap-typing: #2a2350;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e8ecf4;
-    --paper: #121621;
-    --accent: #8fb4ff;
-    --muted: #a9b2c3;
-    --error: #ffb4ab;
-  }
+  --ink: #ffffff;
+  --paper: #16123a;
+  --accent: #a78bfa;
+  --muted: #c9c3f2;
+  --error: #ffb4ab;
+  color-scheme: dark;
+  /* The roadmap's colours (shyden-labs/ShyTalk#321 AC3), on the navy, used further down. */
+  --roadmap-field: #1f1a4d;
+  --roadmap-faint: #463d8a;
+  --roadmap-line: #ffb020;
+  --roadmap-bubble: #a78bfa;
+  --roadmap-on-bubble: #16123a;
+  --roadmap-surface: #241e57;
+  --roadmap-edge: #3a3270;
+  --roadmap-dashed: #a59ddb;
+  --roadmap-done: #20c4b0;
+  --roadmap-typing: #f1edff;
 }
 
 * {
@@ -35,7 +27,7 @@
 
 body {
   margin: 0;
-  font-family: system-ui, sans-serif;
+  font-family: Outfit, system-ui, sans-serif;
   line-height: 1.5;
   color: var(--ink);
   background: var(--paper);
@@ -80,7 +72,8 @@ main {
 }
 
 .brand {
-  font-weight: 700;
+  color: var(--ink);
+  font-weight: 800;
   font-size: 1.25rem;
   text-decoration: none;
 }
@@ -196,6 +189,31 @@ main:has(.holding) {
   font-size: 1.125rem;
 }
 
+/* The invitation to the roadmap (shyden-labs/ShyTalk#407): a line, then an amber button as bright as the badge, at
+   least 44px tall for a finger; #2a1600 on #ffb020 reads at 10:1. */
+.roadmap-invite {
+  margin: 0.75rem 0 0;
+  max-width: 32rem;
+  color: #ddd8ff;
+}
+.roadmap-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 1.25rem;
+  border-radius: 999px;
+  background: #ffb020;
+  color: #2a1600;
+  font-weight: 800;
+  text-decoration: none;
+}
+.roadmap-link:hover {
+  background: #ffc24d;
+}
+.roadmap-link:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
 /* The bubbles sit in a stage tall enough that a float of 8px keeps each inside it. */
 .hellos {
   position: relative;
@@ -500,21 +518,6 @@ shydesk-support {
  * The roadmap (shyden-labs/ShyTalk#321 AC3): the conversation of milestones Shyden approved on #319. The page's policy
  * refuses style attributes, so every place and colour is set here, by class.
  */
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --roadmap-field: #17203a;
-    --roadmap-faint: #33457a;
-    --roadmap-line: #e2b54d;
-    --roadmap-bubble: #b3a1ff;
-    --roadmap-on-bubble: #121621;
-    --roadmap-surface: #1a2030;
-    --roadmap-edge: #323c54;
-    --roadmap-dashed: #8a93a8;
-    --roadmap-done: #6fd6a8;
-    --roadmap-typing: #f1edff;
-  }
-}
 
 .roadmap {
   display: grid;

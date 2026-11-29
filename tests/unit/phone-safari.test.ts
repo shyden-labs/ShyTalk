@@ -1,3 +1,4 @@
+import { SITE_LOOK } from '../support/site-look.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
@@ -277,6 +278,13 @@ describe('safariPage: reading the page', () => {
     const fake = appium({}, [drawing]);
     await expect(safariPage(fake.call, 's1', BASE).roadmapDrawing()).resolves.toEqual(drawing);
     expect(lastScript(fake).script).toBe(`return (${ROADMAP_DRAWING})();`);
+  });
+
+  it('reads the page look with the shared in-page reader, and answers what it found (shyden-labs/ShyTalk#410)', async () => {
+    const look = { background: 'rgb(22, 18, 58)', font: 'Outfit' };
+    const fake = appium({}, [look]);
+    await expect(safariPage(fake.call, 's1', BASE).siteLook()).resolves.toEqual(look);
+    expect(lastScript(fake).script).toBe(`return (${SITE_LOOK})();`);
   });
 
   it.each(['light', 'dark'] as const)(

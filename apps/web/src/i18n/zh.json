@@ -145,7 +145,9 @@
   },
   "holding": {
     "building": "ShyTalk 应用正在开发中。",
-    "comingSoon": "即将推出"
+    "comingSoon": "即将推出",
+    "roadmapInvite": "关注 ShyTalk 的通往发布之路，随着工作进展持续更新。",
+    "roadmapLink": "查看路线图"
   },
   "support": {
     "title": "帮助与支持",
