@@ -86,11 +86,13 @@ async function awaitNewSecret(
   print(
     `announce-ui: ${environment} answered 401: waiting for the new announce secret to go live, for up to ${String(SECRET_CEILING_MS / 1000)} s`,
   );
-  let response = refused;
-  while (response.status === 401 && now() - started < SECRET_CEILING_MS) {
-    await wait(SECRET_LOOK_MS); // NOSONAR: a poll, each look waits for the one before, and a stated ceiling fails naming the cause (#245)
-    response = await ask(); // NOSONAR: a poll, each look waits for the one before, and a stated ceiling fails naming the cause (#245)
-  }
+  // A poll: each look waits for the one before, and the stated ceiling fails naming the cause (#245).
+  const lookAgain = async (answer: Response): Promise<Response> => {
+    if (answer.status !== 401 || now() - started >= SECRET_CEILING_MS) return answer;
+    await wait(SECRET_LOOK_MS);
+    return lookAgain(await ask());
+  };
+  const response = await lookAgain(refused);
   if (response.status === 401) {
     const last = await body(response);
     const error = typeof last?.['error'] === 'string' ? ` ${last['error']}` : '';
@@ -116,6 +118,13 @@ export async function main(
 ): Promise<number> {
   if (args.length > 0) throw new Error('usage: node scripts/announce-ui.ts (no arguments; the deploy sets ANNOUNCE_* in the environment)');
   const { environment, headers } = announceSettings(env);
+  // shyden-labs/ShyTalk#331 (Shyden 2026-11-23): while the environment holds, every address answers the holding
+  // page, the announce included, and no app can be open, so there is nothing to tell and the release carries on.
+  const site = JSON.parse(read(SITE_CONFIG)) as { env?: Record<string, { vars?: Record<string, unknown> }> };
+  if (site.env?.[environment]?.vars?.['HOLDING'] === 'true') {
+    print('production holds: no app can be open, so nothing to tell');
+    return 0;
+  }
   const url = `${announceOrigin(read, environment)}/api/app/live/announce`;
   const ask = (): Promise<Response> => send(url, { method: 'POST', headers });
 

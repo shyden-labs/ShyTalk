@@ -75,7 +75,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ steps.node.outputs.version }}
-          cache: 'npm'
       - run: node scripts/npm-ci.ts
       # ShyTalk's dev deploy (shyden-labs/ShyTalk#44; decisions 216, 217): the
       # dev origin Worker `shytalk-dev` on the Non-Prod account, the website's
@@ -97,6 +96,10 @@ jobs:
           DEV_PASS_SECRET: ${{ secrets.DEV_PASS_SECRET }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TOTP_KEY: ${{ secrets.TOTP_KEY }}
+          ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}
+          SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}
+          ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
+          SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
         run: |
           if ! grep -qE '^(apps/web/|workers/web/|migrations/|packages/environment/|packages/mail/|packages/ui-document/|manifests/|scripts/publish-ui\.ts$|scripts/announce-ui\.ts$|package-lock\.json$|\.github/workflows/deploy-dev\.yml$)' changed-files.txt; then
             echo "Nothing deployable changed, so dev deploys nothing."
@@ -108,6 +111,9 @@ jobs:
             "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --dry-run --env dev --outdir "$RUNNER_TEMP/web" || { echo "::error title=deploy-dev failed::workers/web did not bundle"; exit 1; }
             exit 0
           fi
+          # The sign-up switch (shyden-labs/ShyTalk#314): this environment's SIGNUPS_OPEN variable becomes the
+          # Worker's var; nothing is changed without exactly true or false.
+          case "$SIGNUPS_OPEN" in true|false) ;; *) echo "::error title=SIGNUPS_OPEN missing::Set SIGNUPS_OPEN to true or false in the dev environment variables (shyden-labs/ShyTalk#314)."; exit 1 ;; esac
           # Plan 4 Task 2 (shyden-labs/ShyTalk#75, decisions 219, 220): the
           # database exists, is migrated and is marked `dev` before the Worker
           # deploys, or the site answers 503 to everyone. Only Wrangler's
@@ -136,7 +142,7 @@ jobs:
           # dev already serves that document.
           ui_db=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info shytalk-dev --env dev --json | jq -er '.uuid') || { echo "::error title=deploy-dev failed::the shytalk-dev id could not be read"; exit 1; }
           (cd "$GITHUB_WORKSPACE" && UI_ENVIRONMENT=dev UI_DATABASE_NAME=shytalk-dev UI_DATABASE_ID="$ui_db" UI_PUBLISHED_BY=ci:deploy-dev node scripts/publish-ui.ts) || { echo "::error title=deploy-dev failed::the UI document was not published"; exit 1; }
-          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env dev || { echo "::error title=deploy-dev failed::workers/web did not deploy"; exit 1; }
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env dev --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" || { echo "::error title=deploy-dev failed::workers/web did not deploy"; exit 1; }
           if [ -z "$DOOR_SECRET" ]; then
             echo "::error title=DOOR_SECRET missing::Set DOOR_SECRET in the dev environment (decision 216); until then the dev origin refuses every request."
             exit 1
@@ -171,6 +177,27 @@ jobs:
             exit 1
           fi
           printf '%s' "$TOTP_KEY" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put TOTP_KEY --env dev || { echo "::error title=deploy-dev failed::the dev authenticator key was not set"; exit 1; }
+          # shyden-labs/ShyTalk#321: the roadmap reads the board as its
+          # read-only App (#320), whose key is kept in the dev environment.
+          if [ -z "$ROADMAP_APP_KEY" ]; then
+            echo "::error title=ROADMAP_APP_KEY missing::Set ROADMAP_APP_KEY in the dev environment (shyden-labs/ShyTalk#320); until then the dev roadmap cannot read the board."
+            exit 1
+          fi
+          printf '%s' "$ROADMAP_APP_KEY" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put ROADMAP_APP_KEY --env dev || { echo "::error title=deploy-dev failed::the dev roadmap App key was not set"; exit 1; }
+          # shyden-labs/ShyTalk#320: the roadmap believes only a webhook
+          # delivery signed with this secret, kept in the dev environment.
+          if [ -z "$ROADMAP_WEBHOOK_SECRET" ]; then
+            echo "::error title=ROADMAP_WEBHOOK_SECRET missing::Set ROADMAP_WEBHOOK_SECRET in the dev environment (shyden-labs/ShyTalk#320); until then the dev roadmap believes no webhook delivery."
+            exit 1
+          fi
+          printf '%s' "$ROADMAP_WEBHOOK_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put ROADMAP_WEBHOOK_SECRET --env dev || { echo "::error title=deploy-dev failed::the dev roadmap webhook secret was not set"; exit 1; }
+          # shyden-labs/ShyTalk#310: ShyTalk believes only a ShyDesk punishment
+          # delivery signed with this secret, kept in the dev environment.
+          if [ -z "$SHYDESK_CALLBACK_SECRET" ]; then
+            echo "::error title=SHYDESK_CALLBACK_SECRET missing::Set SHYDESK_CALLBACK_SECRET in the dev environment (shyden-labs/ShyTalk#310); until then dev believes no ShyDesk punishment."
+            exit 1
+          fi
+          printf '%s' "$SHYDESK_CALLBACK_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put SHYDESK_CALLBACK_SECRET --env dev || { echo "::error title=deploy-dev failed::the dev ShyDesk callback secret was not set"; exit 1; }
           # Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07): last,
           # every open app hears the newest UI version. Each deploy makes a
           # fresh announce secret, puts it in the Worker and calls the Worker

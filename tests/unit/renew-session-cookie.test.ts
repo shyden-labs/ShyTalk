@@ -48,6 +48,10 @@ const request = (cookie?: string): Request =>
 const sessionCookies = (response: Response, name: string): string[] =>
   response.headers.getSetCookie().filter((cookie) => cookie.startsWith(`${name}=`));
 
+// The first session cookie in a process pays one-off warm-up (Better Auth's context, the signing key's import);
+// paid once here at module load, in a world of its own, so no test body pays it (shyden-labs/ShyTalk#328).
+await signedIn(world());
+
 describe('renewSessionCookie', () => {
   it('re-sets the session cookie of a signed-in request with a fresh 400-day life, keeping the answer', async () => {
     const w = world();
@@ -123,7 +127,9 @@ describe('renewSessionCookie', () => {
   it('leaves a WebSocket upgrade as it is', async () => {
     const w = world();
     const { pair } = await signedIn(w);
-    const upgrade = { status: 101 } as Response;
+    // A Worker answers an upgrade with a real 101 Response; Node's own Response refuses 101 in its constructor, so a
+    // real one is made and given the upgrade's status.
+    const upgrade = Object.defineProperty(new Response(null), 'status', { value: 101 });
     expect(await renewSessionCookie(request(pair), upgrade, w.auth)).toBe(upgrade);
   });
 });

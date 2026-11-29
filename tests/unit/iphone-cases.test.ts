@@ -2,13 +2,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
 import { countingCheck } from '../phones/check.ts';
-import { LANGUAGE_NAMES, LOCALES, langTag, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { nextLocale, wantedLive } from '../support/language-menu.ts';
+import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
+import { SMOKE_APPEAL_TOKEN, SMOKE_TICKET_TOKEN } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { wantedFacts } from '../support/holding-facts.ts';
 import { legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
-import { SUPPORT_EMAIL } from '../../apps/web/src/site.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, wantedPreview } from '../support/link-preview.ts';
+import { MILESTONES, boardDelivery, type RoadmapFacts } from '../support/roadmap-page.ts';
+import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
+import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
 /**
  * Each case of the iPhone copy checks what its Playwright twin checks
@@ -77,51 +82,168 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 const DEV = (JSON.parse(readFileSync('workers/web/wrangler.json', 'utf8')) as { env: { dev: { vars: { SITE_ORIGIN: string } } } }).env.dev
   .vars.SITE_ORIGIN;
 
+/** The footer's support link (shyden-labs/ShyTalk#37 AC3). */
+const SUPPORT_LINK = 'footer a[data-support]';
+
+/** The ShyDesk the dev build embeds, from the Worker's settings (shyden-labs/ShyTalk#37). */
+const SHYDESK = (JSON.parse(readFileSync('workers/web/wrangler.json', 'utf8')) as { env: { dev: { vars: { SHYDESK_ORIGIN: string } } } })
+  .env.dev.vars.SHYDESK_ORIGIN;
+
+/** The roadmap page's milestone buttons and its one panel (shyden-labs/ShyTalk#321). */
+const ROADMAP_BUTTON = '.map button.spot';
+const ROADMAP_PANEL = '#roadmap-panel';
+const ROADMAP_H1 = 'h1, [role="heading"][aria-level="1"]';
+const READ_AT = '2026-11-24T23:49:00.000Z';
+
+/** The roadmap page as an iPhone in Jakarta reads it: eleven milestones, the first done, the board read once. */
+function roadmapFacts(locale: Locale, over: Partial<RoadmapFacts> = {}): RoadmapFacts {
+  const labels = Array.from({ length: MILESTONES }, (_, index) =>
+    index === 0
+      ? `Groundwork, ${t(locale, 'roadmap.labelDone')}`
+      : `Milestone ${String(index + 1)}, ${t(locale, 'roadmap.labelNotStarted')}`,
+  );
+  return { labels, readAt: READ_AT, zone: 'Asia/Jakarta', fits: true, version: 1, socket: 'open', marked: false, ...over };
+}
+
+/** The roadmap page's lines, by selector, as the page words them (shyden-labs/ShyTalk#321). */
+const ROADMAP_TEXT: Record<string, (locale: Locale) => string> = {
+  'h1, [role="heading"][aria-level="1"]': (locale) => t(locale, 'roadmap.heading'),
+  '.bar-words': (locale) => t(locale, 'roadmap.bar').replace('{percent}', '57'),
+  '#roadmap-updated': (locale) => updatedLine(READ_AT, pageWords(locale), locale, 'Asia/Jakarta'),
+  '#roadmap-panel h2': () => 'Groundwork',
+  '#roadmap-panel h3': (locale) => t(locale, 'roadmap.brings'),
+};
+
 /** Safari showing the site as it should be, in `lang`; `broken` replaces one answer. */
-function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { visited: string[] } {
+function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { visited: string[]; appearances: string[] } {
   const locale = LOCALE[lang] ?? 'en';
   const visited: string[] = [];
+  const appearances: string[] = [];
   let onLegalPage = false;
+  // The language menu (shyden-labs/ShyTalk#332): a tap on its button opens or shuts it, a tap on a language opens the
+  // same page in that language, which the address and `<html lang>` then show.
+  let menuOpen = false;
+  let picked: { path: string; lang: string; locale?: Locale } | null = null;
+  // The roadmap page (shyden-labs/ShyTalk#321): a tap on a milestone opens its panel, again or on Close shuts it.
+  let panelOpen = false;
+  let marked = false;
+  // The phone's appearance (shyden-labs/ShyTalk#364): what the drawing check then reads it in.
+  let scheme = 'light';
+  const onRoadmap = (): boolean => visited.at(-1)?.endsWith('/roadmap') === true;
   return {
     visited,
+    appearances,
     goto: (path) => {
       visited.push(path);
+      menuOpen = false;
+      panelOpen = false;
+      marked = false;
+      picked = null;
       return Promise.resolve(path.endsWith('/no-such-page') ? 404 : 200);
     },
     freshStart: () => Promise.resolve(),
+    url: () => Promise.resolve(`${DEV}${picked?.path ?? visited.at(-1) ?? '/'}`),
     cspRefusals: () => Promise.resolve([]),
     attribute: (selector, name) =>
       Promise.resolve(
         selector === 'html' && name === 'lang'
-          ? onLegalPage
-            ? legalLocale(locale)
-            : lang
+          ? picked !== null
+            ? picked.lang
+            : onLegalPage
+              ? legalLocale(locale)
+              : lang
           : selector === VIEWPORT_TAG && name === 'content'
             ? VIEWPORT
-            : selector === 'a[href^="mailto:"]' && name === 'href'
-              ? `mailto:${SUPPORT_EMAIL}`
-              : null,
+            : selector === 'footer a[data-support]' && name === 'href'
+              ? localePath(locale, SUPPORT_PATH)
+              : selector.startsWith('shydesk-support[view=') && name === 'lang'
+                ? (picked?.locale ?? locale)
+                : selector === 'shydesk-support'
+                  ? ((
+                      {
+                        product: 'shytalk',
+                        view:
+                          visited.at(-1)?.includes('/ticket') === true
+                            ? 'ticket'
+                            : visited.at(-1)?.includes('/appeal') === true
+                              ? 'appeal'
+                              : 'contact',
+                        lang: locale,
+                      } as Record<string, string>
+                    )[name] ?? null)
+                  : selector === 'script[src$="/embed.js"]' && name === 'src'
+                    ? `${SHYDESK}/embed.js`
+                    : selector === ROADMAP_BUTTON && name === 'aria-expanded'
+                      ? String(panelOpen)
+                      : null,
       ),
-    isVisible: (selector) => Promise.resolve(selector !== '[data-english-only]:not([hidden])'),
-    text: (selector) => Promise.resolve(selectorText(locale, selector, visited.at(-1)?.endsWith('/holding') ?? false)),
-    rows: (selector) =>
-      Promise.resolve(
-        selector.startsWith('nav[aria-label=')
-          ? LOCALES.map((other) => [`/${other}/`, langTag(other), other === locale ? 'page' : null, LANGUAGE_NAMES[other]])
-          : selector === 'ul.hellos > li'
-            ? HELLOS.map(({ lang: helloLang, word }) => [helloLang, word])
-            : [],
-      ),
+    isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])'),
+    text: (selector) => {
+      const at = visited.at(-1) ?? '';
+      if (selector === 'footer a[data-support]') return Promise.resolve(t(locale, 'footer.contact'));
+      if (onRoadmap()) {
+        const roadmapText = ROADMAP_TEXT[selector];
+        if (roadmapText !== undefined) return Promise.resolve(roadmapText(locale));
+      }
+      if (at.includes('/support') || at.includes('/appeal')) {
+        const line = /data-line="(\w+)"/.exec(selector)?.[1];
+        const title = at.includes('/ticket') ? 'support.ticketTitle' : at.includes('/appeal') ? 'support.appealTitle' : 'support.title';
+        return Promise.resolve(t(locale, line === undefined ? title : `support.${line}`));
+      }
+      return Promise.resolve(selectorText(locale, selector, at.endsWith('/holding')));
+    },
+    rows: (selector) => Promise.resolve(selector === 'ul.hellos > li' ? HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]) : []),
     holdingFacts: () => Promise.resolve(wantedFacts(420, false)),
-    tap: () => {
-      onLegalPage = true;
+    roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { marked })),
+    markPage: () => {
+      marked = true;
+      return Promise.resolve();
+    },
+    appearance: (style) => {
+      scheme = style;
+      appearances.push(style);
+      return Promise.resolve();
+    },
+    roadmapDrawing: () => Promise.resolve({ scheme, covered: [], seeThrough: [], lowContrast: [] }),
+    menuLive: () => Promise.resolve(wantedLive(locale, 420, menuOpen)),
+    tap: (selector) => {
+      if (selector === ROADMAP_BUTTON) {
+        panelOpen = !panelOpen;
+      } else if (selector === `${ROADMAP_PANEL} button.close`) {
+        panelOpen = false;
+      } else if (selector === 'details.lang-switch > summary') {
+        menuOpen = !menuOpen;
+      } else if (selector.startsWith('details.lang-switch a.entry') && (visited.at(-1) ?? '').includes('#')) {
+        // On a page an emailed or notice link opened (shyden-labs/ShyTalk#352): the picked language, keeping the fragment.
+        const tag = /hreflang="([^"]+)"/.exec(selector)?.[1] ?? '';
+        const target = LOCALES.find((each) => langTag(each) === tag) ?? 'en';
+        const [path = '', hash = ''] = (visited.at(-1) ?? '').split('#');
+        if (menuOpen) picked = { path: `${localePath(target, path)}#${hash}`, lang: tag, locale: target };
+        menuOpen = false;
+      } else if (selector.startsWith('details.lang-switch a.entry')) {
+        const next = nextLocale(locale);
+        const holding = visited.at(-1)?.endsWith('/holding') === true;
+        if (menuOpen) picked = { path: holding ? `/${next}/` : localePath(next, '/'), lang: langTag(next) };
+        menuOpen = false;
+      } else {
+        onLegalPage = true;
+      }
       return Promise.resolve();
     },
     type: () => Promise.resolve(),
     waitForText: () => Promise.resolve(),
-    visibleLinks: (name) => Promise.resolve(name === t(locale, 'home.apply') || name === SUPPORT_EMAIL ? 1 : 0),
+    visibleLinks: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
     links: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
-    count: () => Promise.resolve(0),
+    count: (selector) =>
+      Promise.resolve(
+        selector === ROADMAP_BUTTON && onRoadmap()
+          ? MILESTONES
+          : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
+              (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
+              (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
+            ? 1
+            : 0,
+      ),
     axeViolations: () => Promise.resolve([]),
     previewFacts: (path) => Promise.resolve(wantedPreview(DEV, locale, lang, path, `${path} · ShyTalk`)),
     ...broken,
@@ -139,20 +261,33 @@ const cases = (start: string) => IPHONE_CASES.filter(({ title }) => kind(title).
  * 22 more on the privacy page for what an account keeps (#171), read from this PR's smoke-totals.
  */
 const CI_ASSERTIONS: Record<string, Record<string, number>> = {
-  'the home page answers 200': { en: 50, id: 50, th: 53, vi: 53, 'zh-Hans': 53 },
+  // Two more for the footer's support link (shyden-labs/ShyTalk#37 AC3): counted, to be confirmed on CI's smoke-totals.
+  // Eight more for the language menu (shyden-labs/ShyTalk#332): shut, opened, axe, shut, the width and the menu at a
+  // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
+  'the home page answers 200': { en: 60, id: 60, th: 63, vi: 63, 'zh-Hans': 63 },
+  // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's smoke-totals.
+  "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 13, id: 13, th: 13, vi: 13, 'zh-Hans': 13 },
   'an unknown page answers 404': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
   'the closed-testing page shows the form and every statement': { en: 17, id: 17, th: 17, vi: 17, 'zh-Hans': 17 },
   'the confirm page passes axe, and its button with a dead link shows link-expired': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
-  // Counted from its Playwright twin's 20 checks (shyden-labs/ShyTalk#273); confirmed against CI's smoke-totals.
-  "the holding page shows ShyTalk's brand, the language switch, the hellos and the contact,": {
-    en: 20,
-    id: 20,
-    th: 20,
-    vi: 20,
-    'zh-Hans': 20,
+  // Counted from its Playwright twin's 18 checks (shyden-labs/ShyTalk#273, less the contact's two, #333); confirmed against CI's smoke-totals.
+  // The language menu (shyden-labs/ShyTalk#332) replaces the switch's two with seven: shut, opened, axe, shut, at a
+  // phone's width, the picked page and its language; to be confirmed on CI.
+  "the holding page shows ShyTalk's brand, the language menu and the hellos,": {
+    en: 23,
+    id: 23,
+    th: 23,
+    vi: 23,
+    'zh-Hans': 23,
   },
   // Two per page: its title is not empty, and its preview is as wanted (shyden-labs/ShyTalk#198).
-  'every page carries its link preview': { en: 30, id: 30, th: 24, vi: 24, 'zh-Hans': 24 },
+  // Four more each for the support and ticket pages (#37), to be confirmed on CI's smoke-totals.
+  // Two more each for the appeal page (#310 AC4), to be confirmed on CI's smoke-totals.
+  // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's smoke-totals.
+  'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
+  // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
+  // counted from it; to be confirmed on CI's smoke-totals.
+  'the roadmap page shows the board at once': { en: 26, id: 26, th: 26, vi: 26, 'zh-Hans': 26 },
 };
 
 describe('the iPhone cases', () => {
@@ -234,7 +369,8 @@ describe('the iPhone cases', () => {
       const page = safari(lang);
       await c.run(page);
       const home = `${PREFIX[lang] ?? '?'}/`;
-      expect(page.visited).toEqual([home, home, home]);
+      // Then once more for the language menu, which picks the next language with taps (shyden-labs/ShyTalk#332).
+      expect(page.visited).toEqual([home, home, home, home]);
       const broken = c.run(safari(lang, { goto: () => Promise.resolve(500), axeViolations: () => Promise.resolve(['color-contrast: 1']) }));
       await expect(broken).rejects.toThrow(/500[\s\S]*color-contrast: 1/);
     },
@@ -269,6 +405,8 @@ describe('the iPhone cases', () => {
           if (taps === 1) logged = ['Refused to load x'];
         },
         attribute: (selector, name) => site.attribute(selector, name),
+        menuLive: () => site.menuLive(),
+        url: () => site.url(),
         cspRefusals: () => Promise.resolve(logged),
       });
       await expect(c.run(page)).rejects.toThrow('Refused to load x');
@@ -371,14 +509,31 @@ describe('the iPhone cases', () => {
       const tapped: string[] = [];
       const waited: string[] = [];
       let axe = 0;
+      // The site's own menu answers its taps (shyden-labs/ShyTalk#332).
+      const site = safari(lang);
+      const next = langTag(nextLocale(locale));
       await c.run(
         safari(lang, {
-          // The home page is in this language; a legal page, once a link was tapped, in its legal language.
-          attribute: (selector) => Promise.resolve(selector === VIEWPORT_TAG ? VIEWPORT : tapped.length === 0 ? lang : legalLocale(locale)),
+          // The home page is in this language; a legal page, once a link was tapped, in its legal language; the picked
+          // page in the language picked.
+          attribute: (selector) =>
+            Promise.resolve(
+              selector === VIEWPORT_TAG
+                ? VIEWPORT
+                : selector === SUPPORT_LINK
+                  ? localePath(locale, SUPPORT_PATH)
+                  : tapped.at(-1)?.startsWith('details.lang-switch a') === true
+                    ? next
+                    : tapped.length === 0
+                      ? lang
+                      : legalLocale(locale),
+            ),
           tap: (selector) => {
             tapped.push(selector);
-            return Promise.resolve();
+            return site.tap(selector);
           },
+          menuLive: () => site.menuLive(),
+          url: () => site.url(),
           waitForText: (_selector, text) => {
             waited.push(text);
             return Promise.resolve();
@@ -389,9 +544,17 @@ describe('the iPhone cases', () => {
           },
         }),
       );
-      expect(tapped).toEqual(['privacy', 'terms', 'guidelines'].map((doc) => `footer a[data-legal="${doc}"]`));
+      const button = 'details.lang-switch > summary';
+      expect(tapped).toEqual([
+        ...['privacy', 'terms', 'guidelines'].map((doc) => `footer a[data-legal="${doc}"]`),
+        button,
+        button,
+        button,
+        `details.lang-switch a.entry[hreflang="${next}"]`,
+      ]);
       expect(waited).toEqual([words.privacy.title, words.terms.title, words.guidelines.title]);
-      expect(axe).toBe(4);
+      // Home, each legal page, and home with the menu open.
+      expect(axe).toBe(5);
     },
   );
 
@@ -400,7 +563,16 @@ describe('the iPhone cases', () => {
     let tapped = false;
     const page = safari(lang, {
       tap: () => ((tapped = true), Promise.resolve()),
-      attribute: (selector) => Promise.resolve(selector === VIEWPORT_TAG ? VIEWPORT : tapped ? 'fr' : lang),
+      attribute: (selector) =>
+        Promise.resolve(
+          selector === VIEWPORT_TAG
+            ? VIEWPORT
+            : selector === SUPPORT_LINK
+              ? localePath(LOCALE[langOf(c.title)] ?? 'en', SUPPORT_PATH)
+              : tapped
+                ? 'fr'
+                : lang,
+        ),
     });
     await expect(c.run(page)).rejects.toThrow(/'fr'/);
   });
@@ -570,6 +742,8 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
         );
       },
       count: (selector) => Promise.resolve(overrides.count?.(selector) ?? (selector === CODES ? 10 : selector === DEVICES ? 1 : 0)),
+      rows: (selector) =>
+        Promise.resolve(selector === CODES ? [['AB12-CD34-EF56-GH78'], ['APP2-CD34-EF56-GH78'], ['BLK3-CD34-EF56-GH78']] : []),
       text: (selector) => {
         if (selector === '[data-testid="totp-secret"]') return Promise.resolve('JBSWY3DPEHPK3PXP');
         if (selector === CODES) return Promise.resolve(overrides.firstCode ?? 'AB12-CD34-EF56-GH78');
@@ -598,9 +772,23 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await running;
   }
 
+  let sent: { url: string; init: RequestInit }[] = [];
   beforeEach(() => {
     vi.useFakeTimers({ now: 1700000000000 });
     vi.stubEnv('TEST_MAILBOX_PASSWORD', 'secret');
+    vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
+    vi.stubEnv('SMOKE_SITE_PASSWORD', 'site-password');
+    vi.stubEnv('SMOKE_SHYDESK_CALLBACK_SECRET', 'shydesk-secret');
+    sent = [];
+    // The app's sign-in names the member; ShyDesk's suspension is applied (#343 AC2).
+    vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
+      sent.push({ url: String(url), init });
+      return Promise.resolve(
+        String(url).endsWith('/api/app/sign-in/recovery-code')
+          ? Response.json({ token: 't', userId: 'u-iphone', left: 8 })
+          : Response.json({ applied: true }),
+      );
+    });
     mailbox.waitForAnyMail.mockReset();
     // The sign-up code; then the same mail while the recovery mail has not yet arrived; then the recovery code.
     mailbox.waitForAnyMail
@@ -611,6 +799,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it('starts a recovery for its own address, types the new code once it arrives, sees the notice and cancels it there', async () => {
@@ -618,8 +807,8 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     const check = countingCheck();
     await run(page, check);
     // Its twin on CI runs 30: 19 (shyden-labs/ShyTalk#180 AC7), 9 for the signed-in pages and the sign-in, 1 for the
-    // codes left and 1 for the sign-up form showing before it is typed in (#213).
-    expect(check.count).toBe(30);
+    // codes left and 1 for the sign-up form showing before it is typed in (#213), and 6 for the blocked member (#343).
+    expect(check.count).toBe(36);
     const address = 'box+iphone-air-1700000000000@mail.test';
     expect(steps.slice(steps.indexOf('goto /sign-up', 1))).toEqual([
       'goto /sign-up',
@@ -641,8 +830,26 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
       'tap #signin-continue a',
       `wait ${H1} ${t('en', 'account.accountTitle')}`,
       'tap #recovery-cancel',
+      'goto /sign-in',
+      'tap #use-recovery-code',
+      `type #signin-email ${address}`,
+      'type #signin-recovery-code BLK3-CD34-EF56-GH78',
+      'tap #signin-recovery-submit',
+      `wait #signin-answer ${t('en', 'account.memberBlocked')}`,
+      'tap #signin-appeal a',
+      `wait ${H1} ${t('en', 'support.appealTitle')}`,
     ]);
     expect(mailbox.waitForAnyMail).toHaveBeenCalledTimes(3);
+    // The app's sign-in, through DEV's password, with the second code; then ShyDesk's suspension of that member.
+    expect(sent.map(({ url }) => url)).toEqual([
+      'https://dev.example/api/app/sign-in/recovery-code',
+      'https://dev.example/api/shydesk/callback',
+    ]);
+    expect(new Headers(sent[0]?.init.headers).get('authorization')).toBe(`Basic ${btoa('shytalk:site-password')}`);
+    expect(JSON.parse(sent[0]?.init.body as string)).toEqual({ email: address, code: 'APP2-CD34-EF56-GH78' });
+    const suspension = JSON.parse(sent[1]?.init.body as string) as { subject_user_id: string };
+    expect(suspension.subject_user_id).toBe('u-iphone');
+    expect(new Headers(sent[1]?.init.headers).get('shydesk-signature')).toMatch(/^v1=[0-9a-f]{64}$/u);
   });
 
   it('waits for the authenticator key, which the page shows once its setup fetch answers (1.1 s on the iPhone Air, 2026-11-14)', async () => {
@@ -656,7 +863,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
   });
 
   it('waits for the recovery codes, which show once the confirm answers: their hidden heading already holds its text', async () => {
@@ -671,7 +878,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
   });
 
   it('waits for the authenticator to read On, which the account page fills in after its heading shows (#190 run 8)', async () => {
@@ -680,7 +887,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     page.text = (selector) => (selector === '[data-testid="method-authenticator"]' ? Promise.resolve('') : text(selector));
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
     expect(steps).toContain(`wait [data-testid="method-authenticator"] ${t('en', 'account.authenticatorOn')}`);
   });
 
@@ -696,7 +903,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
   });
 
   it('fails naming the count when no recovery codes show within 15 s', async () => {
@@ -769,6 +976,29 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await expect(run(page)).rejects.toThrow('Something else');
   });
 
+  it('fails naming SMOKE_SITE_PASSWORD when the phone run gives none, asking nothing of DEV (#343)', async () => {
+    vi.stubEnv('SMOKE_SITE_PASSWORD', undefined);
+    const { page } = accountPages();
+    await expect(run(page)).rejects.toThrow('SMOKE_SITE_PASSWORD is unset');
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ['the app sign-in', '/api/app/sign-in/recovery-code'],
+    ['the suspension', '/api/shydesk/callback'],
+  ])('fails when %s is refused (#343)', async (_name, path) => {
+    vi.stubGlobal('fetch', (url: URL) =>
+      Promise.resolve(
+        String(url).endsWith(path)
+          ? Response.json({ error: 'refused' }, { status: 401 })
+          : Response.json({ token: 't', userId: 'u-iphone', applied: true }),
+      ),
+    );
+    const { page, steps } = accountPages();
+    await expect(run(page)).rejects.toThrow(/401/u);
+    expect(steps).not.toContain('tap #signin-appeal a');
+  });
+
   it('fails naming the notice when it stays after the cancel', async () => {
     let shown = false;
     const { page } = accountPages({ notice: (pending) => (shown ||= pending) });
@@ -794,7 +1024,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await run(page, check);
     expect(typedWhileHidden).toBe(false);
     expect(steps).toContain('type #email-address box+iphone-air-1700000000000@mail.test');
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
   });
 
   it('waits for the signed-in line, which shows once the page has asked whether it is signed in (#213 run 4: read hidden on the recovery page)', async () => {
@@ -807,7 +1037,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(30);
+    expect(check.count).toBe(36);
   });
 
   it('fails naming the page when its signed-in line never shows', async () => {
@@ -982,7 +1212,7 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    expect(check.count).toBe(53);
+    expect(check.count).toBe(63);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
@@ -1008,17 +1238,24 @@ describe('the iPhone holding-page cases (shyden-labs/ShyTalk#261, #273)', () => 
     await expect(c.run(safari(langOf(title), { goto: () => Promise.resolve(404) }))).rejects.toThrow();
   });
 
-  it.each(holding)('%s: fails when the language switch is hidden or its links are wrong', async (title, c) => {
-    await expect(
-      c.run(safari(langOf(title), { isVisible: (selector) => Promise.resolve(!selector.startsWith('nav[aria-label=')) })),
-    ).rejects.toThrow('no visible language switch');
-    await expect(
-      c.run(
-        safari(langOf(title), {
-          rows: (selector) => Promise.resolve(selector.startsWith('nav') ? [['/en/', 'en', 'page', 'English']] : []),
-        }),
-      ),
-    ).rejects.toThrow();
+  it.each(holding)('%s: fails when the language menu does not open, or its pick leads elsewhere', async (title, c) => {
+    const locale = localeOf(title);
+    await expect(c.run(safari(langOf(title), { menuLive: () => Promise.resolve(wantedLive(locale, 420, false)) }))).rejects.toThrow(
+      'the menu, opened by a tap',
+    );
+    // The address is looked at every quarter second up to 15 s: the clock is stood in, so the wait takes no time.
+    vi.useFakeTimers({ now: 1700000000000 });
+    try {
+      const state = { settled: false };
+      const running = c.run(safari(langOf(title), { url: () => Promise.resolve(`${DEV}/elsewhere/`) })).finally(() => {
+        state.settled = true;
+      });
+      running.catch(() => undefined);
+      for (let step = 0; step < 100 && !state.settled; step += 1) await vi.advanceTimersByTimeAsync(250);
+      await expect(running).rejects.toThrow("the picked language's page");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each(holding)('%s: fails naming a line that is hidden or holds other words', async (title, c) => {
@@ -1065,11 +1302,6 @@ describe('the iPhone holding-page cases (shyden-labs/ShyTalk#261, #273)', () => 
       }
     },
   );
-
-  it.each(holding)('%s: fails when the contact link is missing or points elsewhere', async (title, c) => {
-    await expect(c.run(safari(langOf(title), { visibleLinks: () => Promise.resolve(0) }))).rejects.toThrow();
-    await expect(c.run(safari(langOf(title), { attribute: () => Promise.resolve('mailto:someone@else.example') }))).rejects.toThrow();
-  });
 
   it.each(holding)('%s: fails on an axe violation or a CSP refusal', async (title, c) => {
     await expect(c.run(safari(langOf(title), { axeViolations: () => Promise.resolve(['region: 1']) }))).rejects.toThrow();
@@ -1138,5 +1370,322 @@ describe('the iPhone link-preview cases (shyden-labs/ShyTalk#198)', () => {
   it.each(previews)('%s: fails naming why when the run names no environment', async (title, c) => {
     vi.stubEnv('SITE_ENVIRONMENT', '');
     await expect(c.run(safari(langOf(title)))).rejects.toThrow('SITE_ENVIRONMENT is unset');
+  });
+});
+
+describe('the ticket page (shyden-labs/ShyTalk#37 AC1)', () => {
+  const ticket = IPHONE_CASES.find(({ title }) => title.startsWith('the ticket page opens the ticket view'));
+  const TOKEN_ADDRESS = `${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`;
+
+  it('is in the suite once', () => {
+    expect(IPHONE_CASES.filter(({ title }) => title.startsWith('the ticket page opens the ticket view'))).toHaveLength(1);
+  });
+
+  it('passes on the site as it should be, running the 13 checks its twin runs on CI', async () => {
+    const page = safari('en');
+    const check = countingCheck();
+    await expect(ticket?.run(page, check)).resolves.toBeUndefined();
+    expect(page.visited).toEqual([TOKEN_ADDRESS]);
+    expect(check.count).toBe(13);
+  });
+
+  it('reads a page language the site does not have as English, the language-free page staying where it is', async () => {
+    const page = safari('fr');
+    const check = countingCheck();
+    await expect(ticket?.run(page, check)).resolves.toBeUndefined();
+    expect(check.count).toBe(13);
+  });
+
+  it('fails naming the address when the page loses the emailed token', async () => {
+    const page = safari('en', { url: () => Promise.resolve(`${DEV}${TICKET_PATH}`) });
+    await expect(ticket?.run(page)).rejects.toThrow(TICKET_PATH);
+  });
+
+  it('fails when the page shows one language but sits at another language’s address', async () => {
+    const page = safari('th', { url: () => Promise.resolve(`${DEV}${TOKEN_ADDRESS}`) });
+    await expect(ticket?.run(page)).rejects.toThrow(`/th${TICKET_PATH}`);
+  });
+
+  // shyden-labs/ShyTalk#352: the menu keeps the token, and English picked stays English.
+  it('fails naming it when the menu drops the token', async () => {
+    const page = safari('en');
+    const shown = page.url.bind(page);
+    // The address loses its fragment only on the language picked from the menu.
+    page.url = async () => {
+      const address = await shown();
+      return address.includes('/id/') ? (address.split('#')[0] ?? '') : address;
+    };
+    // The quarter-second looks pass on fake time, up to the ceiling, so the test waits on none.
+    vi.useFakeTimers({ now: 1700000000000 });
+    try {
+      const running = ticket?.run(page).catch((error: unknown) => error as Error);
+      await vi.runAllTimersAsync();
+      expect((await running)?.message).toContain('another language keeps the token');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails naming it when English picked moves to the browser’s language', async () => {
+    const page = safari('en');
+    const counted = page.count.bind(page);
+    page.count = (selector) => (selector === 'shydesk-support[data-language-kept]' ? Promise.resolve(0) : counted(selector));
+    vi.useFakeTimers({ now: 1700000000000 });
+    try {
+      const running = ticket?.run(page).catch((error: unknown) => error as Error);
+      await vi.runAllTimersAsync();
+      expect((await running)?.message).toContain('the page stays on English');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the appeal page (shyden-labs/ShyTalk#310 AC4)', () => {
+  const title = 'the appeal page opens the appeal view in the browser’s language, keeping the notice’s token';
+  const appeal = IPHONE_CASES.find((c) => c.title.startsWith(title));
+  const TOKEN_ADDRESS = `${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`;
+  beforeEach(() => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('is in the suite once', () => {
+    expect(IPHONE_CASES.filter((c) => c.title.startsWith(title))).toHaveLength(1);
+  });
+
+  it('passes on the site as it should be, running the 18 checks its twin runs on CI', async () => {
+    const page = safari('en');
+    const check = countingCheck();
+    await expect(appeal?.run(page, check)).resolves.toBeUndefined();
+    expect(page.visited).toEqual([TOKEN_ADDRESS]);
+    expect(check.count).toBe(18);
+  });
+
+  it('reads a page language the site does not have as English, the language-free page staying where it is', async () => {
+    const page = safari('fr');
+    const check = countingCheck();
+    await expect(appeal?.run(page, check)).resolves.toBeUndefined();
+    expect(check.count).toBe(18);
+  });
+
+  it('fails naming the address when the page loses the notice’s token', async () => {
+    const page = safari('en', { url: () => Promise.resolve(`${DEV}${APPEAL_PATH}`) });
+    await expect(appeal?.run(page)).rejects.toThrow(APPEAL_PATH);
+  });
+
+  it('fails when the page shows one language but sits at another language’s address', async () => {
+    const page = safari('th', { url: () => Promise.resolve(`${DEV}${TOKEN_ADDRESS}`) });
+    await expect(appeal?.run(page)).rejects.toThrow(`/th${APPEAL_PATH}`);
+  });
+
+  it('fails naming the line when an appeal line is not visible', async () => {
+    const page = safari('en', { isVisible: (selector) => Promise.resolve(selector !== '[data-line="appealIntro"]') });
+    await expect(appeal?.run(page)).rejects.toThrow('appealIntro is not visible');
+  });
+
+  it('fails when the page embeds a view other than the appeal view', async () => {
+    const page = safari('en', { count: () => Promise.resolve(0) });
+    await expect(appeal?.run(page)).rejects.toThrow();
+  });
+});
+
+describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', () => {
+  /** Each language's roadmap case, by language, so every test runs (and fails) even before a case exists. */
+  const roadmap = Object.keys(LOCALE).map((lang) => {
+    const found = cases('the roadmap page shows the board at once').find(({ title }) => langOf(title) === lang);
+    const missing = { title: `${lang}: (no roadmap case)`, run: () => Promise.reject(new Error(`no ${lang} roadmap case`)) };
+    return [lang, found ?? missing] as const;
+  });
+
+  beforeEach(() => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('holds the roadmap case in every language', () => {
+    expect(cases('the roadmap page shows the board at once').map(({ title }) => langOf(title))).toEqual([
+      'en',
+      'id',
+      'th',
+      'vi',
+      'zh-Hans',
+    ]);
+  });
+
+  it.each(roadmap)('%s roadmap: opens the roadmap at its own address', async (lang, c) => {
+    const page = safari(lang);
+    await c.run(page);
+    expect(page.visited).toEqual([`${PREFIX[lang] ?? '?'}/roadmap`]);
+  });
+
+  it.each(roadmap)('%s roadmap: fails naming the milestones whose button does not say its state', async (lang, c) => {
+    const locale = LOCALE[lang] ?? 'en';
+    const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { labels: ['Groundwork'] })) });
+    await expect(c.run(page)).rejects.toThrow('Groundwork');
+  });
+
+  it.each(roadmap)('%s roadmap: fails when a press does not open the panel', async (lang, c) => {
+    const page = safari(lang, { isVisible: () => Promise.resolve(false) });
+    await expect(c.run(page)).rejects.toThrow('the panel did not open');
+  });
+
+  it.each(roadmap)('%s roadmap: fails when the panel will not shut', async (lang, c) => {
+    const page = safari(lang, { isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL || selector === ROADMAP_H1) });
+    await expect(c.run(page)).rejects.toThrow('the panel did not shut');
+  });
+
+  it.each(roadmap)('%s roadmap: fails when the read time is not worded in the phone’s own zone', async (lang, c) => {
+    const locale = LOCALE[lang] ?? 'en';
+    const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { zone: 'UTC' })) });
+    // Worded in UTC where the phone is in Jakarta: the error shows both.
+    await expect(c.run(page)).rejects.toThrow('UTC');
+  });
+
+  it.each(roadmap)(
+    '%s roadmap: fails naming the reason when the page’s facts cannot be read, running every other check',
+    async (lang, c) => {
+      const page = safari(lang, { roadmapFacts: () => Promise.reject(new Error('the facts script threw')) });
+      // With no facts, the panel's heading is checked against no label: both failures are named, in order.
+      await expect(c.run(page)).rejects.toThrow(/the facts script threw[\s\S]*\(no label\)/);
+    },
+  );
+
+  it.each(roadmap)('%s roadmap: fails naming no label when the page has no milestone buttons to name', async (lang, c) => {
+    const locale = LOCALE[lang] ?? 'en';
+    const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { labels: [] })) });
+    await expect(c.run(page)).rejects.toThrow('(no label)');
+  });
+
+  it.each(roadmap)('%s roadmap: reads the drawing in the light appearance, then the dark one', async (lang, c) => {
+    const page = safari(lang);
+    await c.run(page);
+    expect(page.appearances).toEqual(['light', 'dark']);
+  });
+
+  it.each(roadmap)('%s roadmap: fails naming what covers a bubble or label, in which mode, running every other check', async (lang, c) => {
+    const page = safari(lang, {
+      roadmapDrawing: () =>
+        Promise.resolve({
+          scheme: 'dark',
+          covered: ['faint "hallo" over bubble "你好"'],
+          seeThrough: ['你好'],
+          lowContrast: ['"Launch" 3.10:1'],
+        }),
+    });
+    // Read as dark both times: the light step fails on its mode, and each list is named.
+    await expect(c.run(page)).rejects.toThrow(/'light'[\s\S]*faint "hallo" over bubble "你好"[\s\S]*你好[\s\S]*"Launch" 3\.10:1/);
+  });
+
+  it.each(roadmap)('%s roadmap: fails naming the reason when the drawing cannot be read', async (lang, c) => {
+    const page = safari(lang, { roadmapDrawing: () => Promise.reject(new Error('the drawing script threw')) });
+    await expect(c.run(page)).rejects.toThrow('the drawing script threw');
+  });
+
+  it.each(roadmap)('%s roadmap: fails when the page does not fit the phone', async (lang, c) => {
+    const locale = LOCALE[lang] ?? 'en';
+    const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { fits: false })) });
+    await expect(c.run(page)).rejects.toThrow("the page does not fit the phone's width");
+  });
+
+  it.each(roadmap)('%s roadmap: fails on a CSP refusal and on an axe violation, running every other check', async (lang, c) => {
+    const page = safari(lang, {
+      cspRefusals: () => Promise.resolve(['refused']),
+      axeViolations: () => Promise.resolve(['label: 1']),
+    });
+    const check = countingCheck();
+    const error = await c.run(page, check).catch((caught: unknown) => caught);
+    expect(String(error)).toContain('refused');
+    expect(String(error)).toContain('label: 1');
+    expect(check.count).toBe(26);
+  });
+});
+
+describe('the iPhone copy of the live roadmap (shyden-labs/ShyTalk#321 AC3)', () => {
+  const TITLE = 'the roadmap page takes a fresh board read on its own, with no reload';
+  const live = IPHONE_CASES.find(({ title }) => title === TITLE);
+  const SECRET = 'dev-webhook-secret';
+  let sent: { url: string; init: RequestInit }[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 1700000000000 });
+    vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
+    vi.stubEnv('SMOKE_ROADMAP_WEBHOOK_SECRET', SECRET);
+    sent = [];
+    vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
+      sent.push({ url: String(url), init });
+      return Promise.resolve(Response.json({ state: 'reading' }, { status: 202 }));
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** The page's version goes up `after` looks at it, as a fresh read reaching it does. */
+  function readingPage(after: number, over: Partial<RoadmapFacts> = {}): SafariPage & { visited: string[] } {
+    let looks = 0;
+    const page = safari('en');
+    let marked = false;
+    return {
+      ...page,
+      markPage: async () => {
+        marked = true;
+        await page.markPage();
+      },
+      roadmapFacts: () => {
+        looks += 1;
+        return Promise.resolve(roadmapFacts('en', { version: looks > after ? 2 : 1, marked, ...over }));
+      },
+    };
+  }
+
+  it('sits after every language’s cases, as its Playwright twin does', () => {
+    const at = IPHONE_CASES.findIndex(({ title }) => title === TITLE);
+    expect(IPHONE_CASES[at - 1]?.title.startsWith('zh-Hans: the roadmap page')).toBe(true);
+  });
+
+  it('opens the roadmap, sends the board’s signed delivery to the site, and sees the fresh read land with no reload', async () => {
+    const page = readingPage(3);
+    const check = countingCheck();
+    const run = live?.run(page, check);
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).resolves.toBeUndefined();
+    expect(page.visited).toEqual(['/roadmap']);
+    const { body, headers } = boardDelivery(SECRET);
+    expect(sent).toEqual([{ url: 'https://dev.example/hooks/github', init: { method: 'POST', body, headers } }]);
+    // Its Playwright twin's six: the socket, the answer's status and words, the fresh read, no reload, the milestones.
+    expect(check.count).toBe(6);
+  });
+
+  it('fails naming the wait when no fresh read reaches the page within 10 s', async () => {
+    const run = live?.run(readingPage(Number.POSITIVE_INFINITY)).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(String(await run)).toContain('no fresh read reached the page within 10 s');
+  });
+
+  it('fails when the page was reloaded to show it', async () => {
+    const page = readingPage(3);
+    const run = live?.run({ ...page, markPage: () => Promise.resolve() }).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await run).toBeInstanceOf(Error);
+  });
+
+  it('fails when the socket never opens, waiting no more than 10 s', async () => {
+    const run = live?.run(readingPage(3, { socket: 'closed' })).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(String(await run)).toContain('closed');
+  });
+
+  it('fails when the site refuses the delivery', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ error: 'bad_signature' }, { status: 401 })));
+    const run = live?.run(readingPage(3)).catch((caught: unknown) => caught);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(String(await run)).toContain('401');
   });
 });

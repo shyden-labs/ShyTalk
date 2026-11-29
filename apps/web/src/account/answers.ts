@@ -4,6 +4,8 @@
  * `applyMessage`; only a 200 may say a code was accepted or a recovery
  * cancelled, and anything unexpected reads as a failure.
  */
+import { applyMessage, type ApplyMessage } from '../closed-testing/answers.ts';
+
 export type VerifyMessage = 'confirmed' | 'invalid' | 'codeRefused' | 'tooMany' | 'failed';
 
 export function verifyMessage(status: number): VerifyMessage {
@@ -18,10 +20,14 @@ export function cancelMessage(status: number): 'cancelled' | 'failed' {
   return status === 200 ? 'cancelled' : 'failed';
 }
 
-/** A sign-in's answer (plan 7 Task 7, #134): null goes on to the account page; every refusal reads the same. */
-export function signInMessage(status: number): 'tooMany' | 'signInRefused' | 'failed' | null {
+/**
+ * A sign-in's answer (plan 7 Task 7, #134): null goes on to the account page; every refusal reads the same, but a
+ * member a ShyDesk suspension or ban blocks is told so (#343).
+ */
+export function signInMessage(status: number): 'tooMany' | 'signInRefused' | 'memberBlocked' | 'failed' | null {
   if (status === 200) return null;
   if (status === 429) return 'tooMany';
+  if (status === 403) return 'memberBlocked';
   if (status === 400 || status === 401) return 'signInRefused';
   return 'failed';
 }
@@ -42,4 +48,9 @@ export function setupKey(uri: string): string {
 export function sessionState(status: number): 'signedIn' | 'signedOut' | 'failed' {
   if (status === 200) return 'signedIn';
   return status === 401 ? 'signedOut' : 'failed';
+}
+
+/** What the sign-up and recovery pages say for an email/start answer: a 403 means new sign-ups are closed (#314). */
+export function startMessage(status: number): ApplyMessage | 'signUpsClosed' {
+  return status === 403 ? 'signUpsClosed' : applyMessage(status);
 }

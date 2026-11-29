@@ -61,10 +61,10 @@ export const SITE_PASS_COOKIE = 'shytalk_site_pass';
 export const SITE_PASS_SECONDS = 12 * 60 * 60;
 
 const base64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
+  btoa(String.fromCodePoint(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
-    .replace(/=+$/, '');
+    .replaceAll('=', '');
 
 /**
  * The site pass cookie's value, good until `exp` (unix seconds):
@@ -104,12 +104,21 @@ function basicPassword(authorization: string | null): string {
   if (scheme.toLowerCase() !== 'basic' || encoded === '') return '';
   let credentials: string;
   try {
-    credentials = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+    credentials = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => Number(c.codePointAt(0))));
   } catch {
     return '';
   }
   const colon = credentials.indexOf(':');
   return colon === -1 ? '' : credentials.slice(colon + 1);
+}
+
+/**
+ * Whether `request` gives the site password `configured` itself: in `x-shytalk-site-password`, which wins when
+ * present, or in the browser's box. A cookie standing in for it does not count. Unset or empty `configured`: never.
+ */
+export async function givesSitePassword(request: Request, configured: string | undefined): Promise<boolean> {
+  const given = request.headers.get(SITE_PASSWORD_HEADER) ?? basicPassword(request.headers.get('authorization'));
+  return matches(given, configured);
 }
 
 /**
@@ -130,9 +139,7 @@ export async function requireSitePassword(
 ): Promise<Response | null> {
   const cookie = cookieValue(request, SITE_PASS_COOKIE);
   if (cookie !== '' && configured && pass?.key && (await sitePassHolds(cookie, configured, pass.key, pass.now))) return null;
-  const header = request.headers.get(SITE_PASSWORD_HEADER);
-  const given = header ?? basicPassword(request.headers.get('authorization'));
-  if (await matches(given, configured)) return null;
+  if (await givesSitePassword(request, configured)) return null;
   return new Response('Unauthorized', {
     status: 401,
     headers: {

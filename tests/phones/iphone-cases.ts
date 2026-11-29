@@ -7,17 +7,25 @@
  * case checks what its Playwright twin checks.
  */
 import assert from 'node:assert/strict';
-import { LANGUAGE_NAMES, LOCALES, langTag, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
+import { SMOKE_APPEAL_TOKEN, SMOKE_TICKET_TOKEN, builtShydeskOrigin } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { LEGAL_DOCS, legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
 import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
-import { SUPPORT_EMAIL } from '../../apps/web/src/site.ts';
 import { codeIn, envMailboxPassword, MAIL_CEILING_MS, plusAddress, waitForAnyMail, waitForMail } from './test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import { countingCheck, type Check } from './check.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { PHONE_WIDTH, wantedFacts, type HoldingFacts } from '../support/holding-facts.ts';
+import { FULL_NAME_WIDTH, nextLocale, wantedLive, type MenuLive } from '../support/language-menu.ts';
+import { MILESTONES, boardDelivery, linePattern, stateEndings, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
+import { smokeShydeskSecret, smokeWebhookSecret } from '../smoke/targets.ts';
+import { suspensionDelivery } from '../support/shydesk-delivery.ts';
+import { SITE_USER } from '../../packages/environment/index.ts';
+import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
+import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
 /** What a case can ask of Safari; tests/phones/safari.ts drives it through Appium. */
 export interface SafariPage {
@@ -30,6 +38,8 @@ export interface SafariPage {
   attribute(selector: string, name: string): Promise<string | null>;
   isVisible(selector: string): Promise<boolean>;
   text(selector: string): Promise<string>;
+  /** The address Safari shows, after any redirect the page made itself. */
+  url(): Promise<string>;
   /** Visible links whose accessible name is exactly `name`. */
   visibleLinks(name: string): Promise<number>;
   /** Links whose accessible name is exactly `name`, visible or not. */
@@ -38,6 +48,8 @@ export interface SafariPage {
   rows(selector: string, attributes: string[]): Promise<(string | null)[][]>;
   /** The holding page's look, by the smoke's own in-page check (shyden-labs/ShyTalk#273). */
   holdingFacts(): Promise<HoldingFacts>;
+  /** The language menu as the page draws it, by the smoke's own in-page check (shyden-labs/ShyTalk#332). */
+  menuLive(): Promise<MenuLive>;
   /** The elements `selector` matches: Playwright's `toHaveCount`. */
   count(selector: string): Promise<number>;
   /** axe's violations on the current page, as `id: node count`. */
@@ -50,6 +62,14 @@ export interface SafariPage {
   waitForText(selector: string, text: string): Promise<void>;
   /** The page at `path` as a link preview reads it, by the smoke's own in-page check (shyden-labs/ShyTalk#198). */
   previewFacts(path: string): Promise<PreviewFacts>;
+  /** The roadmap page as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#321). */
+  roadmapFacts(): Promise<RoadmapFacts>;
+  /** Marks the page, so a reload since shows as the mark gone (shyden-labs/ShyTalk#321). */
+  markPage(): Promise<void>;
+  /** Turns the iPhone to its light or dark appearance, as its own setting does (shyden-labs/ShyTalk#364). */
+  appearance(style: 'light' | 'dark'): Promise<void>;
+  /** The roadmap's drawing as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#364). */
+  roadmapDrawing(): Promise<RoadmapDrawing>;
 }
 
 export interface IphoneCase {
@@ -102,20 +122,75 @@ async function tapNamed(page: SafariPage, selector: string, name: string): Promi
 }
 
 /**
+ * Runs every check in order, even after one fails, and answers each failure's reason: the case then makes one counted
+ * check that there were none, as its Playwright twin ends with `expect(test.info().errors).toEqual([])`.
+ */
+async function failuresOf(checks: (() => Promise<void>)[]): Promise<string[]> {
+  const failures: string[] = [];
+  for (const each of checks) {
+    try {
+      await each();
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return failures;
+}
+
+/**
  * Runs every check in order, even after one fails, then fails once naming
  * each failure: Playwright's `expect.soft`, for node's assert (one journey,
  * all its assertions; Shyden 2026-11-09, shyden-labs/ShyTalk#151).
  */
 async function softly(checks: (() => Promise<void>)[]): Promise<void> {
-  const failures: string[] = [];
-  for (const check of checks) {
-    try {
-      await check();
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : String(error));
-    }
-  }
+  const failures = await failuresOf(checks);
   if (failures.length > 0) throw new assert.AssertionError({ message: failures.join('\n') });
+}
+
+const MENU_BUTTON = 'details.lang-switch > summary';
+
+/**
+ * The language menu shut, opened by a tap (passing axe while open) and shut again (shyden-labs/ShyTalk#332), as the
+ * smoke's menuOpensAndShuts: where it presses Enter, the phone, having no keyboard, taps, its real equivalent.
+ */
+async function menuOpensAndShuts(page: SafariPage, check: Check, locale: Locale): Promise<void> {
+  let now = await page.menuLive();
+  check.deepEqual(now, wantedLive(locale, now.width, false), 'the menu, shut');
+  await page.tap(MENU_BUTTON);
+  now = await page.menuLive();
+  check.deepEqual(now, wantedLive(locale, now.width, true), 'the menu, opened by a tap');
+  check.deepEqual(await page.axeViolations(), [], 'axe, the menu open');
+  await page.tap(MENU_BUTTON);
+  now = await page.menuLive();
+  check.deepEqual(now, wantedLive(locale, now.width, false), 'the menu, shut by a tap');
+}
+
+/** The next language picked from the menu by taps opens `href`, in that language, as the smoke's menuPicks. */
+async function menuPicks(page: SafariPage, check: Check, locale: Locale, href: string): Promise<void> {
+  const next = langTag(nextLocale(locale));
+  await page.tap(MENU_BUTTON);
+  await page.tap(`details.lang-switch a.entry[hreflang="${next}"]`);
+  check.equal(await pathWithin(page, href), href, "the picked language's page");
+  check.equal(await page.attribute('html', 'lang'), next);
+}
+
+/**
+ * On a page an emailed or notice link opens, as the smoke's menuKeepsToken (shyden-labs/ShyTalk#352): another language
+ * picked by taps keeps the address's fragment; English picked stays English, keeping it, whatever Safari's language.
+ */
+async function menuKeepsToken(page: SafariPage, check: Check, locale: Locale, path: string, hash: string, view: string): Promise<void> {
+  // The language after this one, never English: en, then id, th, vi, zh, and id again.
+  const other = LOCALES[(LOCALES.indexOf(locale) % (LOCALES.length - 1)) + 1] as Locale;
+  await page.tap(MENU_BUTTON);
+  await page.tap(`details.lang-switch a.entry[hreflang="${langTag(other)}"]`);
+  const elsewhere = `${localePath(other, path)}${hash}`;
+  check.equal(await addressWithin(page, elsewhere), elsewhere, 'another language keeps the token');
+  check.equal(await page.attribute(`shydesk-support[view="${view}"]`, 'lang'), other);
+  await page.tap(MENU_BUTTON);
+  await page.tap('details.lang-switch a.entry[hreflang="en"]');
+  check.equal(await countWithin(page, 'shydesk-support[data-language-kept]'), 1, 'the page stays on English');
+  check.equal(await addressWithin(page, `${path}${hash}`), `${path}${hash}`, 'English stays English, keeping the token');
+  check.equal(await page.attribute('html', 'lang'), 'en');
 }
 
 /** Every page's viewport tag: the keyboard resizes the page, never pans over it (shyden-labs/ShyTalk#189). */
@@ -124,7 +199,7 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
   return [
     counted(
-      `${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, and each footer legal link opens the right page, with its note if any, passing axe, with no CSP refusal`,
+      `${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
       async (page, check) => {
         // Each goto starts the console afresh, so the refusals are gathered before each, and checked once at the end,
         // as Playwright checks the whole test's once.
@@ -158,6 +233,12 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           async () => {
             check.deepEqual(await page.axeViolations(), []);
           },
+          async () => {
+            // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3):
+            // Playwright's getByRole('contentinfo').getByRole('link', { name }), as the footer's support link.
+            check.equal(await page.text('footer a[data-support]'), t(locale, 'footer.contact'));
+            check.equal(await page.attribute('footer a[data-support]', 'href'), localePath(locale, SUPPORT_PATH));
+          },
         ]);
         // Then each footer legal link (shyden-labs/ShyTalk#56 AC4; #180: one journey, as both opened the home page
         // first). A legal page in a language without its own text is the English page with an English footer, so the
@@ -190,6 +271,14 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             await page.goto(`${prefix}/`);
           }
         }
+        // The language menu (shyden-labs/ShyTalk#332), as the smoke: the phone's own width is its phone width.
+        refusals.push(...(await page.cspRefusals()));
+        await page.goto(`${prefix}/`);
+        await softly([() => menuOpensAndShuts(page, check, locale)]);
+        const narrow = await page.menuLive();
+        check.ok(narrow.width < FULL_NAME_WIDTH, `the page is ${String(narrow.width)} wide, not under ${String(FULL_NAME_WIDTH)}`);
+        check.deepEqual(narrow, wantedLive(locale, narrow.width, false), "the menu at a phone's width");
+        await menuPicks(page, check, locale, localePath(nextLocale(locale), '/'));
         refusals.push(...(await page.cspRefusals()));
         check.deepEqual(refusals, []);
       },
@@ -199,17 +288,11 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
       await inLanguageWithoutRefusal(page, check, lang);
     }),
     counted(
-      `${lang}: the holding page shows ShyTalk's brand, the language switch, the hellos and the contact, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, with no CSP refusal`,
+      `${lang}: the holding page shows ShyTalk's brand, the language menu and the hellos, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, its menu opening, shutting and changing the language, with no CSP refusal`,
       async (page, check) => {
         check.equal(await page.goto(`${prefix}/holding`), 200);
         check.equal(await page.attribute('html', 'lang'), lang);
-        // Playwright's getByRole('navigation', { name, exact: true }) seen, then its links in order.
-        const languages = `nav[aria-label="${t(locale, 'holding.languages')}"]`;
-        check.ok(await page.isVisible(languages), 'no visible language switch');
-        check.deepEqual(
-          await page.rows(`${languages} a`, ['href', 'hreflang', 'aria-current']),
-          LOCALES.map((other) => [`/${other}/`, langTag(other), other === locale ? 'page' : null, LANGUAGE_NAMES[other]]),
-        );
+        await menuOpensAndShuts(page, check, locale);
         check.ok(await page.isVisible(H1), 'no visible top heading');
         check.equal(await page.text(H1), 'ShyTalk');
         check.equal(await page.text('h1 span'), 'Talk');
@@ -222,8 +305,6 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           await page.rows('ul.hellos > li', ['lang']),
           HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]),
         );
-        check.equal(await page.visibleLinks(SUPPORT_EMAIL), 1, 'no visible contact link');
-        check.equal(await page.attribute('a[href^="mailto:"]', 'href'), `mailto:${SUPPORT_EMAIL}`);
         check.deepEqual(await page.axeViolations(), []);
         const facts = await page.holdingFacts();
         check.deepEqual(facts, wantedFacts(facts.width, facts.reducedMotion));
@@ -235,6 +316,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         const phone = await page.holdingFacts();
         check.ok(phone.width <= PHONE_WIDTH, `the page is ${String(phone.width)} wide, not a phone's`);
         check.deepEqual(phone, wantedFacts(phone.width, phone.reducedMotion));
+        const narrow = await page.menuLive();
+        check.deepEqual(narrow, wantedLive(locale, narrow.width, false), "the menu at a phone's width");
+        // A tap's navigation keeps the console's refusals since the last goto, so this reads the picked page's too.
+        await menuPicks(page, check, locale, `/${nextLocale(locale)}/`);
         check.deepEqual(await page.cspRefusals(), []);
       },
     ),
@@ -273,7 +358,30 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
       },
     ),
     counted(
-      `${lang}: every page carries its link preview in ${lang}, and each preview picture is 1200 by 630 and not one flat colour`,
+      `${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`,
+      async (page, check) => {
+        check.equal(await page.goto(localePath(locale, SUPPORT_PATH)), 200);
+        check.equal(await page.attribute('html', 'lang'), lang);
+        check.equal(await page.text(H1), t(locale, 'support.title'));
+        for (const line of ['intro', 'englishForm']) {
+          const selector = `[data-line="${line}"]`;
+          check.ok(await page.isVisible(selector), `${line} is not visible`);
+          check.equal(await page.text(selector), t(locale, `support.${line}`));
+        }
+        for (const [name, wanted] of [
+          ['product', 'shytalk'],
+          ['view', 'contact'],
+          ['lang', locale],
+        ] as const) {
+          check.equal(await page.attribute('shydesk-support', name), wanted);
+        }
+        check.equal(await page.attribute('script[src$="/embed.js"]', 'src'), `${builtShydeskOrigin()}/embed.js`);
+        check.deepEqual(await page.axeViolations(), []);
+        check.deepEqual(await page.cspRefusals(), []);
+      },
+    ),
+    counted(
+      `${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, and no page offers an email address`,
       async (page, check) => {
         const origin = builtSiteOrigin();
         await page.goto(`${prefix}/`);
@@ -295,8 +403,191 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         await softly(checks);
       },
     ),
+    counted(
+      `${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`,
+      async (page, check) => {
+        // The phone's own width is its phone width.
+        let facts: RoadmapFacts | undefined;
+        const failures = await failuresOf([
+          async () => {
+            check.equal(await page.goto(`${prefix}/roadmap`), 200);
+          },
+          async () => {
+            check.equal(await page.attribute('html', 'lang'), lang);
+          },
+          async () => {
+            check.ok(await page.isVisible(H1), 'no visible top heading');
+          },
+          async () => {
+            check.equal(await page.text(H1), t(locale, 'roadmap.heading'));
+          },
+          async () => {
+            check.equal(await page.count(SPOT), MILESTONES);
+          },
+          async () => {
+            facts = await page.roadmapFacts();
+            const endings = stateEndings(locale);
+            check.deepEqual(
+              facts.labels.filter((label) => !endings.some((ending) => label.endsWith(ending))),
+              [],
+            );
+          },
+          async () => {
+            check.match(await page.text('.bar-words'), linePattern(locale, 'roadmap.bar'));
+          },
+          async () => {
+            check.equal(await page.text('#roadmap-updated'), updatedLine(facts?.readAt ?? '', pageWords(locale), locale, facts?.zone));
+          },
+          async () => {
+            await page.tap(SPOT);
+            check.equal(await page.attribute(SPOT, 'aria-expanded'), 'true');
+          },
+          async () => {
+            check.ok(await page.isVisible(PANEL), 'the panel did not open');
+          },
+          async () => {
+            check.equal(await page.text(`${PANEL} h2`), facts?.labels[0]?.split(', ')[0] ?? '(no label)');
+          },
+          async () => {
+            check.equal(await page.text(`${PANEL} h3`), t(locale, 'roadmap.brings'));
+          },
+          async () => {
+            check.deepEqual(await page.axeViolations(), []);
+          },
+          async () => {
+            await page.tap(`${PANEL} button.close`);
+            check.ok(!(await page.isVisible(PANEL)), 'the panel did not shut');
+          },
+          async () => {
+            check.equal(await page.attribute(SPOT, 'aria-expanded'), 'false');
+          },
+          // In each colour mode (global rule 2026-11-25; shyden-labs/ShyTalk#362, #364): nothing lies over a bubble
+          // or a label, no bubble lets what is under it show through, and every hello and label reads at 4.5:1.
+          ...(['light', 'dark'] as const).flatMap((scheme) => {
+            let drawing: RoadmapDrawing | undefined;
+            return [
+              async () => {
+                await page.appearance(scheme);
+                drawing = await page.roadmapDrawing();
+                check.equal(drawing.scheme, scheme);
+              },
+              () => {
+                check.deepEqual(drawing?.covered, [], `${scheme}: covered`);
+                return Promise.resolve();
+              },
+              () => {
+                check.deepEqual(drawing?.seeThrough, [], `${scheme}: see-through bubbles`);
+                return Promise.resolve();
+              },
+              () => {
+                check.deepEqual(drawing?.lowContrast, [], `${scheme}: under 4.5:1`);
+                return Promise.resolve();
+              },
+            ];
+          }),
+          async () => {
+            check.ok((await page.roadmapFacts()).fits, "the page does not fit the phone's width");
+          },
+          async () => {
+            check.deepEqual(await page.cspRefusals(), []);
+          },
+        ]);
+        check.deepEqual(failures, []);
+      },
+    ),
   ];
 }
+
+/** The roadmap page's first milestone button, and the one panel each opens (shyden-labs/ShyTalk#321). */
+const SPOT = '.map button.spot';
+const PANEL = '#roadmap-panel';
+
+/** Asks `look` every quarter second for up to 10 s, as Playwright's assertions wait; answers what it last saw. */
+async function within<T>(look: () => Promise<T>, done: (seen: T) => boolean, ends = Date.now() + 10_000): Promise<T> {
+  const seen = await look();
+  if (done(seen) || Date.now() >= ends) return seen;
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  return within(look, done, ends);
+}
+
+/**
+ * The roadmap's live board, once (tests/smoke/site.spec.ts, shyden-labs/ShyTalk#321 AC3): a signed delivery for the
+ * board asks DEV's roadmap for a fresh read, as GitHub's webhook does, and the open page takes it with no reload. The
+ * phone run gives DEV's webhook secret as SMOKE_ROADMAP_WEBHOOK_SECRET.
+ */
+const LIVE_ROADMAP: IphoneCase = counted('the roadmap page takes a fresh board read on its own, with no reload', async (page, check) => {
+  await page.goto('/roadmap');
+  check.equal(
+    await within(
+      async () => (await page.roadmapFacts()).socket,
+      (socket) => socket === 'open',
+    ),
+    'open',
+  );
+  const before = (await page.roadmapFacts()).version;
+  await page.markPage();
+  const { body, headers } = boardDelivery(smokeWebhookSecret());
+  const answer = await fetch(new URL('/hooks/github', process.env.PHONE_BASE_URL), { method: 'POST', body, headers });
+  check.equal(answer.status, 202);
+  check.deepEqual(await answer.json(), { state: 'reading' });
+  const version = await within(
+    async () => (await page.roadmapFacts()).version,
+    (seen) => seen > before,
+  );
+  check.ok(version > before, 'no fresh read reached the page within 10 s');
+  check.ok((await page.roadmapFacts()).marked, 'the page was reloaded');
+  check.equal(await page.count(SPOT), MILESTONES);
+});
+
+/**
+ * The one ticket page ShyDesk's emailed link opens (tests/smoke/site.spec.ts, shyden-labs/ShyTalk#37 AC1): it lands on
+ * the ticket page of the language it shows, the emailed token still in the fragment, with the piece's ticket view.
+ */
+const TICKET_PAGE: IphoneCase = counted(
+  'the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, passes axe, with no CSP refusal',
+  async (page, check) => {
+    check.equal(await page.goto(`${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`), 200);
+    check.equal(await page.count('shydesk-support[view="ticket"]'), 1);
+    const shown = await page.attribute('html', 'lang');
+    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+    const address = new URL(await page.url());
+    check.equal(`${address.pathname}${address.hash}`, `${localePath(locale, TICKET_PATH)}#t=${SMOKE_TICKET_TOKEN}`);
+    check.equal(await page.text(H1), t(locale, 'support.ticketTitle'));
+    check.equal(await page.attribute('shydesk-support', 'product'), 'shytalk');
+    check.equal(await page.attribute('shydesk-support', 'lang'), locale);
+    await menuKeepsToken(page, check, locale, TICKET_PATH, `#t=${SMOKE_TICKET_TOKEN}`, 'ticket');
+    check.deepEqual(await page.axeViolations(), []);
+    check.deepEqual(await page.cspRefusals(), []);
+  },
+);
+
+/**
+ * The one appeal page a punishment notice links to (tests/smoke/site.spec.ts, shyden-labs/ShyTalk#310 AC4): it lands on
+ * the appeal page of the language it shows, the notice's token still in the fragment, with the piece's appeal view.
+ */
+const APPEAL_PAGE: IphoneCase = counted(
+  'the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, passes axe, with no CSP refusal',
+  async (page, check) => {
+    check.equal(await page.goto(`${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`), 200);
+    check.equal(await page.count('shydesk-support[view="appeal"]'), 1);
+    const shown = await page.attribute('html', 'lang');
+    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+    const address = new URL(await page.url());
+    check.equal(`${address.pathname}${address.hash}`, `${localePath(locale, APPEAL_PATH)}#appeal=${SMOKE_APPEAL_TOKEN}`);
+    check.equal(await page.text(H1), t(locale, 'support.appealTitle'));
+    for (const line of ['appealIntro', 'englishForm']) {
+      const selector = `[data-line="${line}"]`;
+      check.ok(await page.isVisible(selector), `${line} is not visible`);
+      check.equal(await page.text(selector), t(locale, `support.${line}`));
+    }
+    check.equal(await page.attribute('shydesk-support', 'product'), 'shytalk');
+    check.equal(await page.attribute('shydesk-support', 'lang'), locale);
+    check.equal(await page.attribute('script[src$="/embed.js"]', 'src'), `${builtShydeskOrigin()}/embed.js`);
+    await menuKeepsToken(page, check, locale, APPEAL_PATH, `#appeal=${SMOKE_APPEAL_TOKEN}`, 'appeal');
+    check.deepEqual(await page.axeViolations(), []);
+    check.deepEqual(await page.cspRefusals(), []);
+  },
+);
 
 /**
  * The closed-testing journey, in English, once (tests/smoke/site.spec.ts's last
@@ -362,6 +653,9 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     const codes = await countWithin(page, CODES);
     check.equal(codes, 10, `ten recovery codes, not ${String(codes)}`);
     const savedCode = await page.text(CODES);
+    const shownCodes = (await page.rows(CODES, [])).map((row) => String(row.at(-1)));
+    const appCode = String(shownCodes[1]);
+    const blockedCode = String(shownCodes[2]);
     check.match(savedCode, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
     await page.tap('#codes-saved');
 
@@ -434,8 +728,43 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     check.match(await page.text('#recovery-pending-text'), matching(t('en', 'account.recoveryPending'), '{startedAt}'));
     await page.tap('#recovery-cancel');
     await check.poll(() => waitFor('the recovery notice to hide', async () => ((await page.isVisible(NOTICE)) ? null : true)));
+
+    // A ShyDesk suspension blocks the member (tests/smoke/site.spec.ts, #343 AC2): the app's sign-in names the member,
+    // ShyDesk's signed delivery suspends them, and the sign-in page then says so and links the appeal page.
+    const base = process.env.PHONE_BASE_URL;
+    const gate = `Basic ${btoa(`${SITE_USER}:${sitePassword()}`)}`;
+    const viaApp = await fetch(new URL('/api/app/sign-in/recovery-code', base), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: gate },
+      body: JSON.stringify({ email: address, code: appCode }),
+    });
+    check.equal(viaApp.status, 200);
+    const { userId } = (await viaApp.json()) as { userId: string };
+    const suspension = suspensionDelivery(smokeShydeskSecret(), userId, Math.floor(Date.now() / 1000));
+    const delivered = await fetch(new URL('/api/shydesk/callback', base), { method: 'POST', ...suspension });
+    check.equal(delivered.status, 200);
+    await page.goto('/sign-in');
+    await page.tap('#use-recovery-code');
+    await page.type('#signin-email', address);
+    await page.type('#signin-recovery-code', blockedCode);
+    await page.tap('#signin-recovery-submit');
+    await check.waitForText(page, '#signin-answer', t('en', 'account.memberBlocked'));
+    // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.appearance(scheme);
+      check.deepEqual(await page.axeViolations(), [], `axe, blocked, ${scheme}`);
+    }
+    await page.tap('#signin-appeal a');
+    await check.waitForText(page, H1, t('en', 'support.appealTitle'));
   },
 );
+
+/** DEV's site password, given to the phone run as SMOKE_SITE_PASSWORD; failing by name when none is given. */
+function sitePassword(): string {
+  const given = process.env.SMOKE_SITE_PASSWORD ?? '';
+  if (given === '') throw new Error("SMOKE_SITE_PASSWORD is unset: the app sign-in cannot pass DEV's password");
+  return given;
+}
 
 const NOTICE = '#recovery-pending';
 const SIGNED_IN = '[data-testid="signed-in"]';
@@ -476,6 +805,28 @@ async function visibleWithin(page: SafariPage, selector: string): Promise<boolea
   }
 }
 
+/** The page's path and query once they read `href`, looked at every quarter second up to the ceiling; else the last read. */
+async function pathWithin(page: SafariPage, href: string): Promise<string> {
+  const started = Date.now();
+  for (;;) {
+    const url = new URL(await page.url());
+    const path = `${url.pathname}${url.search}`;
+    if (path === href || Date.now() - started >= SHOWN_CEILING_MS) return path;
+    await new Promise<void>((done) => setTimeout(done, SHOWN_EVERY_MS));
+  }
+}
+
+/** The address's path and fragment once it is `want`, looked at every quarter second up to the ceiling; the last seen otherwise. */
+async function addressWithin(page: SafariPage, want: string): Promise<string> {
+  const started = Date.now();
+  for (;;) {
+    const url = new URL(await page.url());
+    const address = `${url.pathname}${url.hash}`;
+    if (address === want || Date.now() - started >= SHOWN_CEILING_MS) return address;
+    await new Promise<void>((done) => setTimeout(done, SHOWN_EVERY_MS));
+  }
+}
+
 /** How many elements match `selector` once any do, looked at every quarter second up to the ceiling; 0 if none. */
 async function countWithin(page: SafariPage, selector: string): Promise<number> {
   const started = Date.now();
@@ -510,6 +861,9 @@ const RECOVERY_PAGES: IphoneCase = counted(
 
 export const IPHONE_CASES: IphoneCase[] = [
   ...LANGUAGES.flatMap(({ lang, locale, prefix }) => casesFor(lang, locale, prefix)),
+  LIVE_ROADMAP,
+  TICKET_PAGE,
+  APPEAL_PAGE,
   JOURNEY,
   SIGN_UP_JOURNEY,
   RECOVERY_PAGES,

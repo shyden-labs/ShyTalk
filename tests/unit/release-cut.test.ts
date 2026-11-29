@@ -7,6 +7,8 @@ import { auditReleaseCut, gatherFacts, main, MERGE_REF, parseParents, statusFor,
 
 // git is stood in: a unit test starts no process. Each test answers git by its arguments.
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
+// Each command runs by its full path (shyden-labs/ShyTalk#353), stood in here as /resolved/<name>.
+vi.mock('../../scripts/command-path.ts', () => ({ commandPath: (name: string) => `/resolved/${name}` }));
 const git = vi.mocked(execFileSync);
 
 /**
@@ -198,14 +200,14 @@ describe('gatherFacts', () => {
     answer(repoReplies());
     expect(gatherFacts('release/2026-10-23', HEAD, 7)).toEqual(good);
     expect(git.mock.calls.map((c) => [c[0], (c[1] as string[]).join(' ')])).toEqual([
-      ['git', FETCH],
-      ['git', LS_REMOTE],
-      ['git', ancestor(HEAD)],
-      ['git', 'rev-list --parents -n 1 refs/remotes/pull/merge'],
-      ['git', 'rev-parse refs/remotes/pull/merge^{tree}'],
-      ['git', `rev-parse ${HEAD}^{tree}`],
-      ['git', 'rev-list --parents origin/develop..origin/main'],
-      ['git', ancestor(OLD_CUT)],
+      ['/resolved/git', FETCH],
+      ['/resolved/git', LS_REMOTE],
+      ['/resolved/git', ancestor(HEAD)],
+      ['/resolved/git', 'rev-list --parents -n 1 refs/remotes/pull/merge'],
+      ['/resolved/git', 'rev-parse refs/remotes/pull/merge^{tree}'],
+      ['/resolved/git', `rev-parse ${HEAD}^{tree}`],
+      ['/resolved/git', 'rev-list --parents origin/develop..origin/main'],
+      ['/resolved/git', ancestor(OLD_CUT)],
     ]);
   });
 
@@ -584,6 +586,8 @@ describe('check-release-cut.yml', () => {
       usesLines(readFileSync(`.github/workflows/${file}`, 'utf8')).filter((line) => !line.startsWith('uses: ./'));
     // ci.yml runs several jobs, each pinning the same actions: compare the distinct
     // pins. A local reusable workflow (./.github/...) is in this repo, so has no pin.
-    expect(pins('check-release-cut.yml')).toEqual([...new Set(pins('ci.yml'))]);
+    // web-smoke's Edge cache (actions/cache, shyden-labs/ShyTalk#375) has no place in the release-cut check.
+    const shared = pins('ci.yml').filter((line) => !line.startsWith('uses: actions/cache/'));
+    expect(pins('check-release-cut.yml')).toEqual([...new Set(shared)]);
   });
 });

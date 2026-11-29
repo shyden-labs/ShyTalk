@@ -78,12 +78,19 @@ describe('ci.yml', () => {
 
   // shyden-labs/ShyTalk#109: every target the site supports runs the same suite, and their totals are compared.
   it('builds the site for dev and runs the smoke against that build, so a preview’s addresses are checked (shyden-labs/ShyTalk#198)', () => {
-    expect(yamlBlock(ci, 'web-smoke', '  ').split('\n').slice(0, 7)).toEqual([
+    expect(yamlBlock(ci, 'web-smoke', '  ').split('\n').slice(0, 9)).toEqual([
       '  web-smoke:',
+      // Read-only, so it may restore Edge from the cache (shyden-labs/ShyTalk#375).
+      '    permissions:',
+      '      contents: read',
       '    runs-on: ubuntu-26.04',
       '    timeout-minutes: 20',
       '    container:',
-      `      image: mcr.microsoft.com/playwright:v${playwrightVersion}-resolute`,
+      expect.stringMatching(
+        new RegExp(
+          `^ {6}image: mcr\\.microsoft\\.com/playwright:v${playwrightVersion.replaceAll('.', '\\.')}-resolute@sha256:[0-9a-f]{64}$`,
+        ),
+      ),
       '    env:',
       '      SITE_ENVIRONMENT: dev',
     ]);
@@ -93,7 +100,11 @@ describe('ci.yml', () => {
   // in the lockfile, so no run waits on the runner's apt mirror.
   it('runs web-smoke in the Playwright image of the lockfile’s Playwright version', () => {
     expect(playwrightVersion).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(yamlBlock(ci, 'web-smoke', '  ')).toContain(`image: mcr.microsoft.com/playwright:v${playwrightVersion}-resolute\n`);
+    // Pinned by digest as well as tag (global rule 2026-11-26: a container image cannot be cached by a step, so it is
+    // pinned by digest; shyden-labs/ShyTalk#375). A Playwright bump moves both, read from the registry.
+    expect(yamlBlock(ci, 'web-smoke', '  ')).toMatch(
+      new RegExp(`image: mcr\\.microsoft\\.com/playwright:v${playwrightVersion.replaceAll('.', '\\.')}-resolute@sha256:[0-9a-f]{64}\\n`),
+    );
   });
 
   // shyden-labs/ShyTalk#239: the desktop browsers and the one-suite checks come from the shared package
@@ -120,7 +131,17 @@ describe('ci.yml', () => {
       { name: '', run: '', if: '' },
       { name: '', run: 'node scripts/change-scope.ts', if: '' },
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
-      { name: 'Install Microsoft Edge', run: 'node_modules/.bin/playwright install --with-deps msedge', if: CODE },
+      // Edge and its OS packages come from the cache, and the install names its last download if it stalls
+      // (shyden-labs/ShyTalk#375; the steps are checked in ci-download-cache.test.ts).
+      { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: CODE },
+      { name: 'Restore the Edge download', run: '', if: CODE },
+      { name: 'Install Microsoft Edge', run: '|', if: CODE },
+      { name: 'Read the installed Edge version and drop older downloads', run: '|', if: CODE },
+      {
+        name: 'Save the Edge download for later runs',
+        run: '',
+        if: `${CODE} && steps.edge-cache.outputs.cache-matched-key != format(msedge-debs-{0}, steps.edge.outputs.version)`,
+      },
       { name: 'Build the site', run: 'npm run build:web', if: CODE },
       { name: 'Smoke', run: '|', if: CODE },
       {

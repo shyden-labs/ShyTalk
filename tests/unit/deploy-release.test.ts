@@ -105,7 +105,7 @@ describe('deploy-release', () => {
       'INSERT INTO environment_marker (name) SELECT $TARGET WHERE NOT EXISTS',
       'marker=$($GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 execute DB --remote --env $TARGET --json --command SELECT name FROM environment_marker) ||',
       'if [ $(printf %s $marker | jq --arg t $TARGET [.[0].results[].name] == [$t]) != true ]; then',
-      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET ||',
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||',
     ].map((line) => step.indexOf(line));
     expect(order.every((at) => at > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -130,14 +130,16 @@ describe('deploy-release', () => {
     expect(marker).toBeGreaterThan(-1);
     expect(id).toBeGreaterThan(marker);
     expect(publish).toBeGreaterThan(id);
-    expect(step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET ||')).toBeGreaterThan(publish);
+    expect(
+      step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||'),
+    ).toBeGreaterThan(publish);
   });
 
   // The TEST origin refuses every request without its door secret (decision
   // 216); PROD has no door (workers/web/src/web.ts).
   it('puts the door secret on TEST only, after the deploy, failing by name when test lacks it', () => {
     const step = deployStep();
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET ||');
+    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
     const onlyTest = step.indexOf('if [ $TARGET = test ]; then');
     const missing = step.indexOf('if [ -z $DOOR_SECRET ]; then');
     const put = step.indexOf('printf %s $DOOR_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put DOOR_SECRET --env test ||');
@@ -204,6 +206,55 @@ describe('deploy-release', () => {
     expect(step).not.toContain('secrets.ANNOUNCE_SECRET');
   });
 
+  // The roadmap reads the board as its read-only App (shyden-labs/ShyTalk#321);
+  // a missing key fails the job-start check by name (#330), so it is only put.
+  it('puts the roadmap App key on TEST and PROD after the authenticator key', () => {
+    const step = deployStep();
+    const totp = step.indexOf('printf %s $TOTP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put TOTP_KEY --env $TARGET ||');
+    const put = step.indexOf(
+      'printf %s $ROADMAP_APP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_APP_KEY --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET roadmap App key was not set; exit 1; }',
+    );
+    expect(totp).toBeGreaterThan(-1);
+    expect(put).toBeGreaterThan(totp);
+    expect(step).toContain('ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}');
+    const onlyTest = step.indexOf('if [ $TARGET = test ]; then');
+    expect(onlyTest === -1 || put < onlyTest).toBe(true);
+  });
+
+  // The roadmap believes only a webhook delivery signed with its secret
+  // (shyden-labs/ShyTalk#320); a missing one fails the job-start check (#330).
+  it('puts the roadmap webhook secret on TEST and PROD after the App key', () => {
+    const step = deployStep();
+    const appKey = step.indexOf(
+      'printf %s $ROADMAP_APP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_APP_KEY --env $TARGET ||',
+    );
+    const put = step.indexOf(
+      'printf %s $ROADMAP_WEBHOOK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_WEBHOOK_SECRET --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET roadmap webhook secret was not set; exit 1; }',
+    );
+    expect(appKey).toBeGreaterThan(-1);
+    expect(put).toBeGreaterThan(appKey);
+    expect(step).toContain('ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}');
+    const onlyTest = step.indexOf('if [ $TARGET = test ]; then');
+    expect(onlyTest === -1 || put < onlyTest).toBe(true);
+  });
+
+  // ShyTalk believes only a ShyDesk punishment delivery signed with its secret
+  // (shyden-labs/ShyTalk#310); a missing one fails the job-start check (#330).
+  it('puts the ShyDesk callback secret on TEST and PROD after the webhook secret', () => {
+    const step = deployStep();
+    const webhook = step.indexOf(
+      'printf %s $ROADMAP_WEBHOOK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_WEBHOOK_SECRET --env $TARGET ||',
+    );
+    const put = step.indexOf(
+      'printf %s $SHYDESK_CALLBACK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put SHYDESK_CALLBACK_SECRET --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET ShyDesk callback secret was not set; exit 1; }',
+    );
+    expect(webhook).toBeGreaterThan(-1);
+    expect(put).toBeGreaterThan(webhook);
+    expect(step).toContain('SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}');
+    const onlyTest = step.indexOf('if [ $TARGET = test ]; then');
+    expect(onlyTest === -1 || put < onlyTest).toBe(true);
+  });
+
   // Authenticator-app sign-in answers 503 until the Worker holds TOTP_KEY
   // (shyden-labs/ShyTalk#134); it seals stored secrets, so TEST and PROD each
   // keep their own in their GitHub environment.
@@ -230,7 +281,7 @@ describe('deploy-release', () => {
   // (shyden-labs/ShyTalk#110); TEST and PROD each need their own.
   it('puts the Better Auth secret on TEST and PROD, after the deploy, failing by name when the environment lacks it', () => {
     const step = deployStep();
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET ||');
+    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
     const missing = step.indexOf('if [ -z $BETTER_AUTH_SECRET ]; then');
     const named = step.indexOf(
       'echo ::error title=BETTER_AUTH_SECRET missing::Set BETTER_AUTH_SECRET in this runs GitHub environment (shyden-labs/ShyTalk#110); until then $TARGET app sign-in answers 503.',
@@ -302,6 +353,23 @@ describe('deploy-release', () => {
       '            printf %s ${!name} | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put $name --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET $name was not set; exit 1; }',
       '          done',
     ]);
+  });
+
+  // The sign-up switch (shyden-labs/ShyTalk#314; Shyden 2026-11-27): TEST's and PROD's SIGNUPS_OPEN variable, from
+  // the environment the release runs in, reaches the Worker as a var; a release without true or false fails naming it.
+  it('passes SIGNUPS_OPEN from the target environment variables to the Worker', () => {
+    const step = deployStep();
+    expect(step).toContain('          SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}');
+    expect(step).toContain('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+  });
+
+  it('fails naming SIGNUPS_OPEN, before deploying, unless it is exactly true or false', () => {
+    const step = deployStep();
+    const check = step.indexOf(
+      'case $SIGNUPS_OPEN in true|false) ;; *) echo ::error title=SIGNUPS_OPEN missing::Set SIGNUPS_OPEN to true or false in the $TARGET environment variables (shyden-labs/ShyTalk#314).; exit 1 ;; esac',
+    );
+    expect(check).toBeGreaterThan(-1);
+    expect(step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var')).toBeGreaterThan(check);
   });
 
   it('never deploys a door', () => {

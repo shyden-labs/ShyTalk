@@ -11,15 +11,50 @@
 import { createMarkerGuard, requireDoorSecret, requireSitePassword, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
 import { handleAppApi, isAppApi } from './app/router.ts';
-import { devPassGate } from './dev-pass-gate.ts';
+import { boxAnsweredCookie, devPassGate } from './dev-pass-gate.ts';
 import { json } from './http.ts';
+import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
 import type { AnnouncerNamespace } from './app/announcer.ts';
+import { HOOK_PATH, handleGithubHook, type HookEnv } from './roadmap/hook-route.ts';
+import { handleRoadmapApi, isRoadmapApi } from './roadmap/routes.ts';
+import { roadmapLocale, serveRoadmapPage } from './roadmap/page.ts';
 
 /** Everything comes from this site: no inline script or style, no `data:`, no frames. */
 export const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
 
-export interface WebEnv {
+/** Where ShyDesk's support piece runs its human check: Cloudflare Turnstile. */
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
+/**
+ * The support page in every language, its one ticket page and the appeal page, the only pages that embed ShyDesk
+ * (shyden-labs/ShyTalk#37, #310).
+ */
+const SUPPORT_PATH = /^\/(?:(?:id|th|vi|zh)\/)?(?:support(?:\/ticket|\/)?|appeal)$/u;
+
+/**
+ * The support pages' policy: the site's own plus only what ShyDesk's piece needs, its scripts and API on the
+ * environment's ShyDesk, Turnstile, and `blob:` previews of the photos and videos a member attaches. Inline styles
+ * are allowed until the piece adopts its style sheets (shyden-labs/shydesk#266).
+ */
+export function supportPolicy(shydeskOrigin: string): string {
+  const extra = [
+    `script-src 'self' ${shydeskOrigin} ${TURNSTILE_ORIGIN}`,
+    `connect-src 'self' ${shydeskOrigin}`,
+    `frame-src ${TURNSTILE_ORIGIN}`,
+    "img-src 'self' blob:",
+    "media-src 'self' blob:",
+    "style-src 'self' 'unsafe-inline'",
+  ];
+  return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
+}
+
+/** The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk, else the site's. */
+function policyFor(pathname: string, shydeskOrigin: string | undefined): string {
+  return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
+}
+
+export interface WebEnv extends HookEnv {
   /** Which environment this Worker is (a var): only TEST and DEV sit behind a door. */
   ENVIRONMENT_NAME: 'prod' | 'test' | 'dev';
   /** The environment's door secret (a Wrangler secret, TEST and DEV only). */
@@ -28,6 +63,12 @@ export interface WebEnv {
   SITE_PASSWORD?: string;
   /** The key the partner site signs dev passes with (a Wrangler secret, DEV only; shyden-labs/ShyTalk#263). */
   DEV_PASS_SECRET?: string;
+  /** Whether organic sign-ups are open: exactly `true`, set at deploy from the environment's GitHub variable (a var; shyden-labs/ShyTalk#314). */
+  SIGNUPS_OPEN?: string;
+  /** The secret ShyDesk signs punishment deliveries with (a Wrangler secret; shyden-labs/ShyTalk#310). */
+  SHYDESK_CALLBACK_SECRET?: string;
+  /** The ShyDesk whose support piece this environment's support pages embed (a var; shyden-labs/ShyTalk#37). */
+  SHYDESK_ORIGIN?: string;
   /** The environment's own D1 database, `shytalk-<env>`, marked with its name; absent only in a Worker deployed without it, which serves nothing. */
   DB?: D1Like;
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -79,7 +120,7 @@ export function handleApi(request: Request, env: WebEnv): Promise<Response> {
 }
 
 /** The site's languages other than English, each with its own holding page under its own folder. */
-const HOLDING_LANGUAGES = ['id', 'th', 'vi', 'zh'];
+const HOLDING_LANGUAGES = new Set(['id', 'th', 'vi', 'zh']);
 
 /**
  * The holding page for a visitor's `Accept-Language`: the most wanted of the site's languages (a `zh-*` tag is
@@ -93,7 +134,7 @@ export function holdingPath(languages: string | null): string {
     const q = parameters.map((parameter) => parameter.trim()).find((parameter) => parameter.startsWith('q='));
     const weight = q === undefined ? 1 : Number(q.slice(2));
     const wanted = Number.isNaN(weight) ? 1 : weight;
-    if ((language === 'en' || HOLDING_LANGUAGES.includes(language)) && wanted > best.weight) best = { language, weight: wanted };
+    if ((language === 'en' || HOLDING_LANGUAGES.has(language)) && wanted > best.weight) best = { language, weight: wanted };
   }
   return best.language === 'en' ? '/holding' : `/${best.language}/holding`;
 }
@@ -106,16 +147,23 @@ export function holdingPath(languages: string | null): string {
 export function holdingAnswer(pathname: string, languages: string | null): { page: string; status: 200 | 404 } {
   const home = /^\/([a-z]+)\/?$/.exec(pathname)?.[1];
   if (home === 'en') return { page: '/holding', status: 200 };
-  if (home !== undefined && HOLDING_LANGUAGES.includes(home)) return { page: `/${home}/holding`, status: 200 };
+  if (home !== undefined && HOLDING_LANGUAGES.has(home)) return { page: `/${home}/holding`, status: 200 };
   return { page: holdingPath(languages), status: pathname === '/' ? 200 : 404 };
 }
+
+/**
+ * The legal pages, which answer while production holds (shyden-labs/ShyTalk#317, Shyden 2026-11-22): in English and
+ * Indonesian, the only languages they are written in, as ShyDesk's support form links to them.
+ */
+const HOLDING_LEGAL = /^\/(?:id\/)?(?:privacy|terms|guidelines)\/?$/u;
 
 /** What the holding page itself loads, served as built: its stylesheet, icons, fonts and link-preview picture. */
 const HOLDING_ASSETS = ['/styles/', '/previews/', '/icons/', '/_astro/'];
 
 /**
  * Production while it holds: the www address sends the visitor to the bare one; its homes answer the holding page
- * (holdingAnswer); what the page loads is served; every other address answers the holding page as a 404.
+ * (holdingAnswer); what the page loads, the legal pages, the support pages and the live roadmap are served; every other
+ * address answers the holding page as a 404.
  */
 async function holding(request: Request, env: WebEnv): Promise<Response> {
   const url = new URL(request.url);
@@ -124,6 +172,14 @@ async function holding(request: Request, env: WebEnv): Promise<Response> {
     return Response.redirect(url.toString(), 301);
   }
   if (HOLDING_ASSETS.some((prefix) => url.pathname.startsWith(prefix))) return env.ASSETS.fetch(request);
+  if (HOLDING_LEGAL.test(url.pathname)) return env.ASSETS.fetch(request);
+  // The support and appeal pages answer too, so a request or an appeal can still be sent (shyden-labs/ShyTalk#322).
+  if (SUPPORT_PATH.test(url.pathname)) return env.ASSETS.fetch(request);
+  // The live roadmap answers too, its page and the two addresses that page reads (shyden-labs/ShyTalk#323). The board
+  // it shows is public by construction and lives in its own object, so no database is reached.
+  if (isRoadmapApi(url.pathname)) return handleRoadmapApi(request, env);
+  const roadmap = roadmapLocale(url.pathname);
+  if (roadmap !== null) return serveRoadmapPage(request, env, roadmap);
   const { page: path, status } = holdingAnswer(url.pathname, request.headers.get('accept-language'));
   const page = await env.ASSETS.fetch(new Request(new URL(path, url)));
   const answer = new Response(page.body, { status, headers: page.headers });
@@ -131,29 +187,63 @@ async function holding(request: Request, env: WebEnv): Promise<Response> {
   return answer;
 }
 
-async function route(request: Request, env: WebEnv): Promise<Response> {
-  // An unnamed environment cannot know whether it needs a door, so it serves nothing.
-  if (!ENVIRONMENTS.has(env.ENVIRONMENT_NAME)) return new Response('Service Unavailable', { status: 503 });
-  if (env.ENVIRONMENT_NAME !== 'prod') {
-    const refused = await requireDoorSecret(request, env.DOOR_SECRET);
-    if (refused) return refused;
-    const now = Math.floor(Date.now() / 1000);
-    const passed = await devPassGate(request, { ...env, DB: hasFullD1(env) ? env.DB : undefined }, now);
-    if (passed) return passed;
-    const pass = env.ENVIRONMENT_NAME === 'dev' ? { key: env.DEV_PASS_SECRET, now } : undefined;
-    const asked = await requireSitePassword(request, env.SITE_PASSWORD, `ShyTalk ${env.ENVIRONMENT_NAME}`, pass);
-    if (asked) return asked;
-  }
-  // Holding, nothing behind the page is reached, so no database is needed.
-  if (env.HOLDING === 'true') return holding(request, env);
+/**
+ * ShyDesk's punishment callback (shyden-labs/ShyTalk#310): a server with no password or DEV pass, so it is reached
+ * before them, holding included; it still needs this environment's own database, as every other address does.
+ */
+async function shydeskCallback(request: Request, env: WebEnv): Promise<Response> {
+  if (!hasFullD1(env)) return new Response('Service Unavailable', { status: 503 });
+  const wrongStore = await markerGuard(env.ENVIRONMENT_NAME, env.DB).assertEnvironmentMarkers();
+  if (wrongStore) return wrongStore;
+  // The Worker's D1 binding answers every batch with its rows, which ClosedTestingEnv's narrower type leaves out.
+  return handleShyDeskCallback(request, { ...env, DB: env.DB as unknown as ShyDeskCallbackEnv['DB'] });
+}
+
+/** Outside production, the DEV pass or the site password, whichever the visitor brings; null once one is given. */
+async function passRefusal(request: Request, env: WebEnv): Promise<Response | null> {
+  if (env.ENVIRONMENT_NAME === 'prod') return null;
+  const now = Math.floor(Date.now() / 1000);
+  const passed = await devPassGate(request, { ...env, DB: hasFullD1(env) ? env.DB : undefined }, now);
+  if (passed) return passed;
+  const pass = env.ENVIRONMENT_NAME === 'dev' ? { key: env.DEV_PASS_SECRET, now } : undefined;
+  return requireSitePassword(request, env.SITE_PASSWORD, `ShyTalk ${env.ENVIRONMENT_NAME}`, pass);
+}
+
+/** Everything behind the gates, once the database proves it is this environment's own. */
+async function served(request: Request, env: WebEnv): Promise<Response> {
   // A Worker deployed without its database cannot prove whose data it serves.
   if (!env.DB) return new Response('Service Unavailable', { status: 503 });
   const wrongStore = await markerGuard(env.ENVIRONMENT_NAME, env.DB).assertEnvironmentMarkers();
   if (wrongStore) return wrongStore;
   const { pathname } = new URL(request.url);
+  if (isRoadmapApi(pathname)) return handleRoadmapApi(request, env);
   if (isAppApi(pathname)) return handleAppApi(request, env);
   if (pathname.startsWith('/api/')) return handleApi(request, env);
+  // The roadmap page answers with the latest board already drawn in (shyden-labs/ShyTalk#321).
+  const roadmap = roadmapLocale(pathname);
+  if (roadmap !== null) return serveRoadmapPage(request, env, roadmap);
   return env.ASSETS.fetch(request);
+}
+
+async function route(request: Request, env: WebEnv): Promise<Response> {
+  // An unnamed environment cannot know whether it needs a door, so it serves nothing.
+  if (!ENVIRONMENTS.has(env.ENVIRONMENT_NAME)) return new Response('Service Unavailable', { status: 503 });
+  const refused = env.ENVIRONMENT_NAME === 'prod' ? null : await requireDoorSecret(request, env.DOOR_SECRET);
+  if (refused) return refused;
+  const { pathname } = new URL(request.url);
+  // The webhook comes from GitHub, which has no password or DEV pass to give; its signature guards it (shyden-labs/ShyTalk#321).
+  if (pathname === HOOK_PATH) return handleGithubHook(request, env);
+  if (pathname === SHYDESK_CALLBACK_PATH) return shydeskCallback(request, env);
+  const asked = await passRefusal(request, env);
+  if (asked) return asked;
+  // Holding, nothing behind the page is reached, so no database is needed.
+  const answer = env.HOLDING === 'true' ? await holding(request, env) : await served(request, env);
+  const cookie = await boxAnsweredCookie(request, env, Math.floor(Date.now() / 1000));
+  // A WebSocket upgrade's 101 cannot be copied; the page that opened the socket was given the cookie already.
+  if (cookie === null || answer.status === 101) return answer;
+  const withCookie = new Response(answer.body, answer);
+  withCookie.headers.append('set-cookie', cookie);
+  return withCookie;
 }
 
 /** Routes the request and puts the security headers on whatever answers. */
@@ -162,7 +252,7 @@ export async function handle(request: Request, env: WebEnv): Promise<Response> {
   // A WebSocket upgrade's 101 carries the socket, which a copied Response would lose; it carries no page to protect.
   if (answer.status === 101) return answer;
   const response = new Response(answer.body, answer);
-  response.headers.set('content-security-policy', CONTENT_SECURITY_POLICY);
+  response.headers.set('content-security-policy', policyFor(new URL(request.url).pathname, env.SHYDESK_ORIGIN));
   response.headers.set('x-content-type-options', 'nosniff');
   response.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
   return response;

@@ -5,6 +5,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { safariPage, type WebDriverCall } from '../phones/safari.ts';
 import { PREVIEW_FACTS, PREVIEW_TAGS } from '../support/link-preview.ts';
 import { BRAND_FONTS, HOLDING_FACTS, wantedFacts } from '../support/holding-facts.ts';
+import { MENU_LIVE } from '../support/language-menu.ts';
+import { MARK_PAGE, ROADMAP_DRAWING, ROADMAP_FACTS } from '../support/roadmap-page.ts';
 
 /**
  * Safari on the iPhone Air, driven through Appium's WebDriver API
@@ -37,6 +39,7 @@ function appium(logs: Record<string, unknown[][]> = {}, executes: unknown[] = []
   let visit = '';
   const call: WebDriverCall = (method, path, body) => {
     calls.push([method, path, body]);
+    if (method === 'GET' && path.endsWith('/url')) return Promise.resolve(`${BASE}/th/support/ticket?phone-smoke=v1#t=abc`);
     if (path.endsWith('/url')) visit = new URL((body as { url: string }).url).searchParams.get('phone-smoke') ?? '';
     if (path.endsWith('/se/log'))
       return Promise.resolve(
@@ -236,6 +239,59 @@ describe('safariPage: reading the page', () => {
     await expect(safariPage(fake.call, 's1', BASE).count('[data-testid="devices"] li')).resolves.toBe(3);
     expect(lastScript(fake).args).toEqual(['[data-testid="devices"] li']);
     expect(lastScript(fake).script).toContain('querySelectorAll(arguments[0]).length');
+  });
+
+  it('reads the language menu as it is drawn with the smoke’s own in-page check, and answers what it found (shyden-labs/ShyTalk#332)', async () => {
+    const live = {
+      open: false,
+      listShown: false,
+      names: ['EN'],
+      flagShown: true,
+      summaryTall: true,
+      entriesTall: null,
+      noSideScroll: true,
+      width: 390,
+    };
+    const fake = appium({}, [live]);
+    await expect(safariPage(fake.call, 's1', BASE).menuLive()).resolves.toEqual(live);
+    expect(lastScript(fake).script).toBe(`return (${MENU_LIVE})();`);
+  });
+
+  it('reads the roadmap page with the shared in-page check, and answers what it found (shyden-labs/ShyTalk#321)', async () => {
+    const facts = {
+      labels: ['Groundwork, done'],
+      readAt: '2026-11-24T23:49:00.000Z',
+      zone: 'Asia/Jakarta',
+      fits: true,
+      version: 3,
+      socket: 'open',
+      marked: true,
+    };
+    const fake = appium({}, [facts]);
+    await expect(safariPage(fake.call, 's1', BASE).roadmapFacts()).resolves.toEqual(facts);
+    expect(lastScript(fake).script).toBe(`return (${ROADMAP_FACTS})();`);
+  });
+
+  it('reads the roadmap drawing with the shared in-page check, and answers what it found (shyden-labs/ShyTalk#364)', async () => {
+    const drawing = { scheme: 'dark', covered: ['faint "hallo" over bubble "你好"'], seeThrough: [], lowContrast: [] };
+    const fake = appium({}, [drawing]);
+    await expect(safariPage(fake.call, 's1', BASE).roadmapDrawing()).resolves.toEqual(drawing);
+    expect(lastScript(fake).script).toBe(`return (${ROADMAP_DRAWING})();`);
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'turns the iPhone to its %s appearance through XCUITest, as its own setting does (shyden-labs/ShyTalk#364)',
+    async (style) => {
+      const fake = appium();
+      await safariPage(fake.call, 's1', BASE).appearance(style);
+      expect(lastScript(fake)).toEqual({ script: 'mobile: setAppearance', args: [{ style }] });
+    },
+  );
+
+  it('marks the page with the shared mark, so a reload since shows as the mark gone (shyden-labs/ShyTalk#321)', async () => {
+    const fake = appium();
+    await safariPage(fake.call, 's1', BASE).markPage();
+    expect(lastScript(fake).script).toBe(`(${MARK_PAGE})();`);
   });
 
   it('fails naming the selector when nothing matches it', async () => {
@@ -658,5 +714,14 @@ describe('safariPage: tap and waitForText', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('safariPage: url', () => {
+  it('answers the address Safari shows, as Playwright’s page.url() does, so a page’s own redirect is seen (#37)', async () => {
+    const fake = appium();
+    const page = safariPage(fake.call, 's1', BASE, undefined, () => 'v1');
+    await expect(page.url()).resolves.toBe(`${BASE}/th/support/ticket?phone-smoke=v1#t=abc`);
+    expect(fake.calls).toEqual([['GET', '/session/s1/url', undefined]]);
   });
 });

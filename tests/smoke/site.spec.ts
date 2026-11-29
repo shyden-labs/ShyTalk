@@ -11,15 +11,22 @@ import { test, expect } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
-import { LANGUAGE_NAMES, LOCALES, langTag, t } from '../../apps/web/src/i18n/t.ts';
+import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { FULL_NAME_WIDTH, MENU_LIVE, nextLocale, wantedLive, type MenuLive } from '../support/language-menu.ts';
+import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
+import { SMOKE_APPEAL_TOKEN, SMOKE_TICKET_TOKEN, builtShydeskOrigin } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { HOLDING_FACTS, BRAND_FONTS, NARROW_WIDTH, PHONE_WIDTH, wantedFacts, type HoldingFacts } from '../support/holding-facts.ts';
 import { LEGAL_DOCS, legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
-import { SUPPORT_EMAIL } from '../../apps/web/src/site.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { SITE_USER } from '../../packages/environment/index.ts';
+import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
+import { smokeShydeskSecret, smokeWebhookSecret } from './targets.ts';
+import { suspensionDelivery } from '../support/shydesk-delivery.ts';
+import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
+import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
 /**
  * The site password's box answer (shyden-labs/ShyTalk#262), for the one check that fetches with no cookie and so
@@ -41,6 +48,66 @@ async function holdingFacts(page: Page): Promise<HoldingFacts> {
   return page.evaluate<HoldingFacts>(`(${HOLDING_FACTS})(${JSON.stringify(BRAND_FONTS)})`);
 }
 
+/** The language menu as the page draws it (shyden-labs/ShyTalk#332). */
+async function menuLive(page: Page): Promise<MenuLive> {
+  return page.evaluate<MenuLive>(`(${MENU_LIVE})()`);
+}
+
+const MENU_BUTTON = 'details.lang-switch > summary';
+
+/**
+ * The language menu shut, opened by a click (passing axe while open) and shut again by the keyboard's Enter
+ * (shyden-labs/ShyTalk#332): its iPhone copy taps where this presses Enter, as the phone has no keyboard.
+ */
+async function menuOpensAndShuts(page: Page, locale: Locale): Promise<void> {
+  let now = await menuLive(page);
+  expect.soft(now, 'the menu, shut').toEqual(wantedLive(locale, now.width, false));
+  await page.locator(MENU_BUTTON).click();
+  now = await menuLive(page);
+  expect.soft(now, 'the menu, opened by a click').toEqual(wantedLive(locale, now.width, true));
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect
+    .soft(
+      violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+      'axe, the menu open',
+    )
+    .toEqual([]);
+  await page.locator(MENU_BUTTON).press('Enter');
+  now = await menuLive(page);
+  expect.soft(now, 'the menu, shut by Enter').toEqual(wantedLive(locale, now.width, false));
+}
+
+/** The next language picked from the menu by clicks opens `href`, in that language (shyden-labs/ShyTalk#332). */
+async function menuPicks(page: Page, locale: Locale, href: string): Promise<void> {
+  const next = langTag(nextLocale(locale));
+  await page.locator(MENU_BUTTON).click();
+  await page.locator(`details.lang-switch a.entry[hreflang="${next}"]`).click();
+  await expect.soft(page, "the picked language's page").toHaveURL((url) => `${url.pathname}${url.search}` === href);
+  await expect.soft(page.locator('html')).toHaveAttribute('lang', next);
+}
+
+/**
+ * On a page an emailed or notice link opens (shyden-labs/ShyTalk#352): another language picked from the menu opens
+ * that language's page with the address's fragment, so the piece still opens the thread; English picked from the menu
+ * stays English, keeping the fragment, whatever the browser's language.
+ */
+async function menuKeepsToken(page: Page, locale: Locale, path: string, hash: string, view: string): Promise<void> {
+  // The language after this one, never English: en, then id, th, vi, zh, and id again.
+  const other = LOCALES[(LOCALES.indexOf(locale) % (LOCALES.length - 1)) + 1] as Locale;
+  await page.locator(MENU_BUTTON).click();
+  await page.locator(`details.lang-switch a.entry[hreflang="${langTag(other)}"]`).click();
+  await expect
+    .soft(page, 'another language keeps the token')
+    .toHaveURL((url) => `${url.pathname}${url.hash}` === `${localePath(other, path)}${hash}`);
+  await expect.soft(page.locator(`shydesk-support[view="${view}"]`)).toHaveAttribute('lang', other);
+  await page.locator(MENU_BUTTON).click();
+  await page.locator('details.lang-switch a.entry[hreflang="en"]').click();
+  // The page marks that it chose to stay; one that moves to the browser's language never does.
+  await expect.soft(page.locator('shydesk-support[data-language-kept]')).toHaveCount(1);
+  await expect.soft(page, 'English stays English, keeping the token').toHaveURL((url) => `${url.pathname}${url.hash}` === `${path}${hash}`);
+  await expect.soft(page.locator('html')).toHaveAttribute('lang', 'en');
+}
+
 /** Every console line the browser writes about the CSP refusing something. */
 function cspRefusals(page: Page): string[] {
   const refusals: string[] = [];
@@ -55,7 +122,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // The home page, then each footer legal link from it (shyden-labs/ShyTalk#56 AC4; #180: one journey, as both opened
   // the home page first). A legal page in a language without its own text is the English page with an English footer,
   // so the next link in this language is found back on the home page.
-  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, and each footer legal link opens the right page, with its note if any, passing axe, with no CSP refusal`, async ({
+  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
     const refusals = cspRefusals(page);
@@ -74,6 +141,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(page.getByRole('link', { name: t(locale, 'home.roadmap') })).toHaveCount(0);
     const home = await new AxeBuilder({ page }).analyze();
     expect.soft(home.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3).
+    const supportLink = page.getByRole('contentinfo').getByRole('link', { name: t(locale, 'footer.contact'), exact: true });
+    await expect.soft(supportLink).toHaveCount(1);
+    await expect.soft(supportLink).toHaveAttribute('href', localePath(locale, SUPPORT_PATH));
 
     const words = legalLines(legalLocale(locale));
     for (const doc of LEGAL_DOCS) {
@@ -105,7 +176,21 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
       if (doc !== LEGAL_DOCS.at(-1)) await page.goto(`${prefix}/`, { waitUntil: 'load' });
     }
+    // The language menu (shyden-labs/ShyTalk#332): opened and shut, at a phone's width too (set here where the
+    // browser can take a width, measured as it stands on a phone), then the next language picked from it.
+    await page.goto(`${prefix}/`, { waitUntil: 'load' });
+    await menuOpensAndShuts(page, locale);
+    if ((await menuLive(page)).width >= FULL_NAME_WIDTH) {
+      await page.setViewportSize({ width: NARROW_WIDTH, height: 740 });
+      await page.reload({ waitUntil: 'load' });
+    }
+    const narrow = await menuLive(page);
+    expect.soft(narrow.width).toBeLessThan(FULL_NAME_WIDTH);
+    expect.soft(narrow, "the menu at a phone's width").toEqual(wantedLive(locale, narrow.width, false));
+    await menuPicks(page, locale, localePath(nextLocale(locale), '/'));
     expect.soft(refusals).toEqual([]);
+    // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+    expect(test.info().errors).toEqual([]);
   });
 
   test(`${lang}: an unknown page answers 404 in ${lang}, with no CSP refusal`, async ({ page }) => {
@@ -118,32 +203,18 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   });
 
   // The holding page production answers with until the full release (shyden-labs/ShyTalk#261), in ShyTalk's brand
-  // (#273): a language switch, the icon, the name, "Coming soon", the tagline, the floating hellos and the contact. The
+  // (#273): a language switch, the icon, the name, "Coming soon", the tagline, and the floating hellos (no contact address,
+  // shyden-labs/ShyTalk#333). The
   // hellos keep still for reduced motion, and a phone's width shows five, inside the page; set here where the browser
   // can take a width, measured as it is on a phone.
-  test(`${lang}: the holding page shows ShyTalk's brand, the language switch, the hellos and the contact, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, with no CSP refusal`, async ({
+  test(`${lang}: the holding page shows ShyTalk's brand, the language menu and the hellos, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, its menu opening, shutting and changing the language, with no CSP refusal`, async ({
     page,
   }) => {
     const refusals = cspRefusals(page);
     const response = await page.goto(`${prefix}/holding`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
-    const languages = page.getByRole('navigation', { name: t(locale, 'holding.languages'), exact: true });
-    await expect.soft(languages).toBeVisible();
-    expect
-      .soft(
-        await languages
-          .getByRole('link')
-          .evaluateAll((links) =>
-            links.map((link) => [
-              link.getAttribute('href'),
-              link.getAttribute('hreflang'),
-              link.textContent.trim(),
-              link.getAttribute('aria-current'),
-            ]),
-          ),
-      )
-      .toEqual(LOCALES.map((other) => [`/${other}/`, langTag(other), LANGUAGE_NAMES[other], other === locale ? 'page' : null]));
+    await menuOpensAndShuts(page, locale);
     const heading = page.getByRole('heading', { level: 1 });
     await expect.soft(heading).toBeVisible();
     await expect.soft(heading).toHaveText('ShyTalk');
@@ -161,9 +232,6 @@ for (const { lang, locale, prefix } of LANGUAGES) {
           .evaluateAll((hellos) => hellos.map((hello) => [hello.getAttribute('lang'), hello.textContent.trim()])),
       )
       .toEqual(HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]));
-    const contact = page.getByRole('link', { name: SUPPORT_EMAIL, exact: true });
-    await expect.soft(contact).toBeVisible();
-    await expect.soft(contact).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     const facts = await holdingFacts(page);
@@ -178,6 +246,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const phone = await holdingFacts(page);
     expect.soft(phone.width).toBeLessThanOrEqual(PHONE_WIDTH);
     expect.soft(phone).toEqual(wantedFacts(phone.width, phone.reducedMotion));
+    const narrow = await menuLive(page);
+    expect.soft(narrow, "the menu at a phone's width").toEqual(wantedLive(locale, narrow.width, false));
+    await menuPicks(page, locale, `/${nextLocale(locale)}/`);
     expect(refusals).toEqual([]);
   });
 
@@ -222,7 +293,31 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // fetcher reads it (its HTML as served, no scripts run, so a page that sends a signed-out visitor on still counts),
   // its tags in this language with addresses on the built environment's origin, and its picture 1200 by 630 and more
   // than one colour. The home page opens once; each page is fetched from it.
-  test(`${lang}: every page carries its link preview in ${lang}, and each preview picture is 1200 by 630 and not one flat colour`, async ({
+  // The support page embeds ShyDesk's support piece (shyden-labs/ShyTalk#37 AC1).
+  test(`${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = cspRefusals(page);
+    const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
+    expect.soft(response?.status()).toBe(200);
+    await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
+    for (const line of ['intro', 'englishForm']) {
+      const statement = page.locator(`[data-line="${line}"]`);
+      await expect.soft(statement).toBeVisible();
+      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
+    }
+    const piece = page.locator('shydesk-support');
+    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+    await expect.soft(piece).toHaveAttribute('view', 'contact');
+    await expect.soft(piece).toHaveAttribute('lang', locale);
+    await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    expect(refusals).toEqual([]);
+  });
+
+  test(`${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, and no page offers an email address`, async ({
     page,
   }) => {
     const origin = builtSiteOrigin();
@@ -235,8 +330,129 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       expect.soft(facts.title, file).not.toBe('');
       expect.soft(facts, file).toEqual(wantedPreview(origin, locale, lang, path, facts.title));
     }
+    // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+    expect(test.info().errors).toEqual([]);
+  });
+
+  // The roadmap (shyden-labs/ShyTalk#321 AC3): the board drawn at once, never a loading line, each milestone a button
+  // named with its state that opens its own panel, the one bar, and when the board was read in the visitor's own zone.
+  test(`${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = cspRefusals(page);
+    const response = await page.goto(`${prefix}/roadmap`, { waitUntil: 'load' });
+    expect.soft(response?.status()).toBe(200);
+    await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect.soft(heading).toBeVisible();
+    await expect.soft(heading).toHaveText(t(locale, 'roadmap.heading'));
+    const buttons = page.locator('.map button.spot');
+    await expect.soft(buttons).toHaveCount(MILESTONES);
+    const labels = await buttons.evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? ''));
+    const endings = stateEndings(locale);
+    expect.soft(labels.filter((label) => !endings.some((ending) => label.endsWith(ending)))).toEqual([]);
+    await expect.soft(page.locator('.bar-words')).toHaveText(linePattern(locale, 'roadmap.bar'));
+    // Worded in the browser's own zone, named, as the page's own code words it.
+    const updated = page.locator('#roadmap-updated');
+    const readAt = (await updated.getAttribute('data-read-at')) ?? '';
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    await expect.soft(updated).toHaveText(updatedLine(readAt, pageWords(locale), locale, zone));
+    // A press opens the milestone's own panel; Close shuts it, as a phone user shuts it (no Escape key: #381).
+    const first = buttons.first();
+    const panel = page.locator('#roadmap-panel');
+    await first.click();
+    await expect.soft(first).toHaveAttribute('aria-expanded', 'true');
+    await expect.soft(panel).toBeVisible();
+    await expect.soft(panel.getByRole('heading', { level: 2 })).toHaveText(labels[0]?.split(', ')[0] ?? '(no label)');
+    await expect.soft(panel.getByRole('heading', { level: 3 })).toHaveText(t(locale, 'roadmap.brings'));
+    const open = await new AxeBuilder({ page }).analyze();
+    expect.soft(open.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    await panel.getByRole('button', { name: t(locale, 'roadmap.close') }).click();
+    await expect.soft(panel).toBeHidden();
+    await expect.soft(first).toHaveAttribute('aria-expanded', 'false');
+    // In each colour mode (global rule 2026-11-25; shyden-labs/ShyTalk#362, #364): nothing lies over a bubble or a
+    // label, no bubble lets what is under it show through, and every hello and label reads at 4.5:1 or more.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const drawing = await page.evaluate<RoadmapDrawing>(`(${ROADMAP_DRAWING})()`);
+      expect.soft(drawing.scheme).toBe(scheme);
+      expect.soft(drawing.covered, `${scheme}: covered`).toEqual([]);
+      expect.soft(drawing.seeThrough, `${scheme}: see-through bubbles`).toEqual([]);
+      expect.soft(drawing.lowContrast, `${scheme}: under 4.5:1`).toEqual([]);
+    }
+    // A phone's width: set here where the browser can take one, measured as it stands on a phone.
+    if ((await page.evaluate(() => window.innerWidth)) > PHONE_WIDTH) {
+      await page.setViewportSize({ width: NARROW_WIDTH, height: 740 });
+      await page.reload({ waitUntil: 'load' });
+    }
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    expect.soft(fits, "the page fits a phone's width").toBe(true);
+    expect.soft(refusals).toEqual([]);
+    expect(test.info().errors).toEqual([]);
   });
 }
+
+/**
+ * Escape shuts the roadmap's open panel (shyden-labs/ShyTalk#381 AC2), checked where a keyboard has an Escape key:
+ * the desktop browsers. The shared roadmap test above shuts the panel by its Close button, as a phone user does.
+ */
+test(
+  'Escape shuts the roadmap page’s open milestone panel',
+  { tag: '@desktop', annotation: { type: 'group-only', description: 'phones have no Escape key' } },
+  async ({ page }) => {
+    await page.goto('/roadmap', { waitUntil: 'load' });
+    const first = page.locator('.map button.spot').first();
+    const panel = page.locator('#roadmap-panel');
+    await first.click();
+    await expect.soft(panel).toBeVisible();
+    await expect.soft(first).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect.soft(panel).toBeHidden();
+    await expect.soft(first).toHaveAttribute('aria-expanded', 'false');
+    expect(test.info().errors).toEqual([]);
+  },
+);
+
+/**
+ * The roadmap's live board (shyden-labs/ShyTalk#321 AC3), once per browser: an open page takes each fresh board read
+ * as it comes, with no reload. A signed delivery for ShyTalk's board asks for the read, as GitHub's webhook does; on
+ * CI the board is the stand-in's (tests/smoke/github-stand-in.ts), on the phones DEV's own. A real board edit reaching
+ * an open page within 10 s is measured by hand (AC5).
+ */
+test('the roadmap page takes a fresh board read on its own, with no reload', async ({ page, request }) => {
+  // What the browser says of its socket and in its console, so a socket that will not open fails naming why.
+  const trouble: string[] = [];
+  page.on('websocket', (socket) => {
+    socket.on('socketerror', (error) => trouble.push(`socket error: ${error}`));
+    socket.on('close', () => trouble.push('socket closed'));
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') trouble.push(`console: ${message.text()}`);
+  });
+  await page.goto('/roadmap', { waitUntil: 'load' });
+  const live = page.locator('#roadmap-live');
+  // A wait, then one assertion: an expect.poll counts a step per try, so its count would differ by browser speed.
+  const opened = await page
+    .locator('#roadmap-live[data-socket="open"]')
+    .waitFor({ timeout: 5_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  expect(opened ? 'open' : trouble.join('; ') || 'not open yet').toBe('open');
+  const before = Number(await live.getAttribute('data-version'));
+  await page.evaluate(() => {
+    (window as { notReloaded?: boolean }).notReloaded = true;
+  });
+  const { body, headers } = boardDelivery(smokeWebhookSecret());
+  const answer = await request.post('/hooks/github', { data: body, headers });
+  expect(answer.status()).toBe(202);
+  expect(await answer.json()).toEqual({ state: 'reading' });
+  await expect(live).not.toHaveAttribute('data-version', String(before), { timeout: 10_000 });
+  expect(Number(await live.getAttribute('data-version'))).toBeGreaterThan(before);
+  expect(await page.evaluate(() => (window as { notReloaded?: boolean }).notReloaded)).toBe(true);
+  await expect(page.locator('.map button.spot')).toHaveCount(MILESTONES);
+});
 
 /**
  * The closed-testing journey, in English, once per browser (shyden-labs/ShyTalk#55
@@ -245,6 +461,72 @@ for (const { lang, locale, prefix } of LANGUAGES) {
  * mail goes to the stand-in; the phones' goes out for real, to the test mailbox
  * (the `mailbox` fixture). Each browser applies once, inside APPLY_LIMIT's 5 a minute.
  */
+/**
+ * The two pages ShyDesk's emails and notices link to, in a Thai browser, so that English picked from the menu is a
+ * real choice against the browser's language (shyden-labs/ShyTalk#352). Titled, as one-suite reads an untitled group's tests
+ * under a name its counter does not give them.
+ */
+test.describe('in a Thai browser', () => {
+  test.use({ locale: 'th-TH' });
+
+  /**
+   * The one ticket page ShyDesk's emailed link opens (shyden-labs/ShyTalk#37 AC1): it lands on the ticket page of the
+   * language it shows, with the emailed token still in the fragment, and opens the piece's ticket view in that language.
+   * Which browser language picks which page is the unit test's (tests/unit/support-page.test.ts).
+   */
+  test('the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
+    page,
+  }) => {
+    const refusals = cspRefusals(page);
+    const response = await page.goto(`${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`, { waitUntil: 'load' });
+    expect.soft(response?.status()).toBe(200);
+    const piece = page.locator('shydesk-support[view="ticket"]');
+    await expect.soft(piece).toHaveCount(1);
+    const shown = await page.locator('html').getAttribute('lang');
+    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+    const address = new URL(page.url());
+    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${SMOKE_TICKET_TOKEN}`);
+    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.ticketTitle'));
+    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+    await expect.soft(piece).toHaveAttribute('lang', locale);
+    await menuKeepsToken(page, locale, TICKET_PATH, `#t=${SMOKE_TICKET_TOKEN}`, 'ticket');
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    expect(refusals).toEqual([]);
+  });
+
+  /**
+   * The one appeal page a punishment notice links to (shyden-labs/ShyTalk#310 AC4): it lands on the appeal page of the
+   * language it shows, with the notice's token still in the fragment, and opens the piece's appeal view in that language.
+   */
+  test('the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
+    page,
+  }) => {
+    const refusals = cspRefusals(page);
+    const response = await page.goto(`${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`, { waitUntil: 'load' });
+    expect.soft(response?.status()).toBe(200);
+    const piece = page.locator('shydesk-support[view="appeal"]');
+    await expect.soft(piece).toHaveCount(1);
+    const shown = await page.locator('html').getAttribute('lang');
+    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+    const address = new URL(page.url());
+    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${SMOKE_APPEAL_TOKEN}`);
+    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.appealTitle'));
+    for (const line of ['appealIntro', 'englishForm']) {
+      const statement = page.locator(`[data-line="${line}"]`);
+      await expect.soft(statement).toBeVisible();
+      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
+    }
+    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+    await expect.soft(piece).toHaveAttribute('lang', locale);
+    await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
+    await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${SMOKE_APPEAL_TOKEN}`, 'appeal');
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    expect(refusals).toEqual([]);
+  });
+});
+
 test('applying and following the mailed link confirms the address', async ({ page, mailbox }) => {
   await page.goto('/closed-testing', { waitUntil: 'load' });
   await page.getByLabel(t('en', 'closedTesting.emailLabel')).pressSequentially(mailbox.address);
@@ -306,6 +588,8 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(codes).toHaveCount(10);
   await expect(codes.first()).toHaveText(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   const savedCode = (await codes.first().textContent()) ?? '';
+  const appCode = (await codes.nth(1).textContent()) ?? '';
+  const blockedCode = (await codes.nth(2).textContent()) ?? '';
   await page.getByRole('button', { name: t('en', 'account.codesSaved') }).click();
 
   await page.waitForURL('**/account/');
@@ -368,6 +652,42 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(page.getByTestId('recovery-pending-text')).toHaveText(filled(t('en', 'account.recoveryPending'), '{startedAt}'));
   await page.getByRole('button', { name: t('en', 'account.cancelButton'), exact: true }).click();
   await expect(pending).toBeHidden();
+
+  // A ShyDesk suspension blocks the member (#343 AC2): the app's sign-in names the member, ShyDesk's signed delivery
+  // suspends them and ends their sessions, and the sign-in page then says the account is blocked and links the appeal page.
+  // The app is the member's phone, another device with its own address, so it spends nothing of this browser's
+  // sign-in limit (10 a minute per address), which the recovery test after this one needs.
+  const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
+    data: { email: mailbox.address, code: appCode },
+    headers: { 'cf-connecting-ip': '203.0.113.43' },
+  });
+  expect(viaApp.status()).toBe(200);
+  const { userId } = (await viaApp.json()) as { userId: string };
+  const suspension = suspensionDelivery(smokeShydeskSecret(), userId, Math.floor(Date.now() / 1000));
+  const delivered = await page.request.post('/api/shydesk/callback', { data: suspension.body, headers: suspension.headers });
+  expect(delivered.status()).toBe(200);
+  await page.goto('/sign-in', { waitUntil: 'load' });
+  await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
+  await emailField.pressSequentially(mailbox.address);
+  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(blockedCode);
+  await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
+  await expect(answer).toHaveText(t('en', 'account.memberBlocked'));
+  // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect
+      .soft(
+        violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+        `axe, blocked, ${scheme}`,
+      )
+      .toEqual([]);
+  }
+  await page
+    .locator('#signin-appeal')
+    .getByRole('link', { name: t('en', 'support.appealTitle'), exact: true })
+    .click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'support.appealTitle'));
 });
 
 /** Matches `line` with its one `placeholder` filled by any text. */
