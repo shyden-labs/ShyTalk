@@ -209,7 +209,8 @@ jobs:
         run: |
           SMOKE_DOOR_SECRET=$(openssl rand -hex 32)
           export SMOKE_DOOR_SECRET
-          npm run test:smoke
+          echo "cpus: $(nproc)"
+          npm run test:smoke -- --workers=4
       # One suite, run unchanged on every target (shyden-labs/ShyTalk#109): the package's one-suite prints
       # each browser's total and fails on any difference, skip, unlisted run or untagged group-only test.
       # Both steps run after a red smoke too, so the totals always print.
