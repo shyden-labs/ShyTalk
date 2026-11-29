@@ -28,10 +28,29 @@ export interface RateLimit {
 
 export interface SignInEnv extends AuthEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<unknown> };
-  /** Sign-in attempts per IP: 10 a minute. */
+  /** Sign-in tries per account on one address: 10 a minute (shyden-labs/ShyTalk#400). */
   SIGN_IN_LIMIT: RateLimit;
-  /** 60 sign-in tries a minute per address (shyden-labs/ShyTalk#400). STUB: optional until the code commit. */
-  SIGN_IN_ADDRESS_LIMIT?: RateLimit;
+  /** Sign-in tries per address, whatever the account: 60 a minute (shyden-labs/ShyTalk#400). */
+  SIGN_IN_ADDRESS_LIMIT: RateLimit;
+}
+
+/** The limits a sign-in try counts against. */
+export type SignInLimits = Pick<SignInEnv, 'SIGN_IN_LIMIT' | 'SIGN_IN_ADDRESS_LIMIT'>;
+
+const addressOf = (request: Request): string => request.headers.get('cf-connecting-ip') ?? 'unknown';
+
+/**
+ * Whether a sign-in try may go ahead (Shyden 2026-11-29, shyden-labs/ShyTalk#400): it counts against the address alone
+ * (60 a minute), and, when it names an account (an email, or `member:<id>`), against that account on that address
+ * (10 a minute), so a class or a family sharing one connection is not locked out by each other's tries.
+ */
+export async function signInAllowed(env: SignInLimits, request: Request, account: string | null): Promise<boolean> {
+  const address = addressOf(request);
+  const [wide, own] = await Promise.all([
+    env.SIGN_IN_ADDRESS_LIMIT.limit({ key: address }),
+    account === null ? Promise.resolve({ success: true }) : env.SIGN_IN_LIMIT.limit({ key: `${address}|${account.trim().toLowerCase()}` }),
+  ]);
+  return wide.success && own.success;
 }
 
 export type Provider = 'google' | 'apple';
@@ -64,8 +83,8 @@ const configured = (env: AuthEnv, provider: Provider): boolean =>
 
 export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTalkAuth, provider: Provider): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
-  if (!success) return json(429, { error: 'slow_down' });
+  // A Google or Apple token cannot be guessed, so the try counts against the address alone.
+  if (!(await signInAllowed(env, request, null))) return json(429, { error: 'slow_down' });
   if (!configured(env, provider)) return json(503, { error: 'sign_in_unavailable' });
   const given = await credentials(request, provider);
   if (given === null) return json(400, { error: 'bad_request' });

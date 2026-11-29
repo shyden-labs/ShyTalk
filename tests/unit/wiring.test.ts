@@ -62,7 +62,8 @@ function world(answers: Record<string, Answer> = {}) {
         return Promise.resolve(list.map(({ sql }) => answerFor(sql)));
       },
     },
-    SIGN_IN_LIMIT: {
+    // The address-only limit (shyden-labs/ShyTalk#400): TOTP setup and passkeys count only against it.
+    SIGN_IN_ADDRESS_LIMIT: {
       limit: ({ key }: { key: string }) => {
         keys.push(key);
         return Promise.resolve({ success: true });
