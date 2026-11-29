@@ -199,7 +199,7 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
   return [
     counted(
-      `${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
+      `${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
       async (page, check) => {
         // Each goto starts the console afresh, so the refusals are gathered before each, and checked once at the end,
         // as Playwright checks the whole test's once.
@@ -225,7 +225,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             check.equal(await page.text(H1), t(locale, 'home.heading'));
           },
           async () => {
-            check.ok((await page.visibleLinks(t(locale, 'home.apply'))) > 0, 'no visible apply link');
+            check.equal(await page.links(t(locale, 'home.apply')), 0);
+          },
+          async () => {
+            check.equal(await page.links(t(locale, 'menu.closedTesting')), 0);
           },
           async () => {
             check.equal(await page.links(t(locale, 'home.roadmap')), 0);
@@ -438,6 +441,15 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
           async () => {
             check.match(await page.text('#roadmap-launch'), linePattern(locale, 'roadmap.launch'));
+          },
+          // The bar reads as progress (shyden-labs/ShyTalk#408): valued at its words' percent, written inside it.
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.attribute('[role="progressbar"]', 'aria-valuenow'), percent);
+          },
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.text('[role="progressbar"] .bar-percent'), `${percent}%`);
           },
           async () => {
             check.equal(await page.text('#roadmap-updated'), updatedLine(facts?.readAt ?? '', pageWords(locale), locale, facts?.zone));

@@ -107,6 +107,28 @@ export const fill = (template: string, values: Record<string, string | number>):
 /** A milestone's name, or its number in the page's words when it has none yet. */
 const nameOf = (milestone: Milestone, index: number, words: Words): string => milestone.name ?? fill(words.unnamed, { number: index + 1 });
 
+/** The hellos' amber, pink, lilac and teal (brand.ts's HELLOS) along the filled part; the lilac keeps pink to teal from greying. */
+const BAR_FILL =
+  '<linearGradient id="bar-fill" x1="0" y1="0" x2="1" y2="0">' +
+  '<stop offset="0" stop-color="#ffb020"/><stop offset="0.35" stop-color="#ff5c8a"/><stop offset="0.7" stop-color="#a78bfa"/><stop offset="1" stop-color="#20c4b0"/>' +
+  '</linearGradient>';
+
+/**
+ * The one bar (shyden-labs/ShyTalk#408): a progress bar with its percent written inside it on a navy chip, so it never
+ * reads as a scroll bar, filled in the brand's colours, then the same in words. The Worker draws it into the page and
+ * the page's script redraws it with each newer read, so the two never differ.
+ */
+export function barHtml(percent: number, words: Words): string {
+  const shown = Math.min(100, Math.max(0, Math.round(percent)));
+  return (
+    `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${String(shown)}" aria-label="${escapeHtml(fill(words.barLabel, { percent: shown }))}">` +
+    `<svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false"><defs>${BAR_FILL}</defs>` +
+    `<rect class="bar-track" width="100" height="10"/><rect class="bar-done" width="${String(shown)}" height="10" fill="url(#bar-fill)"/></svg>` +
+    `<span class="bar-percent">${String(shown)}%</span></div>` +
+    `<p class="bar-words">${escapeHtml(fill(words.bar, { percent: shown }))}</p>`
+  );
+}
+
 /** Every milestone's stories counted together, rounded down: the one bar. */
 export function overallPercent(milestones: readonly Milestone[]): number {
   const closed = milestones.reduce((sum, { closed: each }) => sum + each, 0);

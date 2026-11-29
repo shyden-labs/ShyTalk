@@ -33,7 +33,7 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
 </Base>
 
 <script>
-  import { buttonsHtml, isNewer, launchLine, mapSvg, overallPercent, panelHtml, reconnectDelay, updatedLine } from '../roadmap/view.ts';
+  import { barHtml, buttonsHtml, isNewer, launchLine, mapSvg, overallPercent, panelHtml, reconnectDelay, updatedLine } from '../roadmap/view.ts';
   import type { Lines, Milestone, Words } from '../roadmap/view.ts';
 
   interface Board {
@@ -58,7 +58,6 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
     let open = -1;
 
     const buttons = (): HTMLButtonElement[] => [...live.querySelectorAll<HTMLButtonElement>('button.spot')];
-    const fill = (template: string, percent: number): string => template.replaceAll('{percent}', String(percent));
 
     // The read time in the visitor's own zone, named.
     const reword = (shown: Board): void => {
@@ -91,10 +90,8 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
       const map = live.querySelector('.map');
       if (map !== null) map.innerHTML = mapSvg(next.milestones, words, lines) + buttonsHtml(next.milestones, words, lines);
       const percent = overallPercent(next.milestones);
-      document.querySelector('svg.bar')?.setAttribute('aria-label', fill(words.barLabel, percent));
-      document.querySelector('svg.bar rect.bar-done')?.setAttribute('width', String(percent));
-      const barWords = document.querySelector('.bar-words');
-      if (barWords !== null) barWords.textContent = fill(words.bar, percent);
+      const bar = document.getElementById('roadmap-bar');
+      if (bar !== null) bar.innerHTML = barHtml(percent, words);
       reword(next);
       const launch = document.getElementById('roadmap-launch');
       if (launch !== null) launch.textContent = launchLine(next.launch, words, locale);

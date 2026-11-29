@@ -110,6 +110,7 @@ const ROADMAP_TEXT: Record<string, (locale: Locale) => string> = {
   'h1, [role="heading"][aria-level="1"]': (locale) => t(locale, 'roadmap.heading'),
   '.bar-words': (locale) => t(locale, 'roadmap.bar').replace('{percent}', '57'),
   '#roadmap-launch': (locale) => t(locale, 'roadmap.launch').replace('{month}', 'April 2027'),
+  '[role="progressbar"] .bar-percent': () => '57%',
   '#roadmap-updated': (locale) => updatedLine(READ_AT, pageWords(locale), locale, 'Asia/Jakarta'),
   '#roadmap-panel h2': () => 'Groundwork',
   '#roadmap-panel h3': (locale) => t(locale, 'roadmap.brings'),
@@ -155,28 +156,30 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
               : lang
           : selector === VIEWPORT_TAG && name === 'content'
             ? VIEWPORT
-            : selector === 'footer a[data-support]' && name === 'href'
-              ? localePath(locale, SUPPORT_PATH)
-              : selector.startsWith('shydesk-support[view=') && name === 'lang'
-                ? (picked?.locale ?? locale)
-                : selector === 'shydesk-support'
-                  ? ((
-                      {
-                        product: 'shytalk',
-                        view:
-                          visited.at(-1)?.includes('/ticket') === true
-                            ? 'ticket'
-                            : visited.at(-1)?.includes('/appeal') === true
-                              ? 'appeal'
-                              : 'contact',
-                        lang: locale,
-                      } as Record<string, string>
-                    )[name] ?? null)
-                  : selector === 'script[src$="/embed.js"]' && name === 'src'
-                    ? `${SHYDESK}/embed.js`
-                    : selector === ROADMAP_BUTTON && name === 'aria-expanded'
-                      ? String(panelOpen)
-                      : null,
+            : selector === '[role="progressbar"]' && name === 'aria-valuenow'
+              ? '57'
+              : selector === 'footer a[data-support]' && name === 'href'
+                ? localePath(locale, SUPPORT_PATH)
+                : selector.startsWith('shydesk-support[view=') && name === 'lang'
+                  ? (picked?.locale ?? locale)
+                  : selector === 'shydesk-support'
+                    ? ((
+                        {
+                          product: 'shytalk',
+                          view:
+                            visited.at(-1)?.includes('/ticket') === true
+                              ? 'ticket'
+                              : visited.at(-1)?.includes('/appeal') === true
+                                ? 'appeal'
+                                : 'contact',
+                          lang: locale,
+                        } as Record<string, string>
+                      )[name] ?? null)
+                    : selector === 'script[src$="/embed.js"]' && name === 'src'
+                      ? `${SHYDESK}/embed.js`
+                      : selector === ROADMAP_BUTTON && name === 'aria-expanded'
+                        ? String(panelOpen)
+                        : null,
       ),
     isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])'),
     text: (selector) => {
@@ -233,8 +236,9 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     },
     type: () => Promise.resolve(),
     waitForText: () => Promise.resolve(),
-    visibleLinks: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
-    links: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
+    // The site shows no closed-testing link (shyden-labs/ShyTalk#411).
+    visibleLinks: () => Promise.resolve(0),
+    links: () => Promise.resolve(0),
     count: (selector) =>
       Promise.resolve(
         selector === ROADMAP_BUTTON && onRoadmap()
@@ -265,7 +269,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Two more for the footer's support link (shyden-labs/ShyTalk#37 AC3): counted, to be confirmed on CI's smoke-totals.
   // Eight more for the language menu (shyden-labs/ShyTalk#332): shut, opened, axe, shut, the width and the menu at a
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
-  'the home page answers 200': { en: 60, id: 60, th: 63, vi: 63, 'zh-Hans': 63 },
+  // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's smoke-totals.
+  'the home page answers 200': { en: 61, id: 61, th: 64, vi: 64, 'zh-Hans': 64 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's smoke-totals.
   "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 13, id: 13, th: 13, vi: 13, 'zh-Hans': 13 },
   'an unknown page answers 404': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
@@ -288,8 +293,9 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
-  // One more (shyden-labs/ShyTalk#409): the estimated launch line; counted, to be confirmed on CI.
-  'the roadmap page shows the board at once': { en: 27, id: 27, th: 27, vi: 27, 'zh-Hans': 27 },
+  // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; one more (#409): the
+  // estimated launch line; counted, to be confirmed on CI.
+  'the roadmap page shows the board at once': { en: 29, id: 29, th: 29, vi: 29, 'zh-Hans': 29 },
 };
 
 describe('the iPhone cases', () => {
@@ -336,7 +342,7 @@ describe('the iPhone cases', () => {
   );
 
   it.each(cases('the home page answers').map((c) => [c.title, c] as const))(
-    '%s: fails on a hidden or wrong heading, a hidden apply link or a roadmap link',
+    '%s: fails on a hidden or wrong heading, a closed-testing link or a roadmap link',
     async (_, c) => {
       const lang = langOf(c.title);
       const roadmap = t(LOCALE[lang] ?? 'en', 'home.roadmap');
@@ -344,7 +350,11 @@ describe('the iPhone cases', () => {
         'no visible top heading',
       );
       await expect(c.run(safari(lang, { text: () => Promise.resolve('Something else') }))).rejects.toThrow('Something else');
-      await expect(c.run(safari(lang, { visibleLinks: () => Promise.resolve(0) }))).rejects.toThrow('no visible apply link');
+      // #411: an apply link on the home, or a closed-testing link in the menu, fails.
+      const apply = t(LOCALE[lang] ?? 'en', 'home.apply');
+      const menuLink = t(LOCALE[lang] ?? 'en', 'menu.closedTesting');
+      await expect(c.run(safari(lang, { links: (name) => Promise.resolve(name === apply ? 1 : 0) }))).rejects.toThrow();
+      await expect(c.run(safari(lang, { links: (name) => Promise.resolve(name === menuLink ? 1 : 0) }))).rejects.toThrow();
       // #171 AC4: a privacy page missing what an account keeps fails, naming the line.
       const page = safari(lang);
       const shown = page.text.bind(page);
@@ -1214,7 +1224,7 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    expect(check.count).toBe(63);
+    expect(check.count).toBe(64);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
@@ -1541,6 +1551,23 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     await expect(c.run(page)).rejects.toThrow('the panel did not shut');
   });
 
+  // #408: the bar's value and its percent inside it follow the words' percent; words with none fail both checks.
+  it.each(roadmap)('%s roadmap: fails when the bar disagrees with its words, or its words carry no percent', async (lang, c) => {
+    const page = safari(lang);
+    const shown = page.text.bind(page);
+    const read = page.attribute.bind(page);
+    await expect(
+      c.run(
+        safari(lang, {
+          attribute: (selector, name) => (selector === '[role="progressbar"]' ? Promise.resolve('12') : read(selector, name)),
+        }),
+      ),
+    ).rejects.toThrow(/12.*57|57.*12/u);
+    await expect(
+      c.run(safari(lang, { text: (selector) => (selector === '.bar-words' ? Promise.resolve('no number here') : shown(selector)) })),
+    ).rejects.toThrow('none');
+  });
+
   it.each(roadmap)('%s roadmap: fails when the read time is not worded in the phone’s own zone', async (lang, c) => {
     const locale = LOCALE[lang] ?? 'en';
     const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { zone: 'UTC' })) });
@@ -1603,8 +1630,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    // 27 since the estimated launch line (shyden-labs/ShyTalk#409).
-    expect(check.count).toBe(27);
+    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409).
+    expect(check.count).toBe(29);
   });
 });
 
