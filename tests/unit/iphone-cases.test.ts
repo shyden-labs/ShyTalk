@@ -242,6 +242,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     },
     type: () => Promise.resolve(),
     waitForText: () => Promise.resolve(),
+    waitForLoad: () => Promise.resolve(),
     // The site shows no closed-testing link (shyden-labs/ShyTalk#411).
     // The holding page's invitation to the roadmap (shyden-labs/ShyTalk#407); no closed-testing link (#411).
     visibleLinks: (name) => Promise.resolve(name === t(locale, 'holding.roadmapLink') ? 1 : 0),
@@ -1744,4 +1745,42 @@ describe('the iPhone copy of the live roadmap (shyden-labs/ShyTalk#321 AC3)', ()
     await vi.advanceTimersByTimeAsync(2000);
     expect(String(await run)).toContain('401');
   });
+});
+
+describe('the iPhone navy-look case on the account page (shyden-labs/ShyTalk#574)', () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const accountCases = IPHONE_CASES.filter(({ title }) => title.includes('the navy brand look') && title.includes('/account/, '));
+
+  it('exists once per language', () => {
+    expect(accountCases.map(({ title }) => langOf(title)).sort()).toEqual(Object.keys(LOCALE).sort());
+  });
+
+  it.each(accountCases.map((c) => [c.title, c] as const))(
+    '%s: judges the look only once the sign-in page it lands on has loaded, in each appearance',
+    async (_, c) => {
+      const steps: string[] = [];
+      const page = safari(langOf(c.title), {
+        waitForText: () => {
+          steps.push('heading');
+          return Promise.resolve();
+        },
+        waitForLoad: () => {
+          steps.push('load');
+          return Promise.resolve();
+        },
+        siteLook: () => {
+          steps.push('look');
+          return Promise.resolve(BRAND_LOOK);
+        },
+      });
+      await expect(c.run(page, countingCheck())).resolves.toBeUndefined();
+      expect(steps).toEqual(['heading', 'load', 'look', 'heading', 'load', 'look']);
+    },
+  );
 });
