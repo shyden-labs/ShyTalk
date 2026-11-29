@@ -98,6 +98,17 @@ async function clickWhenCarried(page: Page, tag: string, hash: string): Promise<
 }
 
 /**
+ * ShyDesk's piece as it draws itself in its open shadow root (shyden-labs/ShyTalk#314): its one status line, named
+ * "Support status". The piece shows English in every language until shyden-labs/shydesk#339 publishes hooks that hold
+ * in each; the words are read from ShyDesk's public/embed.js at develop 81a8ce5c. Only the after-deploy run can see the
+ * piece ready: ShyDesk DEV answers dev.shytalk.app, never CI's local address, where the status line reads "The support
+ * form could not load here." (measured by ShyDesk 2026-11-30).
+ */
+function pieceStatus(page: Page) {
+  return page.locator('shydesk-support').getByRole('status', { name: 'Support status' });
+}
+
+/**
  * On a page an emailed or notice link opens (shyden-labs/ShyTalk#352): another language picked from the menu opens
  * that language's page with the address's fragment, so the piece still opens the thread; English picked from the menu
  * stays English, keeping the fragment, whatever the browser's language.
@@ -321,28 +332,35 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // its tags in this language with addresses on the built environment's origin, and its picture 1200 by 630 and more
   // than one colour. The home page opens once; each page is fetched from it.
   // The support page embeds ShyDesk's support piece (shyden-labs/ShyTalk#37 AC1).
-  test(`${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`, async ({
-    page,
-  }) => {
-    const refusals = cspRefusals(page);
-    const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
-    expect.soft(response?.status()).toBe(200);
-    await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
-    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
-    for (const line of ['intro', 'englishForm']) {
-      const statement = page.locator(`[data-line="${line}"]`);
-      await expect.soft(statement).toBeVisible();
-      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
-    }
-    const piece = page.locator('shydesk-support');
-    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
-    await expect.soft(piece).toHaveAttribute('view', 'contact');
-    await expect.soft(piece).toHaveAttribute('lang', locale);
-    await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
-    expect(refusals).toEqual([]);
-  });
+  test(
+    `${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, which draws its ready form, passes axe, with no CSP refusal`,
+    { tag: '@after-deploy' },
+    async ({ page }) => {
+      const refusals = cspRefusals(page);
+      const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
+      expect.soft(response?.status()).toBe(200);
+      await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
+      for (const line of ['intro', 'englishForm']) {
+        const statement = page.locator(`[data-line="${line}"]`);
+        await expect.soft(statement).toBeVisible();
+        await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
+      }
+      const piece = page.locator('shydesk-support');
+      await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+      await expect.soft(piece).toHaveAttribute('view', 'contact');
+      await expect.soft(piece).toHaveAttribute('lang', locale);
+      // The real piece, ready: its fields and its Send button, waiting on the check or ready to send.
+      await expect.soft(pieceStatus(page)).toHaveText(/^(Complete the check below to send\.|Ready to send)$/);
+      for (const field of ['Email', 'Subject', 'Category', 'Message'])
+        await expect.soft(piece.getByLabel(field, { exact: true })).toBeVisible();
+      await expect.soft(piece.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+      await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+      expect(refusals).toEqual([]);
+    },
+  );
 
   test(`${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, and no page offers an email address`, async ({
     page,
@@ -537,57 +555,65 @@ test.describe('in a Thai browser', () => {
    * language it shows, with the emailed token still in the fragment, and opens the piece's ticket view in that language.
    * Which browser language picks which page is the unit test's (tests/unit/support-page.test.ts).
    */
-  test('the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
-    page,
-  }) => {
-    const refusals = cspRefusals(page);
-    const response = await page.goto(`${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`, { waitUntil: 'load' });
-    expect.soft(response?.status()).toBe(200);
-    const piece = page.locator('shydesk-support[view="ticket"]');
-    await expect.soft(piece).toHaveCount(1);
-    const shown = await page.locator('html').getAttribute('lang');
-    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
-    const address = new URL(page.url());
-    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${SMOKE_TICKET_TOKEN}`);
-    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.ticketTitle'));
-    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
-    await expect.soft(piece).toHaveAttribute('lang', locale);
-    await menuKeepsToken(page, locale, TICKET_PATH, `#t=${SMOKE_TICKET_TOKEN}`, 'ticket');
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
-    expect(refusals).toEqual([]);
-  });
+  test(
+    'the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, and the piece answers the smoke’s unknown token as no longer valid, passes axe, with no CSP refusal',
+    { tag: '@after-deploy' },
+    async ({ page }) => {
+      const refusals = cspRefusals(page);
+      const response = await page.goto(`${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`, { waitUntil: 'load' });
+      expect.soft(response?.status()).toBe(200);
+      const piece = page.locator('shydesk-support[view="ticket"]');
+      await expect.soft(piece).toHaveCount(1);
+      const shown = await page.locator('html').getAttribute('lang');
+      const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+      const address = new URL(page.url());
+      expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${SMOKE_TICKET_TOKEN}`);
+      await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.ticketTitle'));
+      await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+      await expect.soft(piece).toHaveAttribute('lang', locale);
+      // The real piece asked ShyDesk DEV about the smoke's token, which it never issued.
+      await expect.soft(pieceStatus(page)).toHaveText('This link is no longer valid.');
+      await menuKeepsToken(page, locale, TICKET_PATH, `#t=${SMOKE_TICKET_TOKEN}`, 'ticket');
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+      expect(refusals).toEqual([]);
+    },
+  );
 
   /**
    * The one appeal page a punishment notice links to (shyden-labs/ShyTalk#310 AC4): it lands on the appeal page of the
    * language it shows, with the notice's token still in the fragment, and opens the piece's appeal view in that language.
    */
-  test('the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
-    page,
-  }) => {
-    const refusals = cspRefusals(page);
-    const response = await page.goto(`${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`, { waitUntil: 'load' });
-    expect.soft(response?.status()).toBe(200);
-    const piece = page.locator('shydesk-support[view="appeal"]');
-    await expect.soft(piece).toHaveCount(1);
-    const shown = await page.locator('html').getAttribute('lang');
-    const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
-    const address = new URL(page.url());
-    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${SMOKE_APPEAL_TOKEN}`);
-    await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.appealTitle'));
-    for (const line of ['appealIntro', 'englishForm']) {
-      const statement = page.locator(`[data-line="${line}"]`);
-      await expect.soft(statement).toBeVisible();
-      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
-    }
-    await expect.soft(piece).toHaveAttribute('product', 'shytalk');
-    await expect.soft(piece).toHaveAttribute('lang', locale);
-    await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${SMOKE_APPEAL_TOKEN}`, 'appeal');
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
-    expect(refusals).toEqual([]);
-  });
+  test(
+    'the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, and the piece answers the smoke’s unknown token as no longer valid, passes axe, with no CSP refusal',
+    { tag: '@after-deploy' },
+    async ({ page }) => {
+      const refusals = cspRefusals(page);
+      const response = await page.goto(`${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`, { waitUntil: 'load' });
+      expect.soft(response?.status()).toBe(200);
+      const piece = page.locator('shydesk-support[view="appeal"]');
+      await expect.soft(piece).toHaveCount(1);
+      const shown = await page.locator('html').getAttribute('lang');
+      const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
+      const address = new URL(page.url());
+      expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${SMOKE_APPEAL_TOKEN}`);
+      await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.appealTitle'));
+      for (const line of ['appealIntro', 'englishForm']) {
+        const statement = page.locator(`[data-line="${line}"]`);
+        await expect.soft(statement).toBeVisible();
+        await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
+      }
+      await expect.soft(piece).toHaveAttribute('product', 'shytalk');
+      await expect.soft(piece).toHaveAttribute('lang', locale);
+      await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
+      // The real piece asked ShyDesk DEV about the smoke's token, which it never issued.
+      await expect.soft(pieceStatus(page)).toHaveText('This link is no longer valid.');
+      await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${SMOKE_APPEAL_TOKEN}`, 'appeal');
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+      expect(refusals).toEqual([]);
+    },
+  );
 });
 
 test('applying and following the mailed link confirms the address', async ({ page, mailbox }) => {

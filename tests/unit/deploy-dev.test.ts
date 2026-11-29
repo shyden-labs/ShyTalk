@@ -12,6 +12,15 @@ import { withoutYamlComments, withoutYamlQuotes, yamlBlock as topLevel } from '.
 const WORKFLOW = '.github/workflows/deploy-dev.yml';
 const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
 
+/** One job's lines, from its name to the next job's (or the end of `jobs`). */
+function job(name: string): string[] {
+  const lines = topLevel(workflow(), 'jobs').split('\n');
+  const start = lines.indexOf(`  ${name}:`);
+  expect(start, `job ${name}`).toBeGreaterThan(-1);
+  const next = lines.findIndex((line, index) => index > start && /^ {2}\S/.test(line));
+  return lines.slice(start, next === -1 ? undefined : next);
+}
+
 describe('deploy-dev', () => {
   it('runs on every push to develop, on every pull request as a rehearsal, and otherwise only by hand', () => {
     expect(topLevel(workflow(), 'on')).toBe(
@@ -51,29 +60,29 @@ describe('deploy-dev', () => {
   // runs it. The template's pull requests still rehearse (shyden-labs/repo-template#121, Shyden
   // 2026-10-28), so the rehearsal is proved before a project copies it. One
   // job only: the pull request rehearsal is this same job (shyden-labs/repo-template#35 AC3), so the
-  // condition covers it and its steps cannot drift from the deploy.
-  it('has one job, deploy-dev, skipped in the template itself except to rehearse a pull request', () => {
+  // condition covers it and its steps cannot drift from the deploy. The after-deploy smoke
+  // (shyden-labs/ShyTalk#314) is a second job, which never rehearses: it runs only after a deploy.
+  it('has two jobs, deploy-dev and then the after-deploy smoke, deploy-dev skipped in the template itself except to rehearse a pull request', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
-    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:']);
-    expect(jobs.filter((line) => /^ {4}if:/.test(line))).toEqual([
+    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:', '  after-deploy-smoke:']);
+    expect(job('deploy-dev').filter((line) => /^ {4}if:/.test(line))).toEqual([
       '    if: ${{ github.repository != shyden-labs/repo-template || github.event_name == pull_request }}',
     ]);
   });
 
   // No other job key may skip it or pass it on failure (`continue-on-error`).
-  it('gives the job no key but its condition, runner, timeout, environment and steps', () => {
-    const keys = topLevel(workflow(), 'jobs')
-      .split('\n')
+  it('gives the deploy job no key but its condition, runner, timeout, environment, outputs and steps', () => {
+    const keys = job('deploy-dev')
       .filter((line) => /^ {4}\S/.test(line))
       .map((line) => line.trim().split(':')[0]);
-    expect(keys).toEqual(['if', 'runs-on', 'timeout-minutes', 'environment', 'steps']);
+    expect(keys).toEqual(['if', 'runs-on', 'timeout-minutes', 'environment', 'outputs', 'steps']);
   });
 
   // The project's own deploy (shyden-labs/ShyTalk#44; decisions 216, 217): the
   // dev origin Worker, only when its files changed; a rehearsal only bundles it,
   // with no credential; never a door, which deploys only through production.
   const deployStep = (): string[] => {
-    const jobs = topLevel(workflow(), 'jobs').split('\n');
+    const jobs = job('deploy-dev');
     const start = jobs.indexOf('      - name: Deploy the changed areas to dev');
     expect(start).toBeGreaterThan(-1);
     return jobs.slice(start);
@@ -409,5 +418,38 @@ describe('deploy-dev', () => {
 
   it('never deploys a door', () => {
     expect(workflow()).not.toContain('workers/door');
+  });
+
+  // The ShyDesk widget smoke (shyden-labs/ShyTalk#314; Shyden 2026-11-27, "Check after dev deploy"): ShyDesk DEV
+  // answers only allowed pages, which CI's local site is not, so the widget checks run against dev.shytalk.app after
+  // each real deploy, let in by CI's machine pass. A job holding secrets restores nothing from the cache.
+  it('tells the after-deploy smoke whether it deployed', () => {
+    expect(job('deploy-dev')).toContain('      deployed: ${{ steps.deploy.outputs.deployed }}');
+  });
+
+  it('runs the after-deploy smoke with a machine pass after every deploy', () => {
+    const smoke = job('after-deploy-smoke');
+    const keys = smoke.filter((line) => /^ {4}\S/.test(line)).map((line) => line.trim().split(':')[0]);
+    expect(keys).toEqual(['needs', 'if', 'runs-on', 'timeout-minutes', 'environment', 'container', 'steps']);
+    expect(smoke).toContain('    needs: deploy-dev');
+    expect(smoke).toContain('    if: ${{ needs.deploy-dev.outputs.deployed == true }}');
+    expect(smoke).toContain('    environment: dev');
+    const text = smoke.join('\n');
+    expect(text).not.toContain('actions/cache');
+    expect(text).not.toMatch(/cache: npm/);
+    const mint = text.indexOf('      - name: Mint the machine pass');
+    const run = text.indexOf('      - name: Run the after-deploy smoke');
+    expect(mint).toBeGreaterThan(-1);
+    expect(run).toBeGreaterThan(mint);
+    const mintStep = text.slice(mint, run);
+    expect(mintStep).toContain('          DEV_ACCESS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}');
+    expect(mintStep).toContain('          DEV_ACCESS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}');
+    expect(mintStep).toContain('pass=$(node scripts/dev-pass/machine-pass.ts dev.shytalk.app)');
+    const mask = mintStep.indexOf('echo ::add-mask::$pass');
+    expect(mask).toBeGreaterThan(-1);
+    expect(mintStep.indexOf('echo SMOKE_DEV_PASS=$pass >> $GITHUB_ENV')).toBeGreaterThan(mask);
+    expect(text.slice(run)).toContain('node_modules/.bin/playwright test -c tests/smoke/dev.config.ts');
+    // The token never reaches the smoke step itself.
+    expect(text.slice(run)).not.toContain('DEV_ACCESS_CLIENT');
   });
 });
