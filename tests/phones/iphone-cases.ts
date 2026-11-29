@@ -199,7 +199,7 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
   return [
     counted(
-      `${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
+      `${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
       async (page, check) => {
         // Each goto starts the console afresh, so the refusals are gathered before each, and checked once at the end,
         // as Playwright checks the whole test's once.
@@ -225,7 +225,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             check.equal(await page.text(H1), t(locale, 'home.heading'));
           },
           async () => {
-            check.ok((await page.visibleLinks(t(locale, 'home.apply'))) > 0, 'no visible apply link');
+            check.equal(await page.links(t(locale, 'home.apply')), 0);
+          },
+          async () => {
+            check.equal(await page.links(t(locale, 'menu.closedTesting')), 0);
           },
           async () => {
             check.equal(await page.links(t(locale, 'home.roadmap')), 0);

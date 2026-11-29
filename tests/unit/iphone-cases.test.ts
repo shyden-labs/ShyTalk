@@ -235,8 +235,9 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     },
     type: () => Promise.resolve(),
     waitForText: () => Promise.resolve(),
-    visibleLinks: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
-    links: (name) => Promise.resolve(name === t(locale, 'home.apply') ? 1 : 0),
+    // The site shows no closed-testing link (shyden-labs/ShyTalk#411).
+    visibleLinks: () => Promise.resolve(0),
+    links: () => Promise.resolve(0),
     count: (selector) =>
       Promise.resolve(
         selector === ROADMAP_BUTTON && onRoadmap()
@@ -267,7 +268,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Two more for the footer's support link (shyden-labs/ShyTalk#37 AC3): counted, to be confirmed on CI's smoke-totals.
   // Eight more for the language menu (shyden-labs/ShyTalk#332): shut, opened, axe, shut, the width and the menu at a
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
-  'the home page answers 200': { en: 60, id: 60, th: 63, vi: 63, 'zh-Hans': 63 },
+  // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's smoke-totals.
+  'the home page answers 200': { en: 61, id: 61, th: 64, vi: 64, 'zh-Hans': 64 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's smoke-totals.
   "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 13, id: 13, th: 13, vi: 13, 'zh-Hans': 13 },
   'an unknown page answers 404': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
@@ -338,7 +340,7 @@ describe('the iPhone cases', () => {
   );
 
   it.each(cases('the home page answers').map((c) => [c.title, c] as const))(
-    '%s: fails on a hidden or wrong heading, a hidden apply link or a roadmap link',
+    '%s: fails on a hidden or wrong heading, a closed-testing link or a roadmap link',
     async (_, c) => {
       const lang = langOf(c.title);
       const roadmap = t(LOCALE[lang] ?? 'en', 'home.roadmap');
@@ -346,7 +348,11 @@ describe('the iPhone cases', () => {
         'no visible top heading',
       );
       await expect(c.run(safari(lang, { text: () => Promise.resolve('Something else') }))).rejects.toThrow('Something else');
-      await expect(c.run(safari(lang, { visibleLinks: () => Promise.resolve(0) }))).rejects.toThrow('no visible apply link');
+      // #411: an apply link on the home, or a closed-testing link in the menu, fails.
+      const apply = t(LOCALE[lang] ?? 'en', 'home.apply');
+      const menuLink = t(LOCALE[lang] ?? 'en', 'menu.closedTesting');
+      await expect(c.run(safari(lang, { links: (name) => Promise.resolve(name === apply ? 1 : 0) }))).rejects.toThrow();
+      await expect(c.run(safari(lang, { links: (name) => Promise.resolve(name === menuLink ? 1 : 0) }))).rejects.toThrow();
       // #171 AC4: a privacy page missing what an account keeps fails, naming the line.
       const page = safari(lang);
       const shown = page.text.bind(page);
@@ -1216,7 +1222,7 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    expect(check.count).toBe(63);
+    expect(check.count).toBe(64);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
