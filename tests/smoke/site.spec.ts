@@ -343,6 +343,8 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(path, { waitUntil: 'load' });
+        // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
+        if (path.endsWith('/account/')) await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'account.signInTitle'));
         expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${path} ${scheme}: the brand look`).toEqual(BRAND_LOOK);
         const { violations } = await new AxeBuilder({ page }).analyze();
         expect

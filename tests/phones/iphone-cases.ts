@@ -414,6 +414,8 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         for (const style of ['light', 'dark'] as const) {
           await page.appearance(style);
           await page.goto(path);
+          // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
+          if (path.endsWith('/account/')) await page.waitForText(H1, t(locale, 'account.signInTitle'));
           const look = await page.siteLook();
           const violations = await page.axeViolations();
           checks.push(
