@@ -1,3 +1,4 @@
+import { BRAND_LOOK } from '../support/site-look.ts';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
@@ -245,6 +246,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
             : 0,
       ),
     axeViolations: () => Promise.resolve([]),
+    siteLook: () => Promise.resolve(BRAND_LOOK),
     previewFacts: (path) => Promise.resolve(wantedPreview(DEV, locale, lang, path, `${path} · ShyTalk`)),
     ...broken,
   };
@@ -285,6 +287,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Two more each for the appeal page (#310 AC4), to be confirmed on CI's smoke-totals.
   // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's smoke-totals.
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
+  // Each page in light and dark: its look and axe (shyden-labs/ShyTalk#410); counted, to be confirmed on CI's smoke-totals.
+  'every page wears the navy brand look': { en: 76, id: 76, th: 64, vi: 64, 'zh-Hans': 64 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
   'the roadmap page shows the board at once': { en: 26, id: 26, th: 26, vi: 26, 'zh-Hans': 26 },

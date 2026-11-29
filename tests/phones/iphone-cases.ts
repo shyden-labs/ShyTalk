@@ -6,6 +6,7 @@
  * Playwright suite's exactly (tests/unit/phone-smoke-names.test.ts), and each
  * case checks what its Playwright twin checks.
  */
+import { BRAND_LOOK, type SiteLook } from '../support/site-look.ts';
 import assert from 'node:assert/strict';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -70,6 +71,8 @@ export interface SafariPage {
   appearance(style: 'light' | 'dark'): Promise<void>;
   /** The roadmap's drawing as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#364). */
   roadmapDrawing(): Promise<RoadmapDrawing>;
+  /** The page's background and brand font, read by the shared in-page reader (shyden-labs/ShyTalk#410). */
+  siteLook(): Promise<SiteLook>;
 }
 
 export interface IphoneCase {
@@ -403,6 +406,32 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         await softly(checks);
       },
     ),
+    // One look on every page (shyden-labs/ShyTalk#410): the iPhone's own appearance setting, as a visitor sets it.
+    counted(`${lang}: every page wears the navy brand look in light and dark mode in ${lang}, passing axe in each`, async (page, check) => {
+      const checks: (() => Promise<void>)[] = [];
+      for (const file of sitePages(PAGE_FILES, locale)) {
+        const path = pageUrl('', pagePath(file));
+        for (const style of ['light', 'dark'] as const) {
+          await page.appearance(style);
+          await page.goto(path);
+          const look = await page.siteLook();
+          const violations = await page.axeViolations();
+          checks.push(
+            () => {
+              check.deepEqual(look, BRAND_LOOK, `${path} ${style}: the brand look`);
+              return Promise.resolve();
+            },
+            () => {
+              check.deepEqual(violations, [], `${path} ${style}: axe`);
+              return Promise.resolve();
+            },
+          );
+        }
+      }
+      // The iPhone is left as a visitor first finds it.
+      await page.appearance('light');
+      await softly(checks);
+    }),
     counted(
       `${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`,
       async (page, check) => {

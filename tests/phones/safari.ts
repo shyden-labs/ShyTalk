@@ -6,6 +6,7 @@
  * its `safariConsole` log. The session needs `appium:showSafariNetworkLog` and
  * `appium:showSafariConsoleLog`.
  */
+import { SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { SafariPage } from './iphone-cases.ts';
@@ -272,6 +273,9 @@ export function safariPage(
     },
     async appearance(style) {
       await run('mobile: setAppearance', { style });
+    },
+    async siteLook() {
+      return (await run(`return (${SITE_LOOK})();`)) as SiteLook;
     },
     async roadmapDrawing() {
       return (await run(`return (${ROADMAP_DRAWING})();`)) as RoadmapDrawing;

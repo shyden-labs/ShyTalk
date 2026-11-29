@@ -6,6 +6,7 @@
  * (shyden-labs/ShyTalk#53 AC4). One test per page and language, each page
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
+import { BRAND_LOOK, SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
@@ -329,6 +330,28 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       );
       expect.soft(facts.title, file).not.toBe('');
       expect.soft(facts, file).toEqual(wantedPreview(origin, locale, lang, path, facts.title));
+    }
+    // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+    expect(test.info().errors).toEqual([]);
+  });
+
+  // One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the holding home's navy and brand font in
+  // light and dark mode alike, each page passing axe, contrast included, in each.
+  test(`${lang}: every page wears the navy brand look in light and dark mode in ${lang}, passing axe in each`, async ({ page }) => {
+    for (const file of sitePages(PAGE_FILES, locale)) {
+      const path = pageUrl('', pagePath(file));
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(path, { waitUntil: 'load' });
+        expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${path} ${scheme}: the brand look`).toEqual(BRAND_LOOK);
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect
+          .soft(
+            violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+            `${path} ${scheme}: axe`,
+          )
+          .toEqual([]);
+      }
     }
     // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
     expect(test.info().errors).toEqual([]);
