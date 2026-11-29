@@ -143,7 +143,6 @@ function setup(answer: () => Response | Promise<Response> = () => Response.json(
   const env: WebEnv = {
     ENVIRONMENT_NAME: 'prod',
     DOOR_SECRET: 'the-door-secret',
-    SITE_PASSWORD: 'the-site-password',
     DB: db('prod'),
     ASSETS: {
       fetch: (request: Request) => {

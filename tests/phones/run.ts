@@ -35,8 +35,8 @@ interface Report {
 export interface PhoneDeps {
   /** The test mailbox's password, from this Mac's Keychain (service shytalk-test-mailbox). */
   mailboxPassword(): Promise<string>;
-  /** An environment's site password, from this Mac's Keychain (service shytalk-<environment>-site-password). */
-  sitePassword(environment: string): Promise<string>;
+  /** A DEV machine pass for `host`, minted from the Access service token in this Mac's Keychain (shyden-labs/ShyTalk#314). */
+  devPass(host: string): Promise<string>;
   /** One of DEV's own secrets, from this Mac's Keychain by its service name (shyden-labs/ShyTalk#379, #386). */
   devSecret(service: string): Promise<string>;
   /** Forwards Chrome's DevTools socket on the OnePlus; answers the endpoint. */
@@ -178,10 +178,9 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     // Both phones' closed-testing journey reads its mail from the real test mailbox (shyden-labs/ShyTalk#150):
     // the OnePlus's Playwright inherits this environment, and the iPhone's cases run in this process.
     process.env.TEST_MAILBOX_PASSWORD = await d.mailboxPassword();
-    // DEV and TEST ask for their site password with the browser's own box (shyden-labs/ShyTalk#262): the OnePlus's
-    // Playwright answers it from this environment. Production asks for none. The iPhone gets no password: Safari
-    // opened no page given it in the address (2026-11-20), so it waits for the shared device runner (Shyden's ruling).
-    if (environment !== 'prod') process.env.SMOKE_SITE_PASSWORD = await d.sitePassword(environment);
+    // DEV's door lets in only a DEV pass (shyden-labs/ShyTalk#314): both phones' runs send a machine pass minted for
+    // the address's own host. TEST and production have no DEV door, so they get none.
+    if (environment === 'dev') process.env.SMOKE_DEV_PASS = await d.devPass(new URL(address).host);
     // On DEV the phones sign a board delivery and a ShyDesk suspension with DEV's own secrets (shyden-labs/ShyTalk#379).
     if (environment === 'dev') await giveDevSecrets(d);
     const endpoint = await d.forward();

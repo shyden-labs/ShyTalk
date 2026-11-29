@@ -56,7 +56,6 @@ jobs:
           RELEASE_ENVIRONMENT: ${{ github.ref == 'refs/heads/main' && 'production' || 'test' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DOOR_SECRET: ${{ secrets.DOOR_SECRET }}
-          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TOTP_KEY: ${{ secrets.TOTP_KEY }}
           ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}
@@ -81,7 +80,6 @@ jobs:
           TARGET: ${{ github.ref == 'refs/heads/main' && 'prod' || 'test' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DOOR_SECRET: ${{ secrets.DOOR_SECRET }}
-          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TOTP_KEY: ${{ secrets.TOTP_KEY }}
           ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}
@@ -157,13 +155,6 @@ jobs:
               exit 1
             fi
             printf '%s' "$DOOR_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put DOOR_SECRET --env test || { echo "::error title=deploy-release failed::the test door secret was not set"; exit 1; }
-            # shyden-labs/ShyTalk#262: TEST asks for this password with the
-            # browser's own box; PROD never does.
-            if [ -z "$SITE_PASSWORD" ]; then
-              echo "::error title=SITE_PASSWORD missing::Set SITE_PASSWORD in the test environment (shyden-labs/ShyTalk#262); until then TEST refuses every request."
-              exit 1
-            fi
-            printf '%s' "$SITE_PASSWORD" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put SITE_PASSWORD --env test || { echo "::error title=deploy-release failed::the test site password was not set"; exit 1; }
           fi
           # Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07): last,
           # every open app hears the newest UI version. Each deploy makes a

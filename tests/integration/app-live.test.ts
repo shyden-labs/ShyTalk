@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { d1UiStore, publishUi } from '../../workers/web/src/app/ui.ts';
-import { DOOR_SECRET_HEADER, SITE_PASSWORD_HEADER, SITE_USER } from '../../packages/environment/index.ts';
+import { DOOR_SECRET_HEADER } from '../../packages/environment/index.ts';
 import { localDev } from './d1.ts';
 
 /**
@@ -16,10 +16,6 @@ import { localDev } from './d1.ts';
 
 const DOOR_SECRET = 'integration-door-secret';
 const ANNOUNCE_SECRET = 'integration-announce-secret';
-/** DEV's site password (shyden-labs/ShyTalk#262), given in its header as the app gives it beside a bearer token. */
-const SITE_PASSWORD = 'integration-site-password';
-/** DEV's dev pass key (shyden-labs/ShyTalk#263), as the partner site would sign with it. */
-const DEV_PASS_SECRET = 'integration-dev-pass-secret';
 
 interface DevWorker {
   address: string;
@@ -52,20 +48,12 @@ function configFor(dir: string): string {
   return path;
 }
 
-/** DEV's host, from the Worker's own SITE_ORIGIN. */
-function devHost(): string {
-  const config = JSON.parse(readFileSync(resolve('workers/web/wrangler.json'), 'utf8')) as {
-    env: Record<string, { vars: { SITE_ORIGIN: string } }>;
-  };
-  return new URL(config.env['dev']?.vars.SITE_ORIGIN ?? '').host;
-}
-
 /** A socket on `/api/app/live` and every message it receives, once it is open. */
 async function open(): Promise<{ socket: WebSocket; messages: unknown[]; next: () => Promise<unknown> }> {
   const messages: unknown[] = [];
   const waiting: ((message: unknown) => void)[] = [];
   const socket = new WebSocket(`ws://127.0.0.1:${String(worker.port)}/api/app/live`, {
-    headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, [SITE_PASSWORD_HEADER]: SITE_PASSWORD },
+    headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET },
   });
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(String(event.data)) as unknown;
@@ -93,7 +81,7 @@ async function open(): Promise<{ socket: WebSocket; messages: unknown[]; next: (
 const announceCall = (secret = ANNOUNCE_SECRET): Promise<Response> =>
   worker.fetch(`http://127.0.0.1:${String(worker.port)}/api/app/live/announce`, {
     method: 'POST',
-    headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, [SITE_PASSWORD_HEADER]: SITE_PASSWORD, authorization: `Bearer ${secret}` },
+    headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, authorization: `Bearer ${secret}` },
   });
 
 beforeAll(async () => {
@@ -121,7 +109,7 @@ beforeAll(async () => {
     env: 'dev',
     ip: '127.0.0.1',
     persistTo: inject('d1Persist'),
-    vars: { DOOR_SECRET, ANNOUNCE_SECRET, SITE_PASSWORD, DEV_PASS_SECRET },
+    vars: { DOOR_SECRET, ANNOUNCE_SECRET },
     logLevel: 'error',
     experimental: { disableExperimentalWarning: true },
   });
@@ -163,51 +151,19 @@ describe('the live announcement, in the real runtime', () => {
     expect(response.status).toBe(401);
   });
 
-  // shyden-labs/ShyTalk#262: the real runtime asks for DEV's site password with the browser's box and lets the box's
-  // answer through.
-  it('asks for the site password with the box, and serves the right one given in the box', async () => {
+  // shyden-labs/ShyTalk#314: DEV's own door checks the DEV pass, so behind the door secret the real runtime asks for
+  // nothing more: no box, no pass of its own, no cookie.
+  it('serves a request carrying only the door secret, with no password box and no pass cookie', async () => {
     const address = `http://127.0.0.1:${String(worker.port)}/api/app/health`;
-    const asked = await worker.fetch(address, { headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET } });
-    expect(asked.status).toBe(401);
-    expect(asked.headers.get('www-authenticate')).toBe('Basic realm="ShyTalk dev", charset="UTF-8"');
-    const wrong = await worker.fetch(address, {
-      headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, authorization: `Basic ${btoa(`${SITE_USER}:wrong`)}` },
+    const plain = await worker.fetch(address, { headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET } });
+    expect.soft(plain.status).toBe(200);
+    expect.soft(plain.headers.get('www-authenticate')).toBeNull();
+    expect.soft(plain.headers.get('set-cookie')).toBeNull();
+    const withOldPass = await worker.fetch(`${address}?dev_pass=anything`, {
+      headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET },
+      redirect: 'manual',
     });
-    expect(wrong.status).toBe(401);
-    const box = await worker.fetch(address, {
-      headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, authorization: `Basic ${btoa(`${SITE_USER}:${SITE_PASSWORD}`)}` },
-    });
-    expect(box.status).toBe(200);
-  });
-
-  // shyden-labs/ShyTalk#263: a fresh pass, signed as the partner site signs one, opens dev once and sets a cookie that
-  // serves pages; the same pass again gets the box, which proves its nonce was recorded in the real D1 table.
-  it('opens dev once with a fresh dev pass, serves pages on its cookie, and asks with the box for the same pass again', async () => {
-    const encode = (bytes: Uint8Array): string =>
-      btoa(String.fromCharCode(...bytes))
-        .replaceAll('+', '-')
-        .replaceAll('/', '_')
-        .replace(/=+$/, '');
-    const nonce = encode(crypto.getRandomValues(new Uint8Array(16)));
-    const body = encode(
-      new TextEncoder().encode(JSON.stringify({ v: 1, host: devHost(), exp: Math.floor(Date.now() / 1000) + 60, nonce })),
-    );
-    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(DEV_PASS_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, [
-      'sign',
-    ]);
-    const token = `${body}.${encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(body))))}`;
-    const link = `http://127.0.0.1:${String(worker.port)}/api/app/health?dev_pass=${token}`;
-    const first = await worker.fetch(link, { headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET }, redirect: 'manual' });
-    expect.soft(first.status).toBe(302);
-    expect.soft(first.headers.get('location')).toBe('/api/app/health');
-    const [cookie = ''] = (first.headers.get('set-cookie') ?? '').split(';');
-    expect.soft(cookie.startsWith('shytalk_site_pass=')).toBe(true);
-    const served = await worker.fetch(`http://127.0.0.1:${String(worker.port)}/api/app/health`, {
-      headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET, cookie },
-    });
-    expect.soft(served.status).toBe(200);
-    const again = await worker.fetch(link, { headers: { [DOOR_SECRET_HEADER]: DOOR_SECRET }, redirect: 'manual' });
-    expect.soft(again.status).toBe(401);
-    expect.soft(again.headers.get('set-cookie')).toBeNull();
+    expect.soft(withOldPass.status).toBe(200);
+    expect.soft(withOldPass.headers.get('set-cookie')).toBeNull();
   });
 });

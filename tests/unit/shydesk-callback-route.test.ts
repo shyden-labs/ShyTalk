@@ -151,7 +151,6 @@ describe('POST /api/shydesk/callback through the site', () => {
     const env = {
       ENVIRONMENT_NAME: environment,
       DOOR_SECRET: DOOR,
-      SITE_PASSWORD: 'the-site-password',
       SHYDESK_CALLBACK_SECRET: SECRET,
       DB,
       ASSETS: {
@@ -198,11 +197,12 @@ describe('POST /api/shydesk/callback through the site', () => {
     expect(assets).toEqual([]);
   });
 
-  it('asks for the password at any other address under it on DEV', async () => {
-    const { env, batches } = site('dev');
+  // shyden-labs/ShyTalk#314: DEV's door is the gate; behind it no address asks for a password.
+  it('never reaches the route at any other address under it on DEV, and asks for no password', async () => {
+    const { env, batches, assets } = site('dev');
     const answer = await handle(delivery(body(), { path: `${SHYDESK_CALLBACK_PATH}/other` }), env);
-    expect(answer.status).toBe(401);
-    expect(answer.headers.get('www-authenticate')).toMatch(/^Basic /u);
+    expect([answer.status, answer.headers.get('www-authenticate'), await answer.json()]).toEqual([404, null, { error: 'not_found' }]);
     expect(batches).toEqual([]);
+    expect(assets).toEqual([]);
   });
 });

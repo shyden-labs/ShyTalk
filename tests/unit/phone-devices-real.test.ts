@@ -32,10 +32,12 @@ vi.mock('node:net', () => ({
   },
 }));
 vi.mock('../phones/safari.ts', () => ({ safariPage: vi.fn(() => 'the page') }));
+vi.mock('../../scripts/dev-pass/machine-pass.ts', () => ({ machinePass: vi.fn(() => Promise.resolve('the-machine-pass')) }));
 
 const { spawn } = await import('node:child_process');
 const { mkdir, readFile, rm } = await import('node:fs/promises');
 const { safariPage } = await import('../phones/safari.ts');
+const { machinePass } = await import('../../scripts/dev-pass/machine-pass.ts');
 const { realDeps, ONEPLUS_REPORT, ONEPLUS_COUNTS, appiumArgs } = await import('../phones/devices.ts');
 const { APPIUM_LOG, capabilities } = await import('../phones/run.ts');
 const { IPHONE_CASES } = await import('../phones/iphone-cases.ts');
@@ -93,10 +95,16 @@ describe('the real phone steps', () => {
     expect(ran).toEqual([['security', 'find-generic-password', '-s', 'shytalk-test-mailbox', '-a', 'shytalk-tests@shyden.co.uk', '-w']]);
   });
 
-  it('read an environment’s site password from the Keychain, alone, without its line end (shyden-labs/ShyTalk#262)', async () => {
-    printed = { security: 'the-site-password\n' };
-    expect(await realDeps().sitePassword('dev')).toBe('the-site-password');
-    expect(ran).toEqual([['security', 'find-generic-password', '-s', 'shytalk-dev-site-password', '-a', 'shytalk', '-w']]);
+  // shyden-labs/ShyTalk#314: DEV's door lets in only a DEV pass; the Mac mints a machine pass with the Access
+  // service token kept in its Keychain, the same token the dev environment holds.
+  it('mint a DEV machine pass for the host from the Access service token in the Keychain (shyden-labs/ShyTalk#314)', async () => {
+    printed = { security: 'the-token-part\n' };
+    expect(await realDeps().devPass('site.example.test')).toBe('the-machine-pass');
+    expect(ran).toEqual([
+      ['security', 'find-generic-password', '-s', 'shytalk-ci-dev-access-client-id', '-a', 'shytalk', '-w'],
+      ['security', 'find-generic-password', '-s', 'shytalk-ci-dev-access-client-secret', '-a', 'shytalk', '-w'],
+    ]);
+    expect(vi.mocked(machinePass).mock.calls).toEqual([['site.example.test', 'the-token-part', 'the-token-part']]);
   });
 
   it('read one of DEV’s secrets from the Keychain, alone, without its line end (shyden-labs/ShyTalk#379)', async () => {

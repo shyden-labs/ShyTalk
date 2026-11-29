@@ -9,7 +9,7 @@ import { defineConfig } from '@playwright/test';
 import { desktopProjects } from '@shyden-labs/playwright-devices/desktop';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { DOOR_SECRET_HEADER, SITE_USER } from '../../packages/environment/index.ts';
+import { DOOR_SECRET_HEADER } from '../../packages/environment/index.ts';
 import { GITHUB_STAND_IN_PORT, MAIL_STAND_IN_PORT, SMOKE_TARGETS, roadmapWebhookSecret, shydeskCallbackSecret } from './targets.ts';
 
 const PORT = 8787;
@@ -28,13 +28,6 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** A fresh secret per run, from CI; without one the door refuses everything, so fail first, naming it. */
 const secret = process.env.SMOKE_DOOR_SECRET ?? '';
 if (secret === '') throw new Error('SMOKE_DOOR_SECRET is unset: the smoke needs a door secret to send and to configure');
-
-/**
- * DEV asks for its site password with the browser's own box (shyden-labs/ShyTalk#262); each browser answers the box
- * with it, as a person would. A fresh one per run, from CI; fail first, naming it.
- */
-const password = process.env.SMOKE_SITE_PASSWORD ?? '';
-if (password === '') throw new Error('SMOKE_SITE_PASSWORD is unset: the smoke needs a site password to give and to configure');
 
 /**
  * The site answers 503 until its `DB` marks this environment (plan 4 Task 2,
@@ -87,12 +80,8 @@ const ROADMAP_VARS = [
   .map((value) => `--var "${value}"`)
   .join(' ');
 
-/**
- * DEV's pass key, a throwaway one each run, as DEV has one: with it, the box's answer earns the site pass cookie, which
- * WebKit's WebSocket upgrade carries where it gives no box answer (shyden-labs/ShyTalk#321). Sign-ups are open, as
- * DEV's switch is (shyden-labs/ShyTalk#314).
- */
-const PASS_VARS = `--var DEV_PASS_SECRET:${randomBytes(32).toString('base64url')} --var SIGNUPS_OPEN:true`;
+/** Sign-ups are open, as DEV's switch is (shyden-labs/ShyTalk#314). */
+const PASS_VARS = '--var SIGNUPS_OPEN:true';
 
 export default defineConfig({
   testDir: '.',
@@ -109,7 +98,6 @@ export default defineConfig({
     baseURL: SITE,
     ignoreHTTPSErrors: true,
     extraHTTPHeaders: { [DOOR_SECRET_HEADER]: secret },
-    httpCredentials: { username: SITE_USER, password },
   },
   // Locally no Cloudflare sets the connecting address, so every request would share one 'unknown' address in the sign-in
   // limits (60 a minute, 10 per account; shyden-labs/ShyTalk#400); each browser gets its own documentation-range address
@@ -145,7 +133,7 @@ export default defineConfig({
       command: [
         `npx wrangler d1 migrations apply DB ${LOCAL_D1}`,
         `npx wrangler d1 execute DB ${LOCAL_D1} --command "${MARKER_SQL}"`,
-        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/smoke-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} --var SITE_PASSWORD:${password} ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS}`,
+        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/smoke-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS}`,
       ].join(' && '),
       // Playwright counts a 403 as up: the door answers before the secret is sent (and a 401 for the password after it).
       url: `${SITE}/`,
