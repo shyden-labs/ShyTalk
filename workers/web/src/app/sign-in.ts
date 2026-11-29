@@ -30,6 +30,8 @@ export interface SignInEnv extends AuthEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<unknown> };
   /** Sign-in attempts per IP: 10 a minute. */
   SIGN_IN_LIMIT: RateLimit;
+  /** 60 sign-in tries a minute per address (shyden-labs/ShyTalk#400). STUB: optional until the code commit. */
+  SIGN_IN_ADDRESS_LIMIT?: RateLimit;
 }
 
 export type Provider = 'google' | 'apple';

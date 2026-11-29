@@ -7,6 +7,7 @@ import { encryptSecret } from '../../workers/web/src/app/totp.ts';
 import {
   SETUP_DEPS,
   codeVerifier,
+  accountLimit,
   ipLimit,
   passkeyHooksFor,
   passkeyRouteDeps,
@@ -179,5 +180,56 @@ describe('passkeyHooksFor and passkeyRouteDeps', () => {
     expect(await deps.sessionCookie(started.token)).toMatch(/session_token=/);
     await deps.undoSignUp('u-new');
     expect(w.statements.some(({ sql, values }) => sql.startsWith('DELETE FROM "user"') && values[0] === 'u-new')).toBe(true);
+  });
+});
+
+// Shyden 2026-11-29 (shyden-labs/ShyTalk#400): a sign-in counts against the account on its address (10 a minute) and
+// against the address alone (60 a minute), so one connection shared by a class or a family is not locked out.
+describe('accountLimit', () => {
+  const limits = (account: boolean, address: boolean) => {
+    const keys = { account: [] as string[], address: [] as string[] };
+    const ready = {
+      SIGN_IN_LIMIT: { limit: ({ key }: { key: string }) => (keys.account.push(key), Promise.resolve({ success: account })) },
+      SIGN_IN_ADDRESS_LIMIT: { limit: ({ key }: { key: string }) => (keys.address.push(key), Promise.resolve({ success: address })) },
+    } as unknown as ReadyEnv;
+    return { ready, keys };
+  };
+
+  it('counts the account on its address and the address alone, the account trimmed and lower-cased', async () => {
+    const { ready, keys } = limits(true, true);
+    expect(await accountLimit(bare({ 'cf-connecting-ip': '203.0.113.7' }), ready, '  Ana@Example.TEST ')()).toBe(true);
+    expect(keys).toEqual({ account: ['203.0.113.7|ana@example.test'], address: ['203.0.113.7'] });
+  });
+
+  it("keys an unknown address as 'unknown'", async () => {
+    const { ready, keys } = limits(true, true);
+    await accountLimit(bare(), ready, 'member:u-1')();
+    expect(keys).toEqual({ account: ['unknown|member:u-1'], address: ['unknown'] });
+  });
+
+  it('refuses when the account has spent its tries, though the address has room', async () => {
+    expect(await accountLimit(bare(), limits(false, true).ready, 'a@b.test')()).toBe(false);
+  });
+
+  it('refuses when the address has spent its tries, though the account has room', async () => {
+    expect(await accountLimit(bare(), limits(true, false).ready, 'a@b.test')()).toBe(false);
+  });
+});
+
+// #400: an authenticator setup needs a session or a setup token, and a passkey a signed answer, so neither can be
+// guessed: each try counts only against the address's 60 a minute.
+describe('the setup and passkey limits', () => {
+  it('count only against the address', async () => {
+    const w = world();
+    const keys = { account: [] as string[], address: [] as string[] };
+    const ready = {
+      ...w.ready,
+      SIGN_IN_LIMIT: { limit: ({ key }: { key: string }) => (keys.account.push(key), Promise.resolve({ success: true })) },
+      SIGN_IN_ADDRESS_LIMIT: { limit: ({ key }: { key: string }) => (keys.address.push(key), Promise.resolve({ success: true })) },
+    } as unknown as ReadyEnv;
+    const request = bare({ 'cf-connecting-ip': '203.0.113.7' });
+    expect(await totpRouteDeps(request, ready, 'a-totp-key', w.auth).limit()).toBe(true);
+    expect(await passkeyRouteDeps(request, ready, w.auth, {} as never).limit()).toBe(true);
+    expect(keys).toEqual({ account: [], address: ['203.0.113.7', '203.0.113.7'] });
   });
 });

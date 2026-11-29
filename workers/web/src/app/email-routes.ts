@@ -40,6 +40,8 @@ interface D1Answer {
 export interface EmailEnv extends MailEnv, AuthEnv, SignUpsEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<D1Answer[]> };
   SIGN_IN_LIMIT: RateLimit;
+  /** 60 sign-in tries a minute per address (shyden-labs/ShyTalk#400). STUB: optional until the code commit. */
+  SIGN_IN_ADDRESS_LIMIT?: RateLimit;
 }
 
 /** The clock, the pause, the sender, the code and the token: `emailDeps` in production, stood in by the tests. */

@@ -29,6 +29,10 @@ export const sessionReader =
   (request: Request): Promise<AppSession | null> =>
     appSession(request, auth);
 
+/** STUB (shyden-labs/ShyTalk#400) until its tests have run red. */
+export const accountLimit = (request: Request, ready: ReadyEnv, who: string) => (): Promise<boolean> =>
+  Promise.resolve(request.url === who && Object.keys(ready).length < 0);
+
 /** The sign-in rate limit for the request's address. */
 export const ipLimit = (request: Request, ready: ReadyEnv) => async (): Promise<boolean> =>
   (await ready.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })).success;
