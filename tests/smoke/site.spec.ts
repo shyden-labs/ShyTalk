@@ -122,7 +122,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // The home page, then each footer legal link from it (shyden-labs/ShyTalk#56 AC4; #180: one journey, as both opened
   // the home page first). A legal page in a language without its own text is the English page with an English footer,
   // so the next link in this language is found back on the home page.
-  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
+  test(`${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
     const refusals = cspRefusals(page);
@@ -140,7 +140,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     // No way into closed testing until it collects requests (shyden-labs/ShyTalk#411): neither the home nor the menu.
     await expect.soft(page.getByRole('link', { name: t(locale, 'home.apply') })).toHaveCount(0);
     await expect.soft(page.getByRole('navigation').getByRole('link', { name: t(locale, 'menu.closedTesting') })).toHaveCount(0);
-    await expect.soft(page.getByRole('link', { name: t(locale, 'home.roadmap') })).toHaveCount(0);
+    // The full home invites visitors to the roadmap too (shyden-labs/ShyTalk#407).
+    await expect
+      .soft(page.getByRole('main').getByRole('link', { name: t(locale, 'home.roadmap') }))
+      .toHaveAttribute('href', localePath(locale, '/roadmap'));
     const home = await new AxeBuilder({ page }).analyze();
     expect.soft(home.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3).
@@ -227,6 +230,13 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const tagline = page.locator('p.tagline');
     await expect.soft(tagline).toBeVisible();
     await expect.soft(tagline).toHaveText(t(locale, 'site.tagline'));
+    // The holding page invites visitors to follow the roadmap (shyden-labs/ShyTalk#407).
+    const invite = page.locator('p.roadmap-invite');
+    await expect.soft(invite).toBeVisible();
+    await expect.soft(invite).toHaveText(t(locale, 'holding.roadmapInvite'));
+    const roadmapLink = page.getByRole('link', { name: t(locale, 'holding.roadmapLink'), exact: true });
+    await expect.soft(roadmapLink).toBeVisible();
+    await expect.soft(roadmapLink).toHaveAttribute('href', localePath(locale, '/roadmap'));
     expect
       .soft(
         await page
@@ -251,6 +261,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const narrow = await menuLive(page);
     expect.soft(narrow, "the menu at a phone's width").toEqual(wantedLive(locale, narrow.width, false));
     await menuPicks(page, locale, `/${nextLocale(locale)}/`);
+    // The invitation leads to the roadmap by a real press (shyden-labs/ShyTalk#407).
+    await page.goto(`${prefix}/holding`, { waitUntil: 'load' });
+    await page.getByRole('link', { name: t(locale, 'holding.roadmapLink'), exact: true }).click();
+    await expect.soft(page).toHaveURL(new RegExp(`${localePath(locale, '/roadmap')}$`, 'u'));
     expect(refusals).toEqual([]);
   });
 
@@ -662,11 +676,11 @@ test('joining with the mailed code and an authenticator app, then signing back i
 
   // A ShyDesk suspension blocks the member (#343 AC2): the app's sign-in names the member, ShyDesk's signed delivery
   // suspends them and ends their sessions, and the sign-in page then says the account is blocked and links the appeal page.
-  // The app is the member's phone, another device with its own address, so it spends nothing of this browser's
-  // sign-in limit (10 a minute per address), which the recovery test after this one needs.
+  // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
+  // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
+  // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
     data: { email: mailbox.address, code: appCode },
-    headers: { 'cf-connecting-ip': '203.0.113.43' },
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };

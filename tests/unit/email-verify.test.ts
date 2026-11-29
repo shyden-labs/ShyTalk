@@ -71,6 +71,7 @@ function setting(rows: Rows) {
     APPLE_AUDIENCES: 'a',
     DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as EmailEnv;
   const tokens = ['token-one', 'token-two'];
   const deps: EmailDeps = {
@@ -104,6 +105,26 @@ describe('POST /api/app/email/verify: refusals', () => {
       status: 429,
       body: { error: 'slow_down' },
     });
+    expect(batches).toHaveLength(0);
+  });
+
+  // #400: the try counts against the email on its address, and the address alone (Shyden 2026-11-29).
+  it('counts the try against the email on its address and against the address', async () => {
+    const { env, deps } = setting({ code: await liveCode() });
+    const keys = { account: [] as string[], address: [] as string[] };
+    const counted = {
+      ...env,
+      SIGN_IN_LIMIT: { limit: ({ key }: { key: string }) => (keys.account.push(key), Promise.resolve({ success: true })) },
+      SIGN_IN_ADDRESS_LIMIT: { limit: ({ key }: { key: string }) => (keys.address.push(key), Promise.resolve({ success: true })) },
+    } as EmailEnv;
+    await handleEmailVerify(verify({ email: 'Member@Example.test', purpose: 'sign-up', code: CODE }), counted, deps);
+    expect(keys).toEqual({ account: [`203.0.113.9|${EMAIL}`], address: ['203.0.113.9'] });
+  });
+
+  it('answers 429 when the address has spent its tries, though the account has room', async () => {
+    const { env, deps, batches } = setting({ code: await liveCode() });
+    const limited = { ...env, SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: false }) } } as EmailEnv;
+    expect((await handleEmailVerify(verify({ email: EMAIL, purpose: 'sign-up', code: CODE }), limited, deps)).status).toBe(429);
     expect(batches).toHaveLength(0);
   });
 

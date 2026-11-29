@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | Berhasil masuk. Sisa kode pemulihan: {count}. | Signed in successfully. Remaining recovery codes: {count} . |
 | holding.building | The ShyTalk app is being built now. | Aplikasi ShyTalk sedang dibangun saat ini. | The ShyTalk app is currently under construction. |
 | holding.comingSoon | Coming soon | Segera hadir | Coming soon |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | Ikuti jalan ShyTalk menuju peluncuran, selalu diperbarui seiring pekerjaan berjalan. | Follow ShyTalk's path to launch, always updated as work progresses. |
+| holding.roadmapLink | See the roadmap | Lihat peta jalan | View the road map |
 | language.label | Language | Bahasa | Language |
 | language.beta | beta translation | terjemahan beta | beta translation |
 | support.title | Support | Bantuan | Help |

@@ -97,6 +97,7 @@ describe('/api/app/sign-in and sign-out', () => {
     GOOGLE_CLIENT_IDS: 'web.apps.googleusercontent.com',
     APPLE_AUDIENCES: 'com.shyden.shytalk',
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   });
   const postTo = (path: string, body: string): Request =>
     new Request(`https://site.example.test${path}`, {
@@ -241,6 +242,8 @@ describe('/api/app/sign-in and sign-out', () => {
     ['GOOGLE_CLIENT_IDS', { GOOGLE_CLIENT_IDS: undefined }],
     ['APPLE_AUDIENCES', { APPLE_AUDIENCES: undefined }],
     ['SIGN_IN_LIMIT', { SIGN_IN_LIMIT: undefined }],
+    // #400: the address's limit too.
+    ['SIGN_IN_ADDRESS_LIMIT', { SIGN_IN_ADDRESS_LIMIT: undefined }],
     [
       'a DB without batch',
       { DB: { prepare: () => ({ first: <T>() => Promise.resolve({ name: 'dev' } as T) }), exec: () => Promise.resolve({}) } as D1Like },

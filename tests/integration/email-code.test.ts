@@ -39,6 +39,7 @@ beforeAll(async () => {
     APPLE_AUDIENCES: 'a',
     DB: local.DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as EmailEnv;
 });
 
