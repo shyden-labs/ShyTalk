@@ -61,6 +61,8 @@ export interface SafariPage {
   type(selector: string, text: string): Promise<void>;
   /** Waits for `selector` to hold exactly `text`, failing at a ceiling and naming what it found. */
   waitForText(selector: string, text: string): Promise<void>;
+  /** Waits for the current document to finish loading (`readyState` complete), failing at a ceiling and naming its state. */
+  waitForLoad(): Promise<void>;
   /** The page at `path` as a link preview reads it, by the smoke's own in-page check (shyden-labs/ShyTalk#198). */
   previewFacts(path: string): Promise<PreviewFacts>;
   /** The roadmap page as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#321). */
@@ -427,7 +429,11 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           await page.appearance(style);
           await page.goto(path);
           // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
-          if (path.endsWith('/account/')) await page.waitForText(H1, t(locale, 'account.signInTitle'));
+          if (path.endsWith('/account/')) {
+            await page.waitForText(H1, t(locale, 'account.signInTitle'));
+            // The sign-in heading is in the document before its stylesheet applies (shyden-labs/ShyTalk#574).
+            await page.waitForLoad();
+          }
           const look = await page.siteLook();
           const violations = await page.axeViolations();
           checks.push(
