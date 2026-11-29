@@ -8,6 +8,7 @@
  * work, not HTMLRewriter, so the unit tests run it in Node.
  */
 import {
+  barHtml,
   buttonsHtml,
   escapeHtml,
   fill,
@@ -57,10 +58,7 @@ export function fillPage(html: string, board: ShownBoard | null, locale: string,
   const map =
     `<div id="roadmap-live" data-version="${String(version)}" role="group" aria-label="${escapeHtml(fill(words.mapLabel, { count: milestones.length }))}"><div class="map">${mapSvg(milestones, words, lines)}${buttonsHtml(milestones, words, lines)}</div>` +
     '<div id="roadmap-panel" class="panel" hidden></div></div>';
-  const bar =
-    `<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(fill(words.barLabel, { percent }))}">` +
-    `<rect class="bar-track" width="100" height="4"/><rect class="bar-done" width="${String(percent)}" height="4"/></svg>` +
-    `<p class="bar-words">${escapeHtml(fill(words.bar, { percent }))}</p>`;
+  const bar = `<div id="roadmap-bar">${barHtml(percent, words)}</div>`;
   // Worded in UTC here; the page's script rewords it in the visitor's own zone as it loads.
   const updated = `<p id="roadmap-updated" class="updated" data-read-at="${escapeHtml(readAt)}">${escapeHtml(updatedLine(readAt, words, locale, 'UTC'))}</p>`;
   const snapshot = `<script type="application/json" id="roadmap-snapshot">${scriptJson({ milestones, version, readAt })}</script>`;

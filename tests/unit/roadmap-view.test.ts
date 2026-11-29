@@ -497,12 +497,12 @@ describe('barHtml', () => {
     expect(barHtml(47, WORDS)).toMatch(/<div class="bar"[^>]*>.*<span class="bar-percent">47%<\/span><\/div>/);
   });
 
-  it("fills to its percent with the hello bubbles' amber, pink and teal", () => {
+  it("fills to its percent with the hellos' amber, pink, lilac and teal, never a grey between them", () => {
     const bar = barHtml(47, WORDS);
     expect(bar).toContain('<rect class="bar-done" width="47" height="10" fill="url(#bar-fill)"/>');
-    expect(bar).toContain('<stop offset="0" stop-color="#ffb020"/>');
-    expect(bar).toContain('<stop offset="0.5" stop-color="#ff5c8a"/>');
-    expect(bar).toContain('<stop offset="1" stop-color="#20c4b0"/>');
+    expect(bar).toContain(
+      '<stop offset="0" stop-color="#ffb020"/><stop offset="0.35" stop-color="#ff5c8a"/><stop offset="0.7" stop-color="#a78bfa"/><stop offset="1" stop-color="#20c4b0"/>',
+    );
   });
 
   it('keeps its percent between 0 and 100', () => {
