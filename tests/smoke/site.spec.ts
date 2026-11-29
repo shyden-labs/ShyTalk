@@ -87,6 +87,17 @@ async function menuPicks(page: Page, locale: Locale, href: string): Promise<void
 }
 
 /**
+ * Clicks a language in the menu once its link carries the address's fragment (shyden-labs/ShyTalk#572): the page's
+ * script copies it on after the page it was sent to has loaded, and a click before then follows the bare link.
+ */
+async function clickWhenCarried(page: Page, tag: string, hash: string): Promise<void> {
+  const link = page.locator(`details.lang-switch a.entry[hreflang="${tag}"]`);
+  const tail = hash.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  await expect(link, `the ${tag} link carries the token`).toHaveAttribute('href', new RegExp(`${tail}$`));
+  await link.click();
+}
+
+/**
  * On a page an emailed or notice link opens (shyden-labs/ShyTalk#352): another language picked from the menu opens
  * that language's page with the address's fragment, so the piece still opens the thread; English picked from the menu
  * stays English, keeping the fragment, whatever the browser's language.
@@ -95,13 +106,13 @@ async function menuKeepsToken(page: Page, locale: Locale, path: string, hash: st
   // The language after this one, never English: en, then id, th, vi, zh, and id again.
   const other = LOCALES[(LOCALES.indexOf(locale) % (LOCALES.length - 1)) + 1] as Locale;
   await page.locator(MENU_BUTTON).click();
-  await page.locator(`details.lang-switch a.entry[hreflang="${langTag(other)}"]`).click();
+  await clickWhenCarried(page, langTag(other), hash);
   await expect
     .soft(page, 'another language keeps the token')
     .toHaveURL((url) => `${url.pathname}${url.hash}` === `${localePath(other, path)}${hash}`);
   await expect.soft(page.locator(`shydesk-support[view="${view}"]`)).toHaveAttribute('lang', other);
   await page.locator(MENU_BUTTON).click();
-  await page.locator('details.lang-switch a.entry[hreflang="en"]').click();
+  await clickWhenCarried(page, 'en', hash);
   // The page marks that it chose to stay; one that moves to the browser's language never does.
   await expect.soft(page.locator('shydesk-support[data-language-kept]')).toHaveCount(1);
   await expect.soft(page, 'English stays English, keeping the token').toHaveURL((url) => `${url.pathname}${url.hash}` === `${path}${hash}`);
