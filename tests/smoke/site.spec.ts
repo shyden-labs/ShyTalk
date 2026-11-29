@@ -6,6 +6,7 @@
  * (shyden-labs/ShyTalk#53 AC4). One test per page and language, each page
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
+import { BRAND_LOOK, SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
@@ -361,6 +362,35 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(test.info().errors).toEqual([]);
   });
 
+  // One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the holding home's navy and brand font in
+  // light and dark mode alike, each page passing axe, contrast included, in each. One test per page, both modes inside:
+  // every page in one test outgrew the 30 s test timeout (PR #467 run 46256710688).
+  for (const file of sitePages(PAGE_FILES, locale)) {
+    const path = pageUrl('', pagePath(file));
+    test(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async ({ page }) => {
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(path, { waitUntil: 'load' });
+        // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it
+        // lands, once that page has loaded its styles (its heading is in the document before they apply).
+        if (path.endsWith('/account/')) {
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'account.signInTitle'));
+          await page.waitForLoadState('load');
+        }
+        expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${path} ${scheme}: the brand look`).toEqual(BRAND_LOOK);
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect
+          .soft(
+            violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+            `${path} ${scheme}: axe`,
+          )
+          .toEqual([]);
+      }
+      // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+      expect(test.info().errors).toEqual([]);
+    });
+  }
+
   // The roadmap (shyden-labs/ShyTalk#321 AC3): the board drawn at once, never a loading line, each milestone a button
   // named with its state that opens its own panel, the one bar, and when the board was read in the visitor's own zone.
   test(`${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`, async ({
@@ -430,7 +460,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
  */
 test(
   'Escape shuts the roadmap page’s open milestone panel',
-  { tag: '@desktop', annotation: { type: 'group-only', description: 'phones have no Escape key' } },
+  { tag: '@desktop', annotation: { type: 'group-only', description: 'phones have no physical keyboard, so no Escape key' } },
   async ({ page }) => {
     await page.goto('/roadmap', { waitUntil: 'load' });
     const first = page.locator('.map button.spot').first();
