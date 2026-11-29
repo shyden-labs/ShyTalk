@@ -1543,6 +1543,23 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     await expect(c.run(page)).rejects.toThrow('the panel did not shut');
   });
 
+  // #408: the bar's value and its percent inside it follow the words' percent; words with none fail both checks.
+  it.each(roadmap)('%s roadmap: fails when the bar disagrees with its words, or its words carry no percent', async (lang, c) => {
+    const page = safari(lang);
+    const shown = page.text.bind(page);
+    const read = page.attribute.bind(page);
+    await expect(
+      c.run(
+        safari(lang, {
+          attribute: (selector, name) => (selector === '[role="progressbar"]' ? Promise.resolve('12') : read(selector, name)),
+        }),
+      ),
+    ).rejects.toThrow(/12.*57|57.*12/u);
+    await expect(
+      c.run(safari(lang, { text: (selector) => (selector === '.bar-words' ? Promise.resolve('no number here') : shown(selector)) })),
+    ).rejects.toThrow('none');
+  });
+
   it.each(roadmap)('%s roadmap: fails when the read time is not worded in the phone’s own zone', async (lang, c) => {
     const locale = LOCALE[lang] ?? 'en';
     const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { zone: 'UTC' })) });
