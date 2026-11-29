@@ -181,7 +181,24 @@ describe('.githooks/pre-push', () => {
     const commands = withoutCommentLines(readFileSync('.githooks/pre-push', 'utf8'))
       .split('\n')
       .filter((line) => line.trim() !== '');
-    expect(commands).toEqual(['set -euo pipefail', 'exec node scripts/pre-push.ts "$@"']);
+    expect(commands.at(-1)).toBe('exec node scripts/pre-push.ts "$@"');
+  });
+
+  // Issue shyden-labs/ShyTalk#566, after shyden-labs/repo-template#229 (Shyden 2026-11-29: "only 1 sessions should have
+  // access to run these checks at a time ... we mustn't break or skip any checks"): on this Mac the checks wait in the
+  // machine-wide queue first, unless the push already holds it; anywhere else the same checks run at once.
+  it('waits in the machine-wide queue when this Mac has one and the push does not already hold it, then runs the same checks', () => {
+    const commands = withoutCommentLines(readFileSync('.githooks/pre-push', 'utf8'))
+      .split('\n')
+      .filter((line) => line.trim() !== '');
+    expect(commands).toEqual([
+      'set -euo pipefail',
+      'lock="$HOME/.claude/scripts/test-lock.zsh"',
+      'if [ -z "${TEST_LOCK_HELD:-}" ] && [ -f "$lock" ]; then',
+      '  exec zsh -f -c \'source "$1" heavy "pre-push ${PWD:t}" terminal || exit $?; shift; exec node scripts/pre-push.ts "$@"\' zsh "$lock" "$@"',
+      'fi',
+      'exec node scripts/pre-push.ts "$@"',
+    ]);
   });
 
   it('is executable, so git runs it', () => {
