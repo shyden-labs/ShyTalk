@@ -37,7 +37,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
     "vitest": "5.1.2",
-    "wrangler": "4.162.0"
+    "wrangler": "4.169.1"
   },
   "allowScripts": {
     "fsevents": false,
@@ -45,6 +45,9 @@
     "workerd": false
   },
   "overrides": {
+    "cloudflare": {
+      "formdata-node": "6.0.3"
+    },
     "minimatch": "11.0.3"
   },
   "dependencies": {
