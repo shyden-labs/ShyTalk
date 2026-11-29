@@ -7,8 +7,9 @@ import { SHOW_CLOSED_TESTING, SHOW_ROADMAP, SHOW_SIGN_IN } from '../../apps/web/
  * until their releases turn them on.
  */
 describe('the site flags', () => {
-  it('hides the roadmap', () => {
-    expect(SHOW_ROADMAP).toBe(false);
+  // Shyden 2026-11-29 (shyden-labs/ShyTalk#407): the live roadmap is promoted, so the menu and home show it.
+  it('shows the roadmap', () => {
+    expect(SHOW_ROADMAP).toBe(true);
   });
 
   it('hides sign-in', () => {

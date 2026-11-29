@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | 已登录。剩余恢复码：{count}。 | Logged in. Remaining recovery codes: {count} . |
 | holding.building | The ShyTalk app is being built now. | ShyTalk 应用正在开发中。 | The ShyTalk app is under development. |
 | holding.comingSoon | Coming soon | 即将推出 | coming soon |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | 关注 ShyTalk 的通往发布之路，随着工作进展持续更新。 | Follow ShyTalk's journey to launch and stay updated as the project progresses. |
+| holding.roadmapLink | See the roadmap | 查看路线图 | View route map |
 | language.label | Language | 语言 | language |
 | language.beta | beta translation | 测试版翻译 | beta translation |
 | support.title | Support | 帮助与支持 | Help and support |
