@@ -146,6 +146,19 @@ jobs:
           rm -f /etc/apt/apt.conf.d/docker-clean
           mkdir -p /root/edge-debs/partial
           printf '%s\n' 'Dir::Cache::Archives "/root/edge-debs";' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/99-edge-cache
+      # security.ubuntu.com hung for 60 s a try on three runs on 2026-11-29 and stalled the Edge install; the Azure mirror
+      # the other Ubuntu lists already use carries the same security pocket (shyden-labs/ShyTalk#567). apt still reads
+      # the current security lists, now from that mirror.
+      - name: Read the Ubuntu security lists from the Azure mirror
+        if: steps.classify.outputs.scope != 'docs-only'
+        run: |
+          lists=$(grep -rl 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
+          if [ -z "$lists" ]; then
+            echo "::error::no apt list names security.ubuntu.com; read the image's lists and update this step (shyden-labs/ShyTalk#567)"
+            exit 1
+          fi
+          sed -i 's#http://security.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' $lists
+          ! grep -rq 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d
       # The run id never matches, so the prefix restores the newest download.
       - name: Restore the Edge download
         if: steps.classify.outputs.scope != 'docs-only'
