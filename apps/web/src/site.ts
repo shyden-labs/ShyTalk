@@ -2,4 +2,4 @@
 export const SHOW_ROADMAP = false;
 export const SHOW_SIGN_IN = false;
 /** The closed-testing links (shyden-labs/ShyTalk#411): off until closed testing collects requests. */
-export const SHOW_CLOSED_TESTING = true;
+export const SHOW_CLOSED_TESTING = false;

@@ -1,7 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { localePath, t, type Locale } from '../i18n/t.ts';
-import { SHOW_ROADMAP } from '../site.ts';
+import { SHOW_CLOSED_TESTING, SHOW_ROADMAP } from '../site.ts';
 
 interface Props {
   locale: Locale;
@@ -23,8 +23,12 @@ const sections = ['pace', 'people', 'safe', 'way'] as const;
       </section>
     ))
   }
-  <p>
-    <a href={localePath(locale, '/closed-testing')}>{t(locale, 'home.apply')}</a>
-    {SHOW_ROADMAP && <a href={localePath(locale, '/roadmap')}>{t(locale, 'home.roadmap')}</a>}
-  </p>
+  {
+    (SHOW_CLOSED_TESTING || SHOW_ROADMAP) && (
+      <p>
+        {SHOW_CLOSED_TESTING && <a href={localePath(locale, '/closed-testing')}>{t(locale, 'home.apply')}</a>}
+        {SHOW_ROADMAP && <a href={localePath(locale, '/roadmap')}>{t(locale, 'home.roadmap')}</a>}
+      </p>
+    )
+  }
 </Base>
