@@ -430,7 +430,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
  */
 test(
   'Escape shuts the roadmap page’s open milestone panel',
-  { tag: '@desktop', annotation: { type: 'group-only', description: 'phones have no Escape key' } },
+  { tag: '@desktop', annotation: { type: 'group-only', description: 'phones have no physical keyboard, so no Escape key' } },
   async ({ page }) => {
     await page.goto('/roadmap', { waitUntil: 'load' });
     const first = page.locator('.map button.spot').first();
