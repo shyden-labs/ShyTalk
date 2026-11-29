@@ -55,8 +55,7 @@ const shydesk = shydeskOrigin(process.env.SITE_ENVIRONMENT, wrangler);
     const carry = (): void => {
       for (const { link, page } of links) link.setAttribute('href', `${page}${location.search}${location.hash}`);
     };
-    // STAND-IN for shyden-labs/ShyTalk#572's red run only, removed before merge: the page's script runs late.
-    setTimeout(carry, 3000);
+    carry();
     addEventListener('hashchange', carry);
   }
 
