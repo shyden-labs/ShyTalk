@@ -123,7 +123,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   // The home page, then each footer legal link from it (shyden-labs/ShyTalk#56 AC4; #180: one journey, as both opened
   // the home page first). A legal page in a language without its own text is the English page with an English footer,
   // so the next link in this language is found back on the home page.
-  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
+  test(`${lang}: the home page answers 200 in ${lang}, shows its heading and no closed-testing link or roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
     const refusals = cspRefusals(page);
@@ -138,7 +138,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const homeHeading = page.getByRole('heading', { level: 1 });
     await expect.soft(homeHeading).toBeVisible();
     await expect.soft(homeHeading).toHaveText(t(locale, 'home.heading'));
-    await expect.soft(page.getByRole('link', { name: t(locale, 'home.apply') })).toBeVisible();
+    // No way into closed testing until it collects requests (shyden-labs/ShyTalk#411): neither the home nor the menu.
+    await expect.soft(page.getByRole('link', { name: t(locale, 'home.apply') })).toHaveCount(0);
+    await expect.soft(page.getByRole('navigation').getByRole('link', { name: t(locale, 'menu.closedTesting') })).toHaveCount(0);
     await expect.soft(page.getByRole('link', { name: t(locale, 'home.roadmap') })).toHaveCount(0);
     const home = await new AxeBuilder({ page }).analyze();
     expect.soft(home.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
@@ -377,6 +379,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const endings = stateEndings(locale);
     expect.soft(labels.filter((label) => !endings.some((ending) => label.endsWith(ending)))).toEqual([]);
     await expect.soft(page.locator('.bar-words')).toHaveText(linePattern(locale, 'roadmap.bar'));
+    // The bar reads as progress (shyden-labs/ShyTalk#408): a progress bar valued at its words' percent, written inside it.
+    const percent = /\d+/.exec((await page.locator('.bar-words').textContent()) ?? '')?.[0] ?? 'none';
+    const bar = page.getByRole('progressbar');
+    await expect.soft(bar).toHaveAttribute('aria-valuenow', percent);
+    await expect.soft(bar.locator('.bar-percent')).toHaveText(`${percent}%`);
     // Worded in the browser's own zone, named, as the page's own code words it.
     const updated = page.locator('#roadmap-updated');
     const readAt = (await updated.getAttribute('data-read-at')) ?? '';

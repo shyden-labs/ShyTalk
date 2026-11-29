@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { fillPage, roadmapLocale, MARKS } from '../../workers/web/src/roadmap/page.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
-import type { Milestone, Words } from '../../apps/web/src/roadmap/view.ts';
+import { barHtml, type Milestone, type Words } from '../../apps/web/src/roadmap/view.ts';
 
 /**
  * The roadmap page (shyden-labs/ShyTalk#321 AC3): the Worker answers `/roadmap` and `/{locale}/roadmap` with the built
@@ -85,11 +85,10 @@ describe('fillPage', () => {
     expect(page).toContain('<div id="roadmap-panel" class="panel" hidden></div>');
   });
 
-  it('writes the one bar from every milestone’s stories, as a drawing and as words', () => {
+  it('writes the one bar from every milestone’s stories, as the page redraws it (#408)', () => {
     // 19 of 22 stories: 86%.
-    expect(page).toContain('<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="86 percent done">');
-    expect(page).toContain('<rect class="bar-done" width="86" height="4"');
-    expect(page).toContain('<p class="bar-words">86% of the work to launch is done</p>');
+    expect(page).toContain(barHtml(86, WORDS));
+    expect(page).toContain('<span class="bar-percent">86%</span>');
   });
 
   it('writes the read time in UTC, which the browser rewords in its own zone at once', () => {
