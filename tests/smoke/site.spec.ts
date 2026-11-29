@@ -676,11 +676,11 @@ test('joining with the mailed code and an authenticator app, then signing back i
 
   // A ShyDesk suspension blocks the member (#343 AC2): the app's sign-in names the member, ShyDesk's signed delivery
   // suspends them and ends their sessions, and the sign-in page then says the account is blocked and links the appeal page.
-  // The app is the member's phone, another device with its own address, so it spends nothing of this browser's
-  // sign-in limit (10 a minute per address), which the recovery test after this one needs.
+  // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
+  // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
+  // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
     data: { email: mailbox.address, code: appCode },
-    headers: { 'cf-connecting-ip': '203.0.113.43' },
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };

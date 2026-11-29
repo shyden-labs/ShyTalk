@@ -13,7 +13,7 @@ import { passkeyHooks, type PreparedPasskeys } from './passkey-hooks.ts';
 import { useRecoveryCode } from './recovery-codes.ts';
 import { appSession, type AppSession } from './session.ts';
 import { setupIdentity, setupIdentityByHash, type SetupDeps, type SetupEnv } from './setup-identity.ts';
-import type { SignInEnv } from './sign-in.ts';
+import { signInAllowed, type SignInEnv } from './sign-in.ts';
 import { confirmTotp, setupTotp, signInTotp, totpGoesLive } from './totp.ts';
 import type { TotpRouteDeps } from './totp-routes.ts';
 
@@ -29,9 +29,11 @@ export const sessionReader =
   (request: Request): Promise<AppSession | null> =>
     appSession(request, auth);
 
-/** The sign-in rate limit for the request's address. */
-export const ipLimit = (request: Request, ready: ReadyEnv) => async (): Promise<boolean> =>
-  (await ready.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })).success;
+/** The sign-in limits for an account (an email, or `member:<id>`) on the request's address (shyden-labs/ShyTalk#400). */
+export const accountLimit = (request: Request, ready: ReadyEnv, who: string) => (): Promise<boolean> => signInAllowed(ready, request, who);
+
+/** The sign-in limit for the request's address alone. */
+export const ipLimit = (request: Request, ready: ReadyEnv) => (): Promise<boolean> => signInAllowed(ready, request, null);
 
 /** The check for a code sign-in of `kind`: an authenticator code under `totpKey` (the router refuses that kind without one), or a recovery code. */
 export function codeVerifier(kind: CodeKind, ready: ReadyEnv, totpKey: string | undefined): CodeVerifier {
