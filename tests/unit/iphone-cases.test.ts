@@ -300,8 +300,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Two more each for the appeal page (#310 AC4), to be confirmed on CI's smoke-totals.
   // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's smoke-totals.
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
-  // Each page in light and dark: its look and axe (shyden-labs/ShyTalk#410); counted, to be confirmed on CI's smoke-totals.
-  'every page wears the navy brand look': { en: 76, id: 76, th: 64, vi: 64, 'zh-Hans': 64 },
+  // One test per page (#410: every page in one test outgrew the 30 s timeout): its look and axe in light and dark.
+  'the navy brand look': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
   // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; counted, to be confirmed on CI.

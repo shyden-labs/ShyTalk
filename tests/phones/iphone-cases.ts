@@ -417,11 +417,12 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         await softly(checks);
       },
     ),
-    // One look on every page (shyden-labs/ShyTalk#410): the iPhone's own appearance setting, as a visitor sets it.
-    counted(`${lang}: every page wears the navy brand look in light and dark mode in ${lang}, passing axe in each`, async (page, check) => {
-      const checks: (() => Promise<void>)[] = [];
-      for (const file of sitePages(PAGE_FILES, locale)) {
-        const path = pageUrl('', pagePath(file));
+    // One look on every page (shyden-labs/ShyTalk#410): the iPhone's own appearance setting, as a visitor sets it. One
+    // test per page, as on CI (every page in one test outgrew CI's 30 s test timeout).
+    ...sitePages(PAGE_FILES, locale).map((file) => {
+      const path = pageUrl('', pagePath(file));
+      return counted(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async (page, check) => {
+        const checks: (() => Promise<void>)[] = [];
         for (const style of ['light', 'dark'] as const) {
           await page.appearance(style);
           await page.goto(path);
@@ -440,10 +441,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             },
           );
         }
-      }
-      // The iPhone is left as a visitor first finds it.
-      await page.appearance('light');
-      await softly(checks);
+        // The iPhone is left as a visitor first finds it.
+        await page.appearance('light');
+        await softly(checks);
+      });
     }),
     counted(
       `${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`,
