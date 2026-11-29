@@ -13,7 +13,7 @@ ShyTalk is a friendly place to learn languages and cultures by talking with peop
 | `apps/web` | The website (Astro): the home page, closed testing, sign-up, sign-in, the account page and the legal pages, in English, Indonesian, Thai, Vietnamese and Chinese. |
 | `workers/web` | The site's Cloudflare Worker: it serves the built pages and answers `/api/*`, including sign-in (Better Auth), passkeys, authenticator apps, recovery codes and the closed-testing form. |
 | `workers/door` | The front doors at test.shytalk.app and dev.shytalk.app: each passes every request to its environment's Worker with that environment's door secret, which the Worker requires. |
-| `packages/environment` | The checks every Worker shares: the door secret, the dev and test site password, and the marker that ties each Worker to its own database. |
+| `packages/environment` | The checks every Worker shares: the door secret and the marker that ties each Worker to its own database. |
 | `packages/mail` | The rules for the mail ShyTalk sends, and how a send's result is read. |
 | `packages/ui-document` | The app's UI document (menus, colours, sizes and words sent by the server) and its validation. |
 | `migrations` | The database (Cloudflare D1) migrations, applied by each deploy. |
