@@ -339,5 +339,15 @@ export function safariPage(
       }
       throw new Error(`${selector} held ${JSON.stringify(seen)}, not ${JSON.stringify(text)}, after ${String(TEXT_CEILING_MS)} ms`);
     },
+    // A page's heading can be in the document before its stylesheet applies (shyden-labs/ShyTalk#574): its look is read after load.
+    async waitForLoad() {
+      let seen: unknown = null;
+      for (let waited = 0; waited <= TEXT_CEILING_MS; waited += TEXT_LOOK_MS) {
+        seen = await run('return document.readyState;');
+        if (seen === 'complete') return;
+        await wait(TEXT_LOOK_MS);
+      }
+      throw new Error(`the document stayed ${JSON.stringify(seen)}, not "complete", after ${String(TEXT_CEILING_MS)} ms`);
+    },
   };
 }
