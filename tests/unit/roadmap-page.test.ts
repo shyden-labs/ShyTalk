@@ -1,3 +1,4 @@
+import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 import { describe, it, expect } from 'vitest';
 import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { fillPage, roadmapLocale, MARKS } from '../../workers/web/src/roadmap/page.ts';
@@ -109,7 +110,7 @@ describe('fillPage', () => {
 
   it('hands the browser the snapshot it drew, without the failing flag, and safe inside a script element', () => {
     const json = /<script type="application\/json" id="roadmap-snapshot">(.*?)<\/script>/s.exec(page)?.[1] ?? '';
-    expect(JSON.parse(json)).toEqual({ milestones: SNAPSHOT.milestones, version: 7, readAt: SNAPSHOT.readAt });
+    expect(JSON.parse(json)).toEqual({ milestones: SNAPSHOT.milestones, version: 7, readAt: SNAPSHOT.readAt, launch: SNAPSHOT.launch });
     const tricky = fillPage(BUILT, { ...SNAPSHOT, milestones: [{ ...GROUNDWORK, name: '</script><b>' }] }, 'en', WORDS, null);
     expect(tricky).not.toContain('</script><b>');
     expect(tricky).toContain('\\u003c/script>\\u003cb>');
@@ -177,6 +178,14 @@ describe('the roadmap page’s address', () => {
     expect(answer.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(asked).toEqual(['asset /roadmap', 'object /snapshot']);
     expect(await answer.text()).toContain('aria-label="Groundwork, done"');
+  });
+
+  it('draws the object’s estimated launch, and says it is not estimated when the object has none (#409)', async () => {
+    const shown = await (await handle(at('/roadmap'), setup().env)).text();
+    expect(shown).toMatch(/<p id="roadmap-launch" class="launch">[^<]*April 2027[^<]*<\/p>/u);
+    const { launch: _dropped, ...none } = SNAPSHOT;
+    const unknown = await (await handle(at('/roadmap'), setup(() => Response.json(none)).env)).text();
+    expect(unknown).toContain(`<p id="roadmap-launch" class="launch">${pageWords('en').launchUnknown}</p>`);
   });
 
   it('answers each language’s page from its own built page, in its own words', async () => {

@@ -21,6 +21,8 @@ describe('pageWords', () => {
       'labelDone',
       'labelNotStarted',
       'labelStarted',
+      'launch',
+      'launchUnknown',
       'mapLabel',
       'notStarted',
       'started',

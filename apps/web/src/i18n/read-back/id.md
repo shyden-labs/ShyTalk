@@ -144,7 +144,8 @@
 | roadmap.title | Roadmap | Peta jalan | Roadmap |
 | roadmap.heading | The road to launch | Jalan menuju peluncuran | Road to launch |
 | roadmap.intro | ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date. | Jalan ShyTalk menuju peluncuran, digambarkan sebagai sebuah percakapan. Tekan gelembung percakapan untuk melihat apa yang dibawa bagian itu. Halaman ini memperbarui dirinya sendiri. | ShyTalk's road to launch is depicted as a conversation. Tap the conversation bubble to see what that section brings. This page updates itself. |
-| roadmap.launch | Expected launch: shown once every milestone is planned. | Perkiraan peluncuran: ditampilkan setelah semua tahap direncanakan. | Estimated launch: displayed after all stages are planned. |
+| roadmap.launch | Expected launch: around {month}. This is an estimate and may change before release. | Perkiraan peluncuran: sekitar {month}. Ini hanya perkiraan dan dapat berubah sebelum rilis. | Estimated launch: around {month} . This is only an estimate and may change prior to release. |
+| roadmap.launchUnknown | Expected launch: not estimated yet. | Perkiraan peluncuran: belum diperkirakan. | Estimated launch: not yet estimated. |
 | roadmap.done | Done | Selesai | Finished |
 | roadmap.started | Under way, {percent}% done | Sedang berjalan, {percent}% selesai | In progress, {percent} % complete |
 | roadmap.notStarted | Not started yet | Belum dimulai | Not started yet |

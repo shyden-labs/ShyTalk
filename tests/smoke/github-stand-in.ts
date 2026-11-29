@@ -25,7 +25,7 @@ function pageAfter(endCursor: string | null): BoardPage | undefined {
 
 const HOUR_MS = 3_600_000;
 const CLOSED_AT = /"closedAt":"([^"]+)"/gu;
-const LATEST = Math.max(...PAGES.flatMap((page) => [...JSON.stringify(page).matchAll(CLOSED_AT)].map(([, at]) => Date.parse(at ?? ''))));
+const LATEST = Math.max(...PAGES.flatMap((page) => [...JSON.stringify(page).matchAll(CLOSED_AT)].map(([, at]) => Date.parse(String(at)))));
 
 /**
  * A page with every closing moved so the recording's latest falls an hour before now, each keeping its distance from

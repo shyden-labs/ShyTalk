@@ -146,18 +146,24 @@ const plural = (n: number, word: string, words = `${word}s`): string => `${Strin
 const meanOf = (pace: number[]): number => pace.reduce((a, b) => a + b, 0) / pace.length;
 
 /** The ETA at the window's mean daily pace, or why there is none. */
-/** STUB (shyden-labs/ShyTalk#409) until its tests have run red. */
-export const etaDate = (remaining: number, pace: number[], today: string): string | null =>
-  remaining < 0 && pace.length < 0 ? today : null;
+/**
+ * The date `remaining` work is done at the mean daily `pace`, from `today` (YYYY-MM-DD, UTC), whole days rounded up;
+ * null when nothing closed in the window. The close-out's ETA and the roadmap's estimated launch
+ * (shyden-labs/ShyTalk#409) both come from here.
+ */
+export function etaDate(remaining: number, pace: number[], today: string): string | null {
+  const mean = meanOf(pace);
+  if (mean === 0) return null;
+  const days = Math.ceil(remaining / mean);
+  return new Date(Date.parse(`${today}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
 
 function eta(remaining: number, pace: number[], today: string): string {
-  const mean = meanOf(pace);
-  if (mean === 0) {
+  const date = etaDate(remaining, pace, today);
+  if (date === null) {
     return `ETA at that pace: none, nothing closed in the last ${plural(pace.length, 'day')}.`;
   }
-  const days = Math.ceil(remaining / mean);
-  const date = new Date(Date.parse(`${today}T00:00:00Z`) + days * DAY_MS);
-  return `ETA at that pace: ${date.toISOString().slice(0, 10)}, before outside waits.`;
+  return `ETA at that pace: ${date}, before outside waits.`;
 }
 
 /** The two close-out lines: by tickets, then by effort. */

@@ -134,6 +134,11 @@ describe('the public snapshot', () => {
     expect(snapshot.launch).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
   });
 
+  it('gives no launch date while an open story is unscored, as the effort line is then unavailable (#409)', () => {
+    const unscored = item({ number: 999, title: 'An unscored story', parent: app.number, estimate: null });
+    expect(publicSnapshot([app, site, groundwork, ...stories, unscored], TODAY).launch).toBeNull();
+  });
+
   it('carries the same two progress lines the close-out prints, from the same module', () => {
     expect(snapshot.progress).toHaveLength(2);
     expect(snapshot.progress[0]).toMatch(/^By tickets: /u);
