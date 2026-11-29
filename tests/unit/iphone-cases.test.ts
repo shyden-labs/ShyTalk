@@ -109,6 +109,7 @@ function roadmapFacts(locale: Locale, over: Partial<RoadmapFacts> = {}): Roadmap
 const ROADMAP_TEXT: Record<string, (locale: Locale) => string> = {
   'h1, [role="heading"][aria-level="1"]': (locale) => t(locale, 'roadmap.heading'),
   '.bar-words': (locale) => t(locale, 'roadmap.bar').replace('{percent}', '57'),
+  '[role="progressbar"] .bar-percent': () => '57%',
   '#roadmap-updated': (locale) => updatedLine(READ_AT, pageWords(locale), locale, 'Asia/Jakarta'),
   '#roadmap-panel h2': () => 'Groundwork',
   '#roadmap-panel h3': (locale) => t(locale, 'roadmap.brings'),
@@ -154,28 +155,30 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
               : lang
           : selector === VIEWPORT_TAG && name === 'content'
             ? VIEWPORT
-            : selector === 'footer a[data-support]' && name === 'href'
-              ? localePath(locale, SUPPORT_PATH)
-              : selector.startsWith('shydesk-support[view=') && name === 'lang'
-                ? (picked?.locale ?? locale)
-                : selector === 'shydesk-support'
-                  ? ((
-                      {
-                        product: 'shytalk',
-                        view:
-                          visited.at(-1)?.includes('/ticket') === true
-                            ? 'ticket'
-                            : visited.at(-1)?.includes('/appeal') === true
-                              ? 'appeal'
-                              : 'contact',
-                        lang: locale,
-                      } as Record<string, string>
-                    )[name] ?? null)
-                  : selector === 'script[src$="/embed.js"]' && name === 'src'
-                    ? `${SHYDESK}/embed.js`
-                    : selector === ROADMAP_BUTTON && name === 'aria-expanded'
-                      ? String(panelOpen)
-                      : null,
+            : selector === '[role="progressbar"]' && name === 'aria-valuenow'
+              ? '57'
+              : selector === 'footer a[data-support]' && name === 'href'
+                ? localePath(locale, SUPPORT_PATH)
+                : selector.startsWith('shydesk-support[view=') && name === 'lang'
+                  ? (picked?.locale ?? locale)
+                  : selector === 'shydesk-support'
+                    ? ((
+                        {
+                          product: 'shytalk',
+                          view:
+                            visited.at(-1)?.includes('/ticket') === true
+                              ? 'ticket'
+                              : visited.at(-1)?.includes('/appeal') === true
+                                ? 'appeal'
+                                : 'contact',
+                          lang: locale,
+                        } as Record<string, string>
+                      )[name] ?? null)
+                    : selector === 'script[src$="/embed.js"]' && name === 'src'
+                      ? `${SHYDESK}/embed.js`
+                      : selector === ROADMAP_BUTTON && name === 'aria-expanded'
+                        ? String(panelOpen)
+                        : null,
       ),
     isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])'),
     text: (selector) => {
@@ -287,7 +290,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
-  'the roadmap page shows the board at once': { en: 26, id: 26, th: 26, vi: 26, 'zh-Hans': 26 },
+  // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; counted, to be confirmed on CI.
+  'the roadmap page shows the board at once': { en: 28, id: 28, th: 28, vi: 28, 'zh-Hans': 28 },
 };
 
 describe('the iPhone cases', () => {
@@ -1601,7 +1605,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    expect(check.count).toBe(26);
+    // 28 since the progress bar's two checks (shyden-labs/ShyTalk#408).
+    expect(check.count).toBe(28);
   });
 });
 

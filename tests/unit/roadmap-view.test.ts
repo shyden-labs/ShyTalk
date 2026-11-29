@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   SPOTS,
+  barHtml,
   buttonsHtml,
   escapeHtml,
   isNewer,
@@ -481,5 +482,36 @@ describe('the faint hellos keep clear', () => {
 
   it('draws a faint hello at its first clear spot, rounded as it is drawn', () => {
     expect(faintText('hello', () => 0.5, [])).toBe('<text class="faint" x="500" y="225" font-size="14" text-anchor="middle">hello</text>');
+  });
+});
+
+// Shyden 2026-11-29 (shyden-labs/ShyTalk#408): the bar reads as progress, its percent inside it, in the brand's colours.
+describe('barHtml', () => {
+  it('is a progress bar with its values and its name', () => {
+    expect(barHtml(47, WORDS)).toContain(
+      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="47" aria-label="47 percent done">',
+    );
+  });
+
+  it('writes its percent inside the bar', () => {
+    expect(barHtml(47, WORDS)).toMatch(/<div class="bar"[^>]*>.*<span class="bar-percent">47%<\/span><\/div>/);
+  });
+
+  it("fills to its percent with the hello bubbles' amber, pink and teal", () => {
+    const bar = barHtml(47, WORDS);
+    expect(bar).toContain('<rect class="bar-done" width="47" height="10" fill="url(#bar-fill)"/>');
+    expect(bar).toContain('<stop offset="0" stop-color="#ffb020"/>');
+    expect(bar).toContain('<stop offset="0.5" stop-color="#ff5c8a"/>');
+    expect(bar).toContain('<stop offset="1" stop-color="#20c4b0"/>');
+  });
+
+  it('keeps its percent between 0 and 100', () => {
+    expect(barHtml(-3, WORDS)).toContain('aria-valuenow="0"');
+    expect(barHtml(140, WORDS)).toContain('aria-valuenow="100"');
+    expect(barHtml(140, WORDS)).toContain('<span class="bar-percent">100%</span>');
+  });
+
+  it('says it in words under the bar', () => {
+    expect(barHtml(47, WORDS)).toMatch(/<\/div><p class="bar-words">47% of the work to launch is done<\/p>$/);
   });
 });

@@ -105,6 +105,11 @@ export const fill = (template: string, values: Record<string, string | number>):
 /** A milestone's name, or its number in the page's words when it has none yet. */
 const nameOf = (milestone: Milestone, index: number, words: Words): string => milestone.name ?? fill(words.unnamed, { number: index + 1 });
 
+/** The one bar (shyden-labs/ShyTalk#408): STUB until its tests have run red. */
+export function barHtml(percent: number, words: Words): string {
+  return String(percent).slice(0, 0) + words.bar.slice(0, 0);
+}
+
 /** Every milestone's stories counted together, rounded down: the one bar. */
 export function overallPercent(milestones: readonly Milestone[]): number {
   const closed = milestones.reduce((sum, { closed: each }) => sum + each, 0);
