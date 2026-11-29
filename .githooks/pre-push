@@ -7,6 +7,18 @@
 # each push; every suite runs in CI on the pull request.
 # `npm install` installs this hook: the `prepare` script points git's
 # core.hooksPath at .githooks.
+#
+# One push's checks at a time (shyden-labs/ShyTalk#566, after
+# shyden-labs/repo-template#229; Shyden 2026-11-29): on Shyden's Mac several
+# sessions' checks ran side by side and froze it, so the checks first wait their
+# turn in the machine-wide queue, ~/.claude/scripts/test-lock.zsh. A push that
+# already holds it (TEST_LOCK_HELD is set by the lock) goes straight on; a
+# machine without the queue runs the same checks at once. Nothing is skipped
+# either way.
 set -euo pipefail
 
+lock="$HOME/.claude/scripts/test-lock.zsh"
+if [ -z "${TEST_LOCK_HELD:-}" ] && [ -f "$lock" ]; then
+  exec zsh -f -c 'source "$1" heavy "pre-push ${PWD:t}" terminal || exit $?; shift; exec node scripts/pre-push.ts "$@"' zsh "$lock" "$@"
+fi
 exec node scripts/pre-push.ts "$@"
