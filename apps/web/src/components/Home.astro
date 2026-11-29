@@ -27,7 +27,11 @@ const sections = ['pace', 'people', 'safe', 'way'] as const;
     (SHOW_CLOSED_TESTING || SHOW_ROADMAP) && (
       <p>
         {SHOW_CLOSED_TESTING && <a href={localePath(locale, '/closed-testing')}>{t(locale, 'home.apply')}</a>}
-        {SHOW_ROADMAP && <a href={localePath(locale, '/roadmap')}>{t(locale, 'home.roadmap')}</a>}
+        {SHOW_ROADMAP && (
+          <a href={localePath(locale, '/roadmap')} data-roadmap>
+            {t(locale, 'home.roadmap')}
+          </a>
+        )}
       </p>
     )
   }

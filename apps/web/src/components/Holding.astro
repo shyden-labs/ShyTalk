@@ -13,7 +13,7 @@ import '@fontsource/noto-sans-thai/800.css';
 import Base from '../layouts/Base.astro';
 import Hellos from './Hellos.astro';
 import LanguageMenu from './LanguageMenu.astro';
-import { t, type Locale } from '../i18n/t.ts';
+import { localePath, t, type Locale } from '../i18n/t.ts';
 
 interface Props {
   locale: Locale;
@@ -32,6 +32,8 @@ const { locale } = Astro.props;
       <h1 class="wordmark">Shy<span>Talk</span></h1>
       <p class="badge">{t(locale, 'holding.comingSoon')}</p>
       <p class="tagline">{t(locale, 'site.tagline')}</p>
+      <p class="roadmap-invite">{t(locale, 'holding.roadmapInvite')}</p>
+      <a class="roadmap-link" href={localePath(locale, '/roadmap')}>{t(locale, 'holding.roadmapLink')}</a>
       <Hellos />
     </div>
   </div>
