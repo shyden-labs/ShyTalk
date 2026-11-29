@@ -73,12 +73,14 @@ function world(): World {
         return Promise.resolve([]);
       },
     },
-    SIGN_IN_LIMIT: {
+    // #400: a Google or Apple token cannot be guessed, so it counts only against the address's 60 a minute.
+    SIGN_IN_ADDRESS_LIMIT: {
       limit: ({ key }: { key: string }) => {
         limited.push(key);
         return Promise.resolve({ success: !overLimit });
       },
     },
+    SIGN_IN_LIMIT: { limit: () => Promise.reject(new Error('a social sign-in has no account to count before it is checked')) },
   };
   const authEnv: AuthEnv = env;
   const auth = createAuth(authEnv, {
@@ -311,7 +313,7 @@ describe('POST /api/app/sign-in/google', () => {
     expect(response.headers.get('allow')).toBe('POST');
   });
 
-  it('is rate limited per IP: over the limit answers 429 slow_down before any check', async () => {
+  it('is rate limited per address alone: over the limit answers 429 slow_down before any check', async () => {
     w.setLimited(true);
     const response = await google(w, await idToken());
     expect(response.status).toBe(429);

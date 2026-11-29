@@ -29,7 +29,7 @@ import {
   normaliseAddress,
   tokenHash,
 } from './email-code.ts';
-import type { RateLimit } from './sign-in.ts';
+import { signInAllowed, type RateLimit } from './sign-in.ts';
 
 /** D1 answers every statement of a batch with its rows (empty for a write) and what it changed. */
 interface D1Answer {
@@ -40,6 +40,8 @@ interface D1Answer {
 export interface EmailEnv extends MailEnv, AuthEnv, SignUpsEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<D1Answer[]> };
   SIGN_IN_LIMIT: RateLimit;
+  /** Sign-in tries per address: 60 a minute (shyden-labs/ShyTalk#400). */
+  SIGN_IN_ADDRESS_LIMIT: RateLimit;
 }
 
 /** The clock, the pause, the sender, the code and the token: `emailDeps` in production, stood in by the tests. */
@@ -292,9 +294,9 @@ async function startRecovery(env: EmailEnv, verified: Verify, userId: string, no
 
 export async function handleEmailVerify(request: Request, env: EmailEnv, deps: EmailDeps): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
-  if (!success) return json(429, { error: 'slow_down' });
-  const verified = verifyFrom(await objectBody(request));
+  const body = await objectBody(request);
+  if (!(await signInAllowed(env, request, startFrom(body)?.email ?? null))) return json(429, { error: 'slow_down' });
+  const verified = verifyFrom(body);
   if (verified === null) return badRequest();
 
   const now = deps.now();

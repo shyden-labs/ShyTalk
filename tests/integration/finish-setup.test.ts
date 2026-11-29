@@ -30,7 +30,12 @@ beforeAll(async () => {
   } as const;
   const keys = (await issuer(inject('idTokenKeys'))).keys;
   auth = createAuth(settings, { database: local.DB, googleKeys: keys, appleKeys: keys });
-  env = { ...settings, DB: local.DB, SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+  env = {
+    ...settings,
+    DB: local.DB,
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  };
 });
 
 afterAll(async () => {

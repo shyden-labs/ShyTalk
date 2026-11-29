@@ -46,7 +46,12 @@ beforeAll(async () => {
     GOOGLE_CLIENT_IDS: 'g',
     APPLE_AUDIENCES: 'a',
   } as const;
-  env = { ...settings, DB: local.DB, SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) } };
+  env = {
+    ...settings,
+    DB: local.DB,
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  };
   const keys = (await issuer(inject('idTokenKeys'))).keys;
   auth = createAuth(settings, {
     database: local.DB,
