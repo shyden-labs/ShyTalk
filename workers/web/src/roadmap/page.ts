@@ -27,6 +27,7 @@ export const MARKS = {
   map: '<!--roadmap:map-->',
   bar: '<!--roadmap:bar-->',
   updated: '<!--roadmap:updated-->',
+  launch: '<!--roadmap:launch-->',
   snapshot: '<!--roadmap:snapshot-->',
 } as const;
 

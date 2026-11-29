@@ -25,6 +25,8 @@ const WORDS: Words = {
   mapLabel: "ShyTalk's road to launch drawn as a conversation of {count} speech bubbles",
   unnamed: 'Milestone {number}',
   updated: 'Last updated {date}, {time} {zone}',
+  launch: 'Expected launch: around {month}. This is an estimate and may change before release.',
+  launchUnknown: 'Expected launch: not estimated yet.',
 };
 
 const GROUNDWORK: Milestone = {
@@ -49,6 +51,7 @@ const WEBSITE: Milestone = {
 const SNAPSHOT = {
   milestones: [GROUNDWORK, WEBSITE],
   progress: ['By tickets: …', 'By effort: …'],
+  launch: '2027-04-17',
   version: 7,
   readAt: '2026-11-24T23:49:00.000Z',
   stale: false,
@@ -56,7 +59,7 @@ const SNAPSHOT = {
 };
 
 /** The built page's body, as Roadmap.astro writes it: each place the Worker fills, marked. */
-const BUILT = `<html><body><h1>The road to launch</h1><p>Intro.</p>${MARKS.map}${MARKS.bar}${MARKS.updated}${MARKS.snapshot}</body></html>`;
+const BUILT = `<html><body><h1>The road to launch</h1><p>Intro.</p>${MARKS.map}${MARKS.bar}${MARKS.updated}${MARKS.launch}${MARKS.snapshot}</body></html>`;
 
 describe('roadmapLocale', () => {
   it.each([
@@ -90,6 +93,12 @@ describe('fillPage', () => {
     expect(page).toContain('<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="86 percent done">');
     expect(page).toContain('<rect class="bar-done" width="86" height="4"');
     expect(page).toContain('<p class="bar-words">86% of the work to launch is done</p>');
+  });
+
+  it('writes the estimated launch, said to be an estimate (#409)', () => {
+    expect(page).toContain(
+      '<p id="roadmap-launch" class="launch">Expected launch: around April 2027. This is an estimate and may change before release.</p>',
+    );
   });
 
   it('writes the read time in UTC, which the browser rewords in its own zone at once', () => {

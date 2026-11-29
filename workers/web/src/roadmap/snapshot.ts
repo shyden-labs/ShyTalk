@@ -36,6 +36,8 @@ export interface PublicSnapshot {
   milestones: PublicMilestone[];
   /** By tickets, then by effort, worded as the close-out words them. */
   progress: [string, string];
+  /** The estimated launch (shyden-labs/ShyTalk#409): STUB until its tests have run red. */
+  launch: string | null;
 }
 
 const isEpic = (item: RoadmapItem): boolean => item.title.startsWith('Epic:');
@@ -71,5 +73,5 @@ export function publicSnapshot(items: RoadmapItem[], today: string): PublicSnaps
     .filter(isEpic)
     .toSorted(byPriority)
     .map((epic) => milestoneOf(epic, issues));
-  return { milestones, progress: formatLines(progress(items, today), today) };
+  return { milestones, progress: formatLines(progress(items, today), today), launch: null };
 }

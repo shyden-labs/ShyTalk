@@ -23,6 +23,24 @@ function pageAfter(endCursor: string | null): BoardPage | undefined {
   return at === -1 ? undefined : PAGES[at + 1];
 }
 
+const HOUR_MS = 3_600_000;
+const CLOSED_AT = /"closedAt":"([^"]+)"/gu;
+const LATEST = Math.max(...PAGES.flatMap((page) => [...JSON.stringify(page).matchAll(CLOSED_AT)].map(([, at]) => Date.parse(at ?? ''))));
+
+/**
+ * A page with every closing moved so the recording's latest falls an hour before now, each keeping its distance from
+ * the others, so the roadmap measures a pace and estimates a launch as it does on the real board (shyden-labs/ShyTalk#409).
+ */
+function recent(page: BoardPage): BoardPage {
+  const shift = Date.now() - HOUR_MS - LATEST;
+  return JSON.parse(
+    JSON.stringify(page).replaceAll(
+      CLOSED_AT,
+      (_, at: string) => `"closedAt":"${new Date(Date.parse(at) + shift).toISOString().replace('.000Z', 'Z')}"`,
+    ),
+  ) as BoardPage;
+}
+
 /** A request's whole body. */
 function bodyOf(request: IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
@@ -48,7 +66,11 @@ async function answerTo(request: IncomingMessage): Promise<{ status: number; bod
   }
   if (pathname !== '/graphql') return { status: 404, body: { message: 'Not Found' } };
   const { variables } = JSON.parse(await bodyOf(request)) as { variables: { endCursor: string | null } };
-  return { status: 200, body: pageAfter(variables.endCursor) ?? { errors: [{ message: `no page after ${String(variables.endCursor)}` }] } };
+  const page = pageAfter(variables.endCursor);
+  return {
+    status: 200,
+    body: page === undefined ? { errors: [{ message: `no page after ${String(variables.endCursor)}` }] } : recent(page),
+  };
 }
 
 createServer((request, response) => {

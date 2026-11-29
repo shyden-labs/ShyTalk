@@ -24,6 +24,13 @@ const PAGES = JSON.parse(readFileSync('tests/smoke/github-board.json', 'utf8')) 
   data: { node: { title: string; items: { pageInfo: { endCursor: string | null } } } };
 }[];
 
+/** Every `closedAt` in a page, in milliseconds, in order. */
+const closings = (page: unknown): number[] =>
+  [...JSON.stringify(page).matchAll(/"closedAt":"([^"]+)"/gu)].map(([, at]) => Date.parse(at ?? ''));
+
+/** A page with its closings blanked, to compare the rest. */
+const withoutClosings = (page: unknown): unknown => JSON.parse(JSON.stringify(page).replaceAll(/"closedAt":"[^"]+"/gu, '"closedAt":"-"'));
+
 interface Answer {
   status: number;
   type: string | undefined;
@@ -87,8 +94,31 @@ describe('the CI stand-in for GitHub’s API', () => {
       ({ content }) => content.title,
     );
     expect(titles.filter((title) => title.startsWith('Epic:'))).toHaveLength(11);
-    expect((await send('POST', '/graphql', { body: read(null) })).body).toEqual(PAGES[0]);
-    expect((await send('POST', '/graphql', { body: read(PAGES[0]?.data.node.items.pageInfo.endCursor ?? '') })).body).toEqual(PAGES[1]);
+    expect(withoutClosings((await send('POST', '/graphql', { body: read(null) })).body)).toEqual(withoutClosings(PAGES[0]));
+    expect(
+      withoutClosings((await send('POST', '/graphql', { body: read(PAGES[0]?.data.node.items.pageInfo.endCursor ?? '') })).body),
+    ).toEqual(withoutClosings(PAGES[1]));
+  });
+
+  // The roadmap's estimated launch needs a measured pace (shyden-labs/ShyTalk#409): the recording's closings are moved
+  // so the latest falls an hour before the read, each keeping its distance from the others.
+  it('moves every closing so the latest falls an hour before the read, keeping their spacing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-02-10T12:00:00Z'));
+    try {
+      const served = [
+        ...closings((await send('POST', '/graphql', { body: read(null) })).body),
+        ...closings((await send('POST', '/graphql', { body: read(PAGES[0]?.data.node.items.pageInfo.endCursor ?? '') })).body),
+      ];
+      const recorded = PAGES.flatMap((page) => closings(page));
+      expect(served).toHaveLength(recorded.length);
+      expect(recorded.length).toBeGreaterThan(50);
+      expect(Math.max(...served)).toBe(Date.parse('2027-02-10T11:00:00Z'));
+      const shift = (served[0] ?? 0) - (recorded[0] ?? 0);
+      expect(served.map((at, index) => at - (recorded[index] ?? 0))).toEqual(served.map(() => shift));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('answers GraphQL’s own error for a cursor it never gave', async () => {

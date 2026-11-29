@@ -146,6 +146,10 @@ const plural = (n: number, word: string, words = `${word}s`): string => `${Strin
 const meanOf = (pace: number[]): number => pace.reduce((a, b) => a + b, 0) / pace.length;
 
 /** The ETA at the window's mean daily pace, or why there is none. */
+/** STUB (shyden-labs/ShyTalk#409) until its tests have run red. */
+export const etaDate = (remaining: number, pace: number[], today: string): string | null =>
+  remaining < 0 && pace.length < 0 ? today : null;
+
 function eta(remaining: number, pace: number[], today: string): string {
   const mean = meanOf(pace);
   if (mean === 0) {

@@ -352,6 +352,8 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const endings = stateEndings(locale);
     expect.soft(labels.filter((label) => !endings.some((ending) => label.endsWith(ending)))).toEqual([]);
     await expect.soft(page.locator('.bar-words')).toHaveText(linePattern(locale, 'roadmap.bar'));
+    // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
+    await expect.soft(page.locator('#roadmap-launch')).toHaveText(linePattern(locale, 'roadmap.launch'));
     // Worded in the browser's own zone, named, as the page's own code words it.
     const updated = page.locator('#roadmap-updated');
     const readAt = (await updated.getAttribute('data-read-at')) ?? '';

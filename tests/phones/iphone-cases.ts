@@ -435,6 +435,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           async () => {
             check.match(await page.text('.bar-words'), linePattern(locale, 'roadmap.bar'));
           },
+          // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
+          async () => {
+            check.match(await page.text('#roadmap-launch'), linePattern(locale, 'roadmap.launch'));
+          },
           async () => {
             check.equal(await page.text('#roadmap-updated'), updatedLine(facts?.readAt ?? '', pageWords(locale), locale, facts?.zone));
           },

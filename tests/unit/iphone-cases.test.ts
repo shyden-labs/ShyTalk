@@ -109,6 +109,7 @@ function roadmapFacts(locale: Locale, over: Partial<RoadmapFacts> = {}): Roadmap
 const ROADMAP_TEXT: Record<string, (locale: Locale) => string> = {
   'h1, [role="heading"][aria-level="1"]': (locale) => t(locale, 'roadmap.heading'),
   '.bar-words': (locale) => t(locale, 'roadmap.bar').replace('{percent}', '57'),
+  '#roadmap-launch': (locale) => t(locale, 'roadmap.launch').replace('{month}', 'April 2027'),
   '#roadmap-updated': (locale) => updatedLine(READ_AT, pageWords(locale), locale, 'Asia/Jakarta'),
   '#roadmap-panel h2': () => 'Groundwork',
   '#roadmap-panel h3': (locale) => t(locale, 'roadmap.brings'),
@@ -287,7 +288,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
-  'the roadmap page shows the board at once': { en: 26, id: 26, th: 26, vi: 26, 'zh-Hans': 26 },
+  // One more (shyden-labs/ShyTalk#409): the estimated launch line; counted, to be confirmed on CI.
+  'the roadmap page shows the board at once': { en: 27, id: 27, th: 27, vi: 27, 'zh-Hans': 27 },
 };
 
 describe('the iPhone cases', () => {
@@ -1601,7 +1603,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    expect(check.count).toBe(26);
+    // 27 since the estimated launch line (shyden-labs/ShyTalk#409).
+    expect(check.count).toBe(27);
   });
 });
 
