@@ -409,6 +409,8 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const endings = stateEndings(locale);
     expect.soft(labels.filter((label) => !endings.some((ending) => label.endsWith(ending)))).toEqual([]);
     await expect.soft(page.locator('.bar-words')).toHaveText(linePattern(locale, 'roadmap.bar'));
+    // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
+    await expect.soft(page.locator('#roadmap-launch')).toHaveText(linePattern(locale, 'roadmap.launch'));
     // The bar reads as progress (shyden-labs/ShyTalk#408): a progress bar valued at its words' percent, written inside it.
     const percent = /\d+/.exec((await page.locator('.bar-words').textContent()) ?? '')?.[0] ?? 'none';
     const bar = page.getByRole('progressbar');

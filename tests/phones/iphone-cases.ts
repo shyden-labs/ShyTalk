@@ -484,6 +484,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           async () => {
             check.match(await page.text('.bar-words'), linePattern(locale, 'roadmap.bar'));
           },
+          // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
+          async () => {
+            check.match(await page.text('#roadmap-launch'), linePattern(locale, 'roadmap.launch'));
+          },
           // The bar reads as progress (shyden-labs/ShyTalk#408): valued at its words' percent, written inside it.
           async () => {
             const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';

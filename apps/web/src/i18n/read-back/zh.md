@@ -146,7 +146,8 @@
 | roadmap.title | Roadmap | 路线图 | Route map |
 | roadmap.heading | The road to launch | 通往发布之路 | The Road to Release |
 | roadmap.intro | ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date. | ShyTalk 的发布之路，画成一段对话。点按对话气泡，即可查看这一部分会带来什么。本页面会自动更新。 | ShyTalk's launch journey can be visualized as a conversation. Tap the conversation bubble to see what this part will bring. This page will update automatically. |
-| roadmap.launch | Expected launch: shown once every milestone is planned. | 预计发布时间：待每个里程碑都规划好后显示。 | Expected release time: to be shown after each milestone has been planned. |
+| roadmap.launch | Expected launch: around {month}. This is an estimate and may change before release. | 预计发布：约{month}。这只是估计，发布前可能会有变动。 | Expected release date: Approximately {month} . This is just an estimate and may change before release. |
+| roadmap.launchUnknown | Expected launch: not estimated yet. | 预计发布：尚未估算。 | Expected release: Not yet estimated. |
 | roadmap.done | Done | 已完成 | Completed |
 | roadmap.started | Under way, {percent}% done | 进行中，已完成 {percent}% | In progress, completed {percent} % |
 | roadmap.notStarted | Not started yet | 尚未开始 | Not started yet |

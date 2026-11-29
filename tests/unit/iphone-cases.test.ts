@@ -111,6 +111,7 @@ function roadmapFacts(locale: Locale, over: Partial<RoadmapFacts> = {}): Roadmap
 const ROADMAP_TEXT: Record<string, (locale: Locale) => string> = {
   'h1, [role="heading"][aria-level="1"]': (locale) => t(locale, 'roadmap.heading'),
   '.bar-words': (locale) => t(locale, 'roadmap.bar').replace('{percent}', '57'),
+  '#roadmap-launch': (locale) => t(locale, 'roadmap.launch').replace('{month}', 'April 2027'),
   '[role="progressbar"] .bar-percent': () => '57%',
   '#roadmap-updated': (locale) => updatedLine(READ_AT, pageWords(locale), locale, 'Asia/Jakarta'),
   '#roadmap-panel h2': () => 'Groundwork',
@@ -305,8 +306,9 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   'the navy brand look': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
   // counted from it; to be confirmed on CI's smoke-totals.
-  // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; counted, to be confirmed on CI.
-  'the roadmap page shows the board at once': { en: 28, id: 28, th: 28, vi: 28, 'zh-Hans': 28 },
+  // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; one more (#409): the
+  // estimated launch line; counted, to be confirmed on CI.
+  'the roadmap page shows the board at once': { en: 29, id: 29, th: 29, vi: 29, 'zh-Hans': 29 },
 };
 
 describe('the iPhone cases', () => {
@@ -1655,8 +1657,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    // 28 since the progress bar's two checks (shyden-labs/ShyTalk#408).
-    expect(check.count).toBe(28);
+    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409).
+    expect(check.count).toBe(29);
   });
 });
 

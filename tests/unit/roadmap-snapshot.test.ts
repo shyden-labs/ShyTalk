@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { publicSnapshot, type RoadmapItem } from '../../workers/web/src/roadmap/snapshot.ts';
 import { BRINGS } from '../../workers/web/src/roadmap/brings.ts';
+import { etaDate, progress } from '../../scripts/board-progress.ts';
 
 /**
  * What the public roadmap shows (shyden-labs/ShyTalk#38 AC1, #321 AC3 and AC4), copying Yawelo Idle's model
@@ -124,6 +125,18 @@ describe('the public snapshot', () => {
     ]) {
       expect(text).not.toContain(leak);
     }
+  });
+
+  it('carries the effort ETA as the estimated launch date, from the same module (#409)', () => {
+    const effort = progress([app, site, groundwork, ...stories], TODAY).effort;
+    expect(effort.available).toBe(true);
+    expect(snapshot.launch).toBe(effort.available ? etaDate(effort.openPoints, effort.pace, TODAY) : null);
+    expect(snapshot.launch).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+  });
+
+  it('gives no launch date while an open story is unscored, as the effort line is then unavailable (#409)', () => {
+    const unscored = item({ number: 999, title: 'An unscored story', parent: app.number, estimate: null });
+    expect(publicSnapshot([app, site, groundwork, ...stories, unscored], TODAY).launch).toBeNull();
   });
 
   it('carries the same two progress lines the close-out prints, from the same module', () => {
