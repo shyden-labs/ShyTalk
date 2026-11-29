@@ -35,6 +35,8 @@ export interface Words {
   mapLabel: string;
   unnamed: string;
   updated: string;
+  launch: string;
+  launchUnknown: string;
 }
 
 /** The milestones' own lines in the visitor's language, keyed by their English; null on an English page. */
@@ -417,3 +419,15 @@ export const isNewer = (shown: { version: number }, next: { version: number }): 
 
 /** How long to wait before reconnecting: a second, doubling each try, never over a minute. */
 export const reconnectDelay = (attempt: number): number => Math.min(1000 * 2 ** attempt, 60_000);
+
+/**
+ * The estimated launch (shyden-labs/ShyTalk#409; Shyden 2026-11-29): its month and year in the page's language, said to
+ * be an estimate that may change, or that there is none yet. Read in UTC, so a month's last day stays in its month.
+ */
+export function launchLine(launch: string | null, words: Words, locale: string): string {
+  if (launch === null) return words.launchUnknown;
+  const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    Date.parse(`${launch}T00:00:00Z`),
+  );
+  return fill(words.launch, { month });
+}
