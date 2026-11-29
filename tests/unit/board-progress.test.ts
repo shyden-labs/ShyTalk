@@ -6,6 +6,7 @@ import {
   assertTitle,
   assertWholeRead,
   emptyBoardNote,
+  etaDate,
   formatLeftOut,
   formatLines,
   inScope,
@@ -643,5 +644,37 @@ describe('every board reader checks its read is whole', () => {
 
   it('accepts a reader that asks for the size and checks the read', () => {
     expect(unguardedReaders([{ name: 'x.ts', text: withoutTsComments(reader) }])).toEqual([{ name: 'x.ts', missing: [] }]);
+  });
+});
+
+// The roadmap's estimated launch (shyden-labs/ShyTalk#409) is the effort ETA's date, from the same maths as the lines.
+describe('etaDate', () => {
+  it('is today plus the remaining work over the mean daily pace, rounded up to whole days', () => {
+    // 100 points at a mean of 7 a day: 15 days (14.3 rounded up).
+    expect(etaDate(100, [7, 7, 7, 7, 7, 7, 7], '2026-11-29')).toBe('2026-12-14');
+  });
+
+  it('is the same date the effort line prints', () => {
+    expect(
+      formatLines(
+        {
+          tickets: { closed: 1, total: 2, epics: 0, postLaunch: 0, drafts: 0, pace: [1] },
+          effort: {
+            available: true,
+            closedPoints: 5,
+            openPoints: 100,
+            open: 1,
+            assumedClosed: 0,
+            scoredMean: 5,
+            pace: [7, 7, 7, 7, 7, 7, 7],
+          },
+        },
+        '2026-11-29',
+      )[1],
+    ).toContain(`ETA at that pace: ${etaDate(100, [7, 7, 7, 7, 7, 7, 7], '2026-11-29') ?? 'none'},`);
+  });
+
+  it('is none when nothing closed in the window', () => {
+    expect(etaDate(100, [0, 0, 0], '2026-11-29')).toBeNull();
   });
 });
