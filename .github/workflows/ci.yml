@@ -157,7 +157,7 @@ jobs:
             echo "::error::no apt list names security.ubuntu.com; read the image's lists and update this step (shyden-labs/ShyTalk#567)"
             exit 1
           fi
-          sed -i 's#http://security.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' $lists
+          sed -i -E 's#[a-z]+://security\.ubuntu\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g' $lists
           ! grep -rq 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d
       # The run id never matches, so the prefix restores the newest download.
       - name: Restore the Edge download

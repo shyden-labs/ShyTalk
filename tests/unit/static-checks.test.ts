@@ -162,7 +162,8 @@ describe('ci.yml', () => {
   // the Azure mirror the other Ubuntu lists use carries the same security pocket.
   it('reads the Ubuntu security lists from the Azure mirror, failing by name when no list names security.ubuntu.com', () => {
     const run = ci.split('- name: Read the Ubuntu security lists from the Azure mirror')[1]?.split('- name:')[0] ?? '';
-    expect(run).toContain('sed -i s#http://security.ubuntu.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g');
+    expect(run).toContain('sed -i -E s#[a-z]+://security\\.ubuntu\\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g');
+    expect(run).not.toContain('http://');
     expect(run).toContain('::error::no apt list names security.ubuntu.com');
     expect(run).toMatch(/! grep -rq security\.ubuntu\.com \/etc\/apt\/sources\.list \/etc\/apt\/sources\.list\.d/);
   });
