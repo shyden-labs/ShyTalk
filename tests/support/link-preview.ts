@@ -58,10 +58,10 @@ export interface PreviewFacts {
  * DOMParser (which runs no scripts, as a preview fetcher runs none), then loads the picture its `og:image` names from
  * this same server, whatever origin the address names, and reads its pixels through a canvas. Text, as Playwright and
  * WebDriver each send a script's text to the browser; written for every browser the suite runs in. It sends no cookie,
- * as a preview fetcher sends none; on dev and test, `authorization` gives the site password (shyden-labs/ShyTalk#262).
+ * as a preview fetcher sends none; on DEV, `headers` carries the run's DEV pass for DEV's door (shyden-labs/ShyTalk#314).
  */
-export const PREVIEW_FACTS = `async (path, keys, authorization) => {
-  const answer = await fetch(path, { credentials: 'omit', headers: authorization ? { authorization } : {} });
+export const PREVIEW_FACTS = `async (path, keys, headers) => {
+  const answer = await fetch(path, { credentials: 'omit', headers: headers || {} });
   const html = new DOMParser().parseFromString(await answer.text(), 'text/html');
   const tags = {};
   for (const key of keys) {

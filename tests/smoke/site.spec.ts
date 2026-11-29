@@ -22,7 +22,6 @@ import { LEGAL_DOCS, legalLines, legalLocale, legalPath } from '../../apps/web/s
 import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
-import { SITE_USER } from '../../packages/environment/index.ts';
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
 import { smokeShydeskSecret, smokeWebhookSecret } from './targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
@@ -30,11 +29,11 @@ import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
 /**
- * The site password's box answer (shyden-labs/ShyTalk#262), for the one check that fetches with no cookie and so
- * cannot use the browser's remembered answer; null where the run gives no password.
+ * The run's DEV pass (shyden-labs/ShyTalk#314), for the one check that fetches with no cookie: DEV's door lets in only a
+ * pass, which that fetch then carries in the door's header. Empty where the run gives none (CI's local site, TEST, PROD).
  */
-const sitePassword = process.env.SMOKE_SITE_PASSWORD ?? '';
-const SITE_BOX = sitePassword === '' ? null : `Basic ${btoa(`${SITE_USER}:${sitePassword}`)}`;
+const devPass = process.env.SMOKE_DEV_PASS ?? '';
+const DOOR_PASS = devPass === '' ? {} : { 'x-dev-pass': devPass };
 
 const LANGUAGES = [
   { lang: 'en', locale: 'en', prefix: '' },
@@ -353,7 +352,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     for (const file of sitePages(PAGE_FILES, locale)) {
       const path = pagePath(file);
       const facts = await page.evaluate<PreviewFacts>(
-        `(${PREVIEW_FACTS})(${JSON.stringify(pageUrl('', path))}, ${JSON.stringify(PREVIEW_TAGS)}, ${JSON.stringify(SITE_BOX)})`,
+        `(${PREVIEW_FACTS})(${JSON.stringify(pageUrl('', path))}, ${JSON.stringify(PREVIEW_TAGS)}, ${JSON.stringify(DOOR_PASS)})`,
       );
       expect.soft(facts.title, file).not.toBe('');
       expect.soft(facts, file).toEqual(wantedPreview(origin, locale, lang, path, facts.title));
