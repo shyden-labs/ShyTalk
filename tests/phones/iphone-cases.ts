@@ -6,7 +6,7 @@
  * Playwright suite's exactly (tests/unit/phone-smoke-names.test.ts), and each
  * case checks what its Playwright twin checks.
  */
-import { BRAND_LOOK, type SiteLook } from '../support/site-look.ts';
+import { BRAND_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import assert from 'node:assert/strict';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -153,6 +153,36 @@ async function softly(checks: (() => Promise<void>)[]): Promise<void> {
   if (failures.length > 0) throw new assert.AssertionError({ message: failures.join('\n') });
 }
 
+/**
+ * One look on every page (shyden-labs/ShyTalk#410), as the smoke's brandLook: the page as it stands wears the holding
+ * home's navy and brand font, and passes axe, contrast included, in the appearance it shows.
+ */
+async function brandLook(page: SafariPage, check: Check, label: string): Promise<void> {
+  await softly([
+    async () => {
+      check.deepEqual(await page.siteLook(), BRAND_LOOK, `${label}: the brand look`);
+    },
+    async () => {
+      check.deepEqual(await page.axeViolations(), [], `${label}: axe`);
+    },
+  ]);
+}
+
+/**
+ * The page at `path` opened in the iPhone's dark appearance, its look and axe judged there, as the smoke's
+ * brandLookInDark (shyden-labs/ShyTalk#586: one journey, all its assertions); the iPhone is left in light, as a visitor
+ * first finds it, even when a check fails.
+ */
+async function brandLookInDark(page: SafariPage, check: Check, path: string): Promise<void> {
+  await page.appearance('dark');
+  try {
+    await page.goto(path);
+    await brandLook(page, check, `${path} dark`);
+  } finally {
+    await page.appearance('light');
+  }
+}
+
 const MENU_BUTTON = 'details.lang-switch > summary';
 
 /**
@@ -239,8 +269,13 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           async () => {
             check.equal(await page.attribute('main a[data-roadmap]', 'href'), localePath(locale, '/roadmap'));
           },
+          // Its look in both modes (shyden-labs/ShyTalk#586), the refusals so far gathered before the dark goto.
           async () => {
-            check.deepEqual(await page.axeViolations(), []);
+            await brandLook(page, check, `${prefix}/ light`);
+          },
+          async () => {
+            refusals.push(...(await page.cspRefusals()));
+            await brandLookInDark(page, check, `${prefix}/`);
           },
           async () => {
             // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3):
@@ -295,6 +330,9 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
     counted(`${lang}: an unknown page answers 404 in ${lang}, with no CSP refusal`, async (page, check) => {
       check.equal(await page.goto(`${prefix}/no-such-page`), 404);
       await inLanguageWithoutRefusal(page, check, lang);
+      // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+      await brandLook(page, check, `${prefix}/404 light`);
+      await brandLookInDark(page, check, `${prefix}/no-such-page`);
     }),
     counted(
       `${lang}: the holding page shows ShyTalk's brand, the language menu and the hellos, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, its menu opening, shutting and changing the language, with no CSP refusal`,
@@ -316,7 +354,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           await page.rows('ul.hellos > li', ['lang']),
           HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]),
         );
-        check.deepEqual(await page.axeViolations(), []);
+        // Its look in both modes (shyden-labs/ShyTalk#410, #586); the journey then carries on here, opened again in light.
+        await brandLook(page, check, `${prefix}/holding light`);
+        await brandLookInDark(page, check, `${prefix}/holding`);
+        await page.goto(`${prefix}/holding`);
         const facts = await page.holdingFacts();
         check.deepEqual(facts, wantedFacts(facts.width, facts.reducedMotion));
         // The smoke turns reduced motion on and narrows the page to a phone's width. WebDriver can do neither in
@@ -357,19 +398,25 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           const wanted = t(locale, `closedTesting.${what}`);
           check.ok((await page.isVisible(selector)) && words === wanted, `no visible ${selector} under "${wanted}": "${words}"`);
         }
-        check.deepEqual(await page.axeViolations(), []);
+        await brandLook(page, check, `${prefix}/closed-testing light`);
         check.deepEqual(await page.cspRefusals(), []);
+        // Then in dark mode (shyden-labs/ShyTalk#410, #586), once the light page's refusals are read.
+        await brandLookInDark(page, check, `${prefix}/closed-testing`);
       },
     ),
     counted(
       `${lang}: the confirm page passes axe, and its button with a dead link shows link-expired in ${lang}, with no CSP refusal`,
       async (page, check) => {
         await page.goto(`${prefix}/closed-testing/confirm?t=no-such-link`);
-        check.deepEqual(await page.axeViolations(), []);
+        await brandLook(page, check, `${prefix}/closed-testing/confirm light`);
         await tapNamed(page, CONFIRM_BUTTON, t(locale, 'closedTesting.confirmButton'));
         await check.waitForText(page, H1, t(locale, 'closedTesting.expiredHeading'));
         check.ok(await page.isVisible(H1), 'no visible top heading');
+        await brandLook(page, check, `${prefix}/closed-testing/link-expired light`);
         check.deepEqual(await page.cspRefusals(), []);
+        // Each page in dark mode too (shyden-labs/ShyTalk#410, #586), once the light pages' refusals are read.
+        await brandLookInDark(page, check, `${prefix}/closed-testing/confirm?t=no-such-link`);
+        await brandLookInDark(page, check, `${prefix}/closed-testing/link-expired`);
       },
     ),
     counted(
@@ -391,8 +438,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           check.equal(await page.attribute('shydesk-support', name), wanted);
         }
         check.equal(await page.attribute('script[src$="/embed.js"]', 'src'), `${builtShydeskOrigin()}/embed.js`);
-        check.deepEqual(await page.axeViolations(), []);
+        await brandLook(page, check, `${localePath(locale, SUPPORT_PATH)} light`);
         check.deepEqual(await page.cspRefusals(), []);
+        // Then in dark mode (shyden-labs/ShyTalk#410, #586), once the light page's refusals are read.
+        await brandLookInDark(page, check, localePath(locale, SUPPORT_PATH));
       },
     ),
     counted(
@@ -420,37 +469,40 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
     ),
     // One look on every page (shyden-labs/ShyTalk#410): the iPhone's own appearance setting, as a visitor sets it. One
     // test per page, as on CI (every page in one test outgrew CI's 30 s test timeout).
-    ...sitePages(PAGE_FILES, locale).map((file) => {
-      const path = pageUrl('', pagePath(file));
-      return counted(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async (page, check) => {
-        const checks: (() => Promise<void>)[] = [];
-        for (const style of ['light', 'dark'] as const) {
-          await page.appearance(style);
-          await page.goto(path);
-          // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
-          if (path.endsWith('/account/')) {
-            await page.waitForText(H1, t(locale, 'account.signInTitle'));
-            // The sign-in heading is in the document before its stylesheet applies (shyden-labs/ShyTalk#574).
-            await page.waitForLoad();
+    // A page its own journey opens has its look checked there instead (shyden-labs/ShyTalk#586).
+    ...sitePages(PAGE_FILES, locale)
+      .filter((built) => !lookedInItsJourney(pageUrl('', pagePath(built)), locale))
+      .map((file) => {
+        const path = pageUrl('', pagePath(file));
+        return counted(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async (page, check) => {
+          const checks: (() => Promise<void>)[] = [];
+          for (const style of ['light', 'dark'] as const) {
+            await page.appearance(style);
+            await page.goto(path);
+            // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
+            if (path.endsWith('/account/')) {
+              await page.waitForText(H1, t(locale, 'account.signInTitle'));
+              // The sign-in heading is in the document before its stylesheet applies (shyden-labs/ShyTalk#574).
+              await page.waitForLoad();
+            }
+            const look = await page.siteLook();
+            const violations = await page.axeViolations();
+            checks.push(
+              () => {
+                check.deepEqual(look, BRAND_LOOK, `${path} ${style}: the brand look`);
+                return Promise.resolve();
+              },
+              () => {
+                check.deepEqual(violations, [], `${path} ${style}: axe`);
+                return Promise.resolve();
+              },
+            );
           }
-          const look = await page.siteLook();
-          const violations = await page.axeViolations();
-          checks.push(
-            () => {
-              check.deepEqual(look, BRAND_LOOK, `${path} ${style}: the brand look`);
-              return Promise.resolve();
-            },
-            () => {
-              check.deepEqual(violations, [], `${path} ${style}: axe`);
-              return Promise.resolve();
-            },
-          );
-        }
-        // The iPhone is left as a visitor first finds it.
-        await page.appearance('light');
-        await softly(checks);
-      });
-    }),
+          // The iPhone is left as a visitor first finds it.
+          await page.appearance('light');
+          await softly(checks);
+        });
+      }),
     counted(
       `${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`,
       async (page, check) => {
@@ -468,6 +520,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           },
           async () => {
             check.equal(await page.text(H1), t(locale, 'roadmap.heading'));
+          },
+          // Its look as it first opens (shyden-labs/ShyTalk#410, #586); in dark at the end.
+          async () => {
+            await brandLook(page, check, `${prefix}/roadmap light`);
           },
           async () => {
             check.equal(await page.count(SPOT), MILESTONES);
@@ -551,6 +607,9 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           },
           async () => {
             check.deepEqual(await page.cspRefusals(), []);
+          },
+          async () => {
+            await brandLookInDark(page, check, `${prefix}/roadmap`);
           },
         ]);
         check.deepEqual(failures, []);

@@ -6,7 +6,7 @@
  * (shyden-labs/ShyTalk#53 AC4). One test per page and language, each page
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
-import { BRAND_LOOK, SITE_LOOK, type SiteLook } from '../support/site-look.ts';
+import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
@@ -119,6 +119,33 @@ async function menuKeepsToken(page: Page, locale: Locale, path: string, hash: st
   await expect.soft(page.locator('html')).toHaveAttribute('lang', 'en');
 }
 
+/**
+ * One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the page as it stands wears the holding home's
+ * navy and brand font, and passes axe, contrast included, in the colour mode it shows.
+ */
+async function brandLook(page: Page, label: string): Promise<void> {
+  expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${label}: the brand look`).toEqual(BRAND_LOOK);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect
+    .soft(
+      violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+      `${label}: axe`,
+    )
+    .toEqual([]);
+}
+
+/**
+ * The page at `path` opened in dark mode, its look and axe judged there, then light mode back (global rule 2026-11-25):
+ * a journey that already opens the page checks its look here, instead of a look test opening it again
+ * (shyden-labs/ShyTalk#586: one journey, all its assertions).
+ */
+async function brandLookInDark(page: Page, path: string): Promise<void> {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(path, { waitUntil: 'load' });
+  await brandLook(page, `${path} dark`);
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
 /** Every console line the browser writes about the CSP refusing something. */
 function cspRefusals(page: Page): string[] {
   const refusals: string[] = [];
@@ -155,8 +182,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect
       .soft(page.getByRole('main').getByRole('link', { name: t(locale, 'home.roadmap') }))
       .toHaveAttribute('href', localePath(locale, '/roadmap'));
-    const home = await new AxeBuilder({ page }).analyze();
-    expect.soft(home.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // Its look in both modes at the browser's own width (shyden-labs/ShyTalk#586); each footer link then opens in light.
+    await brandLook(page, `${prefix}/ light`);
+    await brandLookInDark(page, `${prefix}/`);
     // The footer reaches support through its page, never an email address (shyden-labs/ShyTalk#37 AC3).
     const supportLink = page.getByRole('contentinfo').getByRole('link', { name: t(locale, 'footer.contact'), exact: true });
     await expect.soft(supportLink).toHaveCount(1);
@@ -215,6 +243,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(response?.status()).toBe(404);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     await expect(page.getByRole('navigation')).toBeVisible();
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${prefix}/404 light`);
+    await brandLookInDark(page, `${prefix}/no-such-page`);
     expect(refusals).toEqual([]);
   });
 
@@ -255,8 +286,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
           .evaluateAll((hellos) => hellos.map((hello) => [hello.getAttribute('lang'), hello.textContent.trim()])),
       )
       .toEqual(HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]));
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586); the journey then carries on here, opened again in light.
+    await brandLook(page, `${prefix}/holding light`);
+    await brandLookInDark(page, `${prefix}/holding`);
+    await page.reload({ waitUntil: 'load' });
     const facts = await holdingFacts(page);
     expect.soft(facts).toEqual(wantedFacts(facts.width, facts.reducedMotion));
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -296,8 +329,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(page.getByLabel(t(locale, 'closedTesting.emailLabel'))).toBeVisible();
     await expect.soft(page.getByLabel(t(locale, 'closedTesting.adultLabel'))).toBeVisible();
     await expect.soft(page.getByRole('button', { name: t(locale, 'closedTesting.submit') })).toBeVisible();
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${prefix}/closed-testing light`);
+    await brandLookInDark(page, `${prefix}/closed-testing`);
     expect(refusals).toEqual([]);
   });
 
@@ -306,13 +340,16 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   }) => {
     const refusals = cspRefusals(page);
     await page.goto(`${prefix}/closed-testing/confirm?t=no-such-link`, { waitUntil: 'load' });
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // Each page's look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${prefix}/closed-testing/confirm light`);
+    await brandLookInDark(page, `${prefix}/closed-testing/confirm?t=no-such-link`);
     await page.getByRole('button', { name: t(locale, 'closedTesting.confirmButton') }).click();
     await page.waitForURL(`**${prefix}/closed-testing/link-expired`);
     const heading = page.getByRole('heading', { level: 1 });
     await expect.soft(heading).toBeVisible();
     await expect.soft(heading).toHaveText(t(locale, 'closedTesting.expiredHeading'));
+    await brandLook(page, `${prefix}/closed-testing/link-expired light`);
+    await brandLookInDark(page, `${prefix}/closed-testing/link-expired`);
     expect(refusals).toEqual([]);
   });
 
@@ -339,8 +376,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(piece).toHaveAttribute('view', 'contact');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${localePath(locale, SUPPORT_PATH)} light`);
+    await brandLookInDark(page, localePath(locale, SUPPORT_PATH));
     expect(refusals).toEqual([]);
   });
 
@@ -363,8 +401,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
 
   // One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the holding home's navy and brand font in
   // light and dark mode alike, each page passing axe, contrast included, in each. One test per page, both modes inside:
-  // every page in one test outgrew the 30 s test timeout (PR #467 run 46256710688).
-  for (const file of sitePages(PAGE_FILES, locale)) {
+  // every page in one test outgrew the 30 s test timeout (PR #467 run 46256710688). A page its own journey opens has
+  // its look checked there instead (shyden-labs/ShyTalk#586: one journey, all its assertions).
+  for (const file of sitePages(PAGE_FILES, locale).filter((built) => !lookedInItsJourney(pageUrl('', pagePath(built)), locale))) {
     const path = pageUrl('', pagePath(file));
     test(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async ({ page }) => {
       for (const scheme of ['light', 'dark'] as const) {
@@ -402,6 +441,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     const heading = page.getByRole('heading', { level: 1 });
     await expect.soft(heading).toBeVisible();
     await expect.soft(heading).toHaveText(t(locale, 'roadmap.heading'));
+    // Its look in both modes as it first opens (shyden-labs/ShyTalk#410, #586); the journey then carries on here, opened
+    // again in light.
+    await brandLook(page, `${prefix}/roadmap light`);
+    await brandLookInDark(page, `${prefix}/roadmap`);
+    await page.reload({ waitUntil: 'load' });
     const buttons = page.locator('.map button.spot');
     await expect.soft(buttons).toHaveCount(MILESTONES);
     const labels = await buttons.evaluateAll((all) => all.map((button) => button.getAttribute('aria-label') ?? ''));
