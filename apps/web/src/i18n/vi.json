@@ -145,7 +145,9 @@
   },
   "holding": {
     "building": "Ứng dụng ShyTalk đang được xây dựng.",
-    "comingSoon": "Sắp ra mắt"
+    "comingSoon": "Sắp ra mắt",
+    "roadmapInvite": "Theo dõi chặng đường đến ngày ra mắt của ShyTalk, luôn được cập nhật theo tiến độ công việc.",
+    "roadmapLink": "Xem lộ trình phát triển"
   },
   "support": {
     "title": "Hỗ trợ",
@@ -164,7 +166,8 @@
     "title": "Lộ trình phát triển",
     "heading": "Chặng đường đến ngày ra mắt",
     "intro": "Chặng đường đến ngày ra mắt của ShyTalk, được vẽ như một cuộc trò chuyện. Nhấn vào một bong bóng lời thoại để xem phần đó mang lại điều gì. Trang này tự cập nhật.",
-    "launch": "Dự kiến ra mắt: sẽ hiển thị khi mọi cột mốc đều đã được lên kế hoạch.",
+    "launch": "Dự kiến ra mắt: khoảng {month}. Đây chỉ là ước tính và có thể thay đổi trước khi phát hành.",
+    "launchUnknown": "Dự kiến ra mắt: chưa có ước tính.",
     "done": "Đã xong",
     "started": "Đang thực hiện, đã xong {percent}%",
     "notStarted": "Chưa bắt đầu",

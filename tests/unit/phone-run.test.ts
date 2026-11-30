@@ -177,7 +177,7 @@ function deps(overrides: Partial<PhoneDeps> = {}): PhoneDeps & { steps: string[]
   return {
     steps,
     mailboxPassword: step('mailbox password', 'secret'),
-    sitePassword: step('site password', 'site-pw'),
+    devPass: (host: string) => (steps.push(`dev pass ${host}`), Promise.resolve(`pass-for-${host}`)),
     devSecret: (name: string) => (steps.push(`dev secret ${name}`), Promise.resolve(`${name}-value`)),
     forward: step('forward', 'http://127.0.0.1:9333'),
     unforward: step('unforward'),
@@ -237,30 +237,38 @@ describe('runPhones', () => {
     expect(d.steps).toEqual(['print phone-smoke: https://site.example is the SITE_ORIGIN of no environment in workers/web/wrangler.json']);
   });
 
-  it('hands the environment’s site password from the Keychain to the OnePlus’s Playwright (shyden-labs/ShyTalk#262)', async () => {
+  // shyden-labs/ShyTalk#314: DEV's door lets in only a DEV pass, so the run mints a machine pass for DEV's host and
+  // both phones' runs send it; DEV, TEST and production ask for no site password any more.
+  it('hands a DEV machine pass, minted for the address’s own host, to both phones’ runs (shyden-labs/ShyTalk#314)', async () => {
+    vi.stubEnv('SMOKE_DEV_PASS', undefined);
     vi.stubEnv('SMOKE_SITE_PASSWORD', undefined);
+    const host = new URL(DEV_ORIGIN).host;
     const seen: (string | undefined)[] = [];
-    const d = deps({ playwright: () => (seen.push(process.env.SMOKE_SITE_PASSWORD), Promise.resolve(0)) });
-    await expect(runPhones(TEST_ORIGIN, d)).resolves.toBe(0);
-    expect(seen).toEqual(['site-pw']);
-    expect(d.steps).toContain('site password test');
-    expect(d.steps).toContain(`page ${TEST_ORIGIN}`);
+    const d = deps({
+      playwright: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve(0)),
+      readOneplusCounts: () => Promise.resolve({ a: 0 }),
+      cases: [{ title: 'a', run: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve()) }],
+    });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(0);
+    expect(seen).toEqual([`pass-for-${host}`, `pass-for-${host}`]);
+    expect(d.steps).toContain(`dev pass ${host}`);
+    expect(process.env.SMOKE_SITE_PASSWORD).toBeUndefined();
   });
 
-  it('asks the Keychain for no site password on production, which asks for none (shyden-labs/ShyTalk#262)', async () => {
-    vi.stubEnv('SMOKE_SITE_PASSWORD', undefined);
+  it.each([TEST_ORIGIN, PROD_ORIGIN])('mints no DEV pass for %s, which has no DEV door (shyden-labs/ShyTalk#314)', async (address) => {
+    vi.stubEnv('SMOKE_DEV_PASS', undefined);
     const seen: (string | undefined)[] = [];
-    const d = deps({ playwright: () => (seen.push(process.env.SMOKE_SITE_PASSWORD), Promise.resolve(0)) });
-    await expect(runPhones(PROD_ORIGIN, d)).resolves.toBe(0);
+    const d = deps({ playwright: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve(0)) });
+    await expect(runPhones(address, d)).resolves.toBe(0);
     expect(seen).toEqual([undefined]);
-    expect(d.steps.filter((line) => line.startsWith('site password'))).toEqual([]);
-    expect(d.steps).toContain(`page ${PROD_ORIGIN}`);
+    expect(d.steps.filter((line) => line.startsWith('dev pass'))).toEqual([]);
+    expect(d.steps).toContain(`page ${address}`);
   });
 
-  it('fails naming why, before touching a phone, when the Keychain gives no site password (shyden-labs/ShyTalk#262)', async () => {
-    const d = deps({ sitePassword: () => Promise.reject(new Error('security: item not found')) });
+  it('fails naming why, before touching a phone, when no DEV pass can be minted (shyden-labs/ShyTalk#314)', async () => {
+    const d = deps({ devPass: () => Promise.reject(new Error('machine-pass: refused, x-dev-pass-refused: audience')) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps).toEqual(['mailbox password', 'print phone-smoke: security: item not found']);
+    expect(d.steps).toEqual(['mailbox password', 'print phone-smoke: machine-pass: refused, x-dev-pass-refused: audience']);
   });
 
   it('fails naming why, before touching a phone, when the Keychain gives no password', async () => {
@@ -304,7 +312,7 @@ describe('runPhones', () => {
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps).toEqual([
       'mailbox password',
-      'site password dev',
+      `dev pass ${new URL(DEV_ORIGIN).host}`,
       "print phone-smoke: DEV's secrets are missing from this Mac's Keychain: shytalk-dev-roadmap-webhook-secret (SMOKE_ROADMAP_WEBHOOK_SECRET), shytalk-dev-shydesk-callback-secret (SMOKE_SHYDESK_CALLBACK_SECRET)",
     ]);
   });
@@ -326,7 +334,7 @@ describe('runPhones', () => {
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(0);
     expect(d.steps).toEqual([
       'mailbox password',
-      'site password dev',
+      `dev pass ${new URL(DEV_ORIGIN).host}`,
       'dev secret shytalk-dev-roadmap-webhook-secret',
       'dev secret shytalk-dev-shydesk-callback-secret',
       'forward',
@@ -382,7 +390,7 @@ describe('runPhones', () => {
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps).toEqual([
       'mailbox password',
-      'site password dev',
+      `dev pass ${new URL(DEV_ORIGIN).host}`,
       'dev secret shytalk-dev-roadmap-webhook-secret',
       'dev secret shytalk-dev-shydesk-callback-secret',
       'forward',
@@ -441,13 +449,13 @@ describe('runPhones', () => {
     expect(pageFor).toHaveBeenCalledWith('s1', TEST_ORIGIN);
   });
 
-  it('prints no line holding the site password when an iPhone case fails naming its address (shyden-labs/ShyTalk#262)', async () => {
+  it('prints no line holding the DEV pass when an iPhone case fails naming its address (shyden-labs/ShyTalk#314)', async () => {
     const d = deps({
       page: (_session: string, address: string) => ({ ...page, goto: () => Promise.reject(new Error(`no document for ${address}`)) }),
       cases: [{ title: 'a', run: (p) => p.goto('/').then(() => undefined) }],
     });
     await runPhones(DEV_ORIGIN, d);
     expect(d.steps.some((line) => line.includes(`no document for ${DEV_ORIGIN}`))).toBe(true);
-    expect(d.steps.filter((line) => line.includes('site-pw'))).toEqual([]);
+    expect(d.steps.filter((line) => line.includes(`pass-for-${new URL(DEV_ORIGIN).host}`))).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SHOW_ROADMAP, SHOW_SIGN_IN } from '../../apps/web/src/site.ts';
+import { SHOW_CLOSED_TESTING, SHOW_ROADMAP, SHOW_SIGN_IN } from '../../apps/web/src/site.ts';
 
 /**
  * The menu's hidden items and the footer's address (shyden-labs/ShyTalk#51 AC3):
@@ -7,11 +7,17 @@ import { SHOW_ROADMAP, SHOW_SIGN_IN } from '../../apps/web/src/site.ts';
  * until their releases turn them on.
  */
 describe('the site flags', () => {
-  it('hides the roadmap', () => {
-    expect(SHOW_ROADMAP).toBe(false);
+  // Shyden 2026-11-29 (shyden-labs/ShyTalk#407): the live roadmap is promoted, so the menu and home show it.
+  it('shows the roadmap', () => {
+    expect(SHOW_ROADMAP).toBe(true);
   });
 
   it('hides sign-in', () => {
     expect(SHOW_SIGN_IN).toBe(false);
+  });
+
+  // Shyden 2026-11-29 (shyden-labs/ShyTalk#411): no link to closed testing until it collects requests.
+  it('hides the closed-testing links', () => {
+    expect(SHOW_CLOSED_TESTING).toBe(false);
   });
 });

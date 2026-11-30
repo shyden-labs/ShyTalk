@@ -134,6 +134,7 @@ describe('ci.yml', () => {
       // Edge and its OS packages come from the cache, and the install names its last download if it stalls
       // (shyden-labs/ShyTalk#375; the steps are checked in ci-download-cache.test.ts).
       { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: CODE },
+      { name: 'Read the Ubuntu security lists from the Azure mirror', run: '|', if: CODE },
       { name: 'Restore the Edge download', run: '', if: CODE },
       { name: 'Install Microsoft Edge', run: '|', if: CODE },
       { name: 'Read the installed Edge version and drop older downloads', run: '|', if: CODE },
@@ -146,7 +147,7 @@ describe('ci.yml', () => {
       { name: 'Smoke', run: '|', if: CODE },
       {
         name: 'List the tests each browser should run',
-        run: 'SMOKE_DOOR_SECRET=list SMOKE_SITE_PASSWORD=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json',
+        run: 'SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json',
         if: `\${{ !cancelled() && ${CODE} }}`,
       },
       {
@@ -155,6 +156,16 @@ describe('ci.yml', () => {
         if: `\${{ !cancelled() && ${CODE} }}`,
       },
     ]);
+  });
+
+  // shyden-labs/ShyTalk#567: security.ubuntu.com hung for 60 s a try on three runs, stalling the Edge install;
+  // the Azure mirror the other Ubuntu lists use carries the same security pocket.
+  it('reads the Ubuntu security lists from the Azure mirror, failing by name when no list names security.ubuntu.com', () => {
+    const run = ci.split('- name: Read the Ubuntu security lists from the Azure mirror')[1]?.split('- name:')[0] ?? '';
+    expect(run).toContain('sed -i -E s#[a-z]+://security\\.ubuntu\\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g');
+    expect(run).not.toContain('http://');
+    expect(run).toContain('::error::no apt list names security.ubuntu.com');
+    expect(run).toMatch(/! grep -rq security\.ubuntu\.com \/etc\/apt\/sources\.list \/etc\/apt\/sources\.list\.d/);
   });
 
   // shyden-labs/ShyTalk#59: the first integration suite, on Cloudflare's local
@@ -181,7 +192,24 @@ describe('.githooks/pre-push', () => {
     const commands = withoutCommentLines(readFileSync('.githooks/pre-push', 'utf8'))
       .split('\n')
       .filter((line) => line.trim() !== '');
-    expect(commands).toEqual(['set -euo pipefail', 'exec node scripts/pre-push.ts "$@"']);
+    expect(commands.at(-1)).toBe('exec node scripts/pre-push.ts "$@"');
+  });
+
+  // Issue shyden-labs/ShyTalk#566, after shyden-labs/repo-template#229 (Shyden 2026-11-29: "only 1 sessions should have
+  // access to run these checks at a time ... we mustn't break or skip any checks"): on this Mac the checks wait in the
+  // machine-wide queue first, unless the push already holds it; anywhere else the same checks run at once.
+  it('waits in the machine-wide queue when this Mac has one and the push does not already hold it, then runs the same checks', () => {
+    const commands = withoutCommentLines(readFileSync('.githooks/pre-push', 'utf8'))
+      .split('\n')
+      .filter((line) => line.trim() !== '');
+    expect(commands).toEqual([
+      'set -euo pipefail',
+      'lock="$HOME/.claude/scripts/test-lock.zsh"',
+      'if [ -z "${TEST_LOCK_HELD:-}" ] && [ -f "$lock" ]; then',
+      '  exec zsh -f -c \'source "$1" heavy "pre-push ${PWD:t}" terminal || exit $?; shift; exec node scripts/pre-push.ts "$@"\' zsh "$lock" "$@"',
+      'fi',
+      'exec node scripts/pre-push.ts "$@"',
+    ]);
   });
 
   it('is executable, so git runs it', () => {

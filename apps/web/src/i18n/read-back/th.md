@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | เข้าสู่ระบบแล้ว รหัสกู้คืนที่เหลือ: {count} | Logged in. Remaining recovery codes: {count} |
 | holding.building | The ShyTalk app is being built now. | แอป ShyTalk กำลังอยู่ระหว่างการสร้าง | The ShyTalk app is currently under development. |
 | holding.comingSoon | Coming soon | เปิดตัวเร็ว ๆ นี้ | Launching soon. |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | ติดตามเส้นทางสู่การเปิดตัวของ ShyTalk ซึ่งอัปเดตตามความคืบหน้าของงานเสมอ | Follow the road to ShyTalk's launch, with updates constantly being provided as the project progresses. |
+| holding.roadmapLink | See the roadmap | ดูโรดแมป | See the roadmap. |
 | language.label | Language | ภาษา | language |
 | language.beta | beta translation | คำแปลเวอร์ชันเบต้า | Beta version translation |
 | support.title | Support | ฝ่ายช่วยเหลือ | Support team |
@@ -144,7 +146,8 @@
 | roadmap.title | Roadmap | โรดแมป | Roadmap |
 | roadmap.heading | The road to launch | เส้นทางสู่การเปิดตัว | The path to launch. |
 | roadmap.intro | ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date. | เส้นทางสู่การเปิดตัวของ ShyTalk วาดเป็นบทสนทนา กดที่ลูกโป่งคำพูดเพื่อดูว่าส่วนนั้นจะมีอะไรบ้าง หน้านี้อัปเดตตัวเองอยู่เสมอ | The path to ShyTalk's launch is outlined in a dialogue. Click on the speech bubble to see what that section will contain. This page updates itself regularly. |
-| roadmap.launch | Expected launch: shown once every milestone is planned. | วันเปิดตัวโดยประมาณ: จะแสดงเมื่อทุกขั้นได้รับการวางแผนแล้ว | Estimated launch date: Will be displayed once all stages have been planned. |
+| roadmap.launch | Expected launch: around {month}. This is an estimate and may change before release. | คาดว่าจะเปิดตัว: ประมาณ {month} นี่เป็นเพียงการประมาณการและอาจเปลี่ยนแปลงได้ก่อนเปิดตัว | Expected release: Approximately {month} This is just an estimate and may change before release. |
+| roadmap.launchUnknown | Expected launch: not estimated yet. | คาดว่าจะเปิดตัว: ยังไม่ได้ประมาณการ | Expected release date: Not yet estimated. |
 | roadmap.done | Done | เสร็จแล้ว | finished |
 | roadmap.started | Under way, {percent}% done | กำลังดำเนินการ เสร็จแล้ว {percent}% | In progress. Completed {percent} % |
 | roadmap.notStarted | Not started yet | ยังไม่เริ่ม | It hasn't started yet. |

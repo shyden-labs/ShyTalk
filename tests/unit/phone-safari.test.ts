@@ -1,3 +1,4 @@
+import { SITE_LOOK } from '../support/site-look.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
@@ -277,6 +278,13 @@ describe('safariPage: reading the page', () => {
     const fake = appium({}, [drawing]);
     await expect(safariPage(fake.call, 's1', BASE).roadmapDrawing()).resolves.toEqual(drawing);
     expect(lastScript(fake).script).toBe(`return (${ROADMAP_DRAWING})();`);
+  });
+
+  it('reads the page look with the shared in-page reader, and answers what it found (shyden-labs/ShyTalk#410)', async () => {
+    const look = { background: 'rgb(22, 18, 58)', font: 'Outfit' };
+    const fake = appium({}, [look]);
+    await expect(safariPage(fake.call, 's1', BASE).siteLook()).resolves.toEqual(look);
+    expect(lastScript(fake).script).toBe(`return (${SITE_LOOK})();`);
   });
 
   it.each(['light', 'dark'] as const)(
@@ -714,6 +722,27 @@ describe('safariPage: tap and waitForText', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('safariPage: waitForLoad', () => {
+  it('reads the document’s readyState again until it is complete, as Playwright’s load state (shyden-labs/ShyTalk#574)', async () => {
+    const fake = appium({}, ['interactive', 'complete']);
+    const waits: number[] = [];
+    const page = safariPage(fake.call, 's1', BASE, undefined, undefined, (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    });
+    await expect(page.waitForLoad()).resolves.toBeUndefined();
+    expect(waits).toEqual([250]);
+    const scripts = fake.calls.filter(([, path]) => path.includes('/execute/')).map(([, , body]) => (body as { script: string }).script);
+    expect(scripts).toEqual(['return document.readyState;', 'return document.readyState;']);
+  });
+
+  it('fails at its ceiling, naming the state it found (shyden-labs/ShyTalk#574)', async () => {
+    const stuck: WebDriverCall = () => Promise.resolve('interactive');
+    const page = safariPage(stuck, 's1', BASE, undefined, undefined, () => Promise.resolve());
+    await expect(page.waitForLoad()).rejects.toThrow('the document stayed "interactive", not "complete", after 15000 ms');
   });
 });
 

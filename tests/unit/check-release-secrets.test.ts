@@ -14,7 +14,7 @@ const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFL
 const list = JSON.parse(readFileSync(RELEASE_SECRETS_FILE, 'utf8')) as Record<string, string[]>;
 const read = (path: string): string => {
   if (path !== RELEASE_SECRETS_FILE) throw new Error(`read an unexpected file: ${path}`);
-  return JSON.stringify({ test: ['CLOUDFLARE_API_TOKEN', 'SITE_PASSWORD'], production: ['CLOUDFLARE_API_TOKEN', 'TOTP_KEY', 'OCI_USER'] });
+  return JSON.stringify({ test: ['CLOUDFLARE_API_TOKEN', 'DOOR_SECRET'], production: ['CLOUDFLARE_API_TOKEN', 'TOTP_KEY', 'OCI_USER'] });
 };
 
 const run = async (env: Record<string, string | undefined>) => {
@@ -41,7 +41,7 @@ describe('check-release-secrets', () => {
 
   it('checks the test environment against its own list', async () => {
     await expect(run({ RELEASE_ENVIRONMENT: 'test', CLOUDFLARE_API_TOKEN: 'a', TOTP_KEY: 'b' })).rejects.toThrow(
-      'check-release-secrets: test is missing SITE_PASSWORD; set each in the test environment before releasing',
+      'check-release-secrets: test is missing DOOR_SECRET; set each in the test environment before releasing',
     );
   });
 
@@ -84,7 +84,7 @@ describe('check-release-secrets', () => {
       'SHYDESK_CALLBACK_SECRET',
       'TOTP_KEY',
     ]);
-    expect([...(list['test'] ?? [])].sort()).toEqual([...(list['production'] ?? []), 'DOOR_SECRET', 'SITE_PASSWORD'].sort());
+    expect([...(list['test'] ?? [])].sort()).toEqual([...(list['production'] ?? []), 'DOOR_SECRET'].sort());
   });
 
   it('runs the check right after Node is set up, before any install or deploy, on a real release only', () => {

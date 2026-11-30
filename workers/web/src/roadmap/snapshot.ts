@@ -1,4 +1,4 @@
-import { formatLines, progress, type BoardItem } from '../../../../scripts/board-progress.ts';
+import { etaDate, formatLines, progress, type BoardItem } from '../../../../scripts/board-progress.ts';
 import { BRINGS } from './brings.ts';
 
 /**
@@ -36,6 +36,8 @@ export interface PublicSnapshot {
   milestones: PublicMilestone[];
   /** By tickets, then by effort, worded as the close-out words them. */
   progress: [string, string];
+  /** The estimated launch (shyden-labs/ShyTalk#409): the effort ETA's date, null until effort has a measured pace. */
+  launch: string | null;
 }
 
 const isEpic = (item: RoadmapItem): boolean => item.title.startsWith('Epic:');
@@ -71,5 +73,8 @@ export function publicSnapshot(items: RoadmapItem[], today: string): PublicSnaps
     .filter(isEpic)
     .toSorted(byPriority)
     .map((epic) => milestoneOf(epic, issues));
-  return { milestones, progress: formatLines(progress(items, today), today) };
+  const measured = progress(items, today);
+  const { effort } = measured;
+  const launch = effort.available ? etaDate(effort.openPoints, effort.pace, today) : null;
+  return { milestones, progress: formatLines(measured, today), launch };
 }

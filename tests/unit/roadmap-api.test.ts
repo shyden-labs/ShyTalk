@@ -17,7 +17,6 @@ function setup(environment: WebEnv['ENVIRONMENT_NAME'], answer = () => Response.
   const env: WebEnv = {
     ENVIRONMENT_NAME: environment,
     DOOR_SECRET: 'the-door-secret',
-    SITE_PASSWORD: 'the-site-password',
     DB: db(environment),
     ASSETS: { fetch: () => Promise.resolve(new Response('page')) },
     ROADMAP: {
@@ -75,10 +74,11 @@ describe('the roadmap’s public addresses', () => {
     expect([answer.status, await answer.json()]).toEqual([503, { error: 'roadmap_unavailable' }]);
   });
 
-  it('asks for DEV’s password before the object is reached', async () => {
+  // shyden-labs/ShyTalk#314: DEV's door is the gate; behind it the origin asks for no password.
+  it('reaches the object on DEV with only the door secret, asking for no password', async () => {
     const { env, told } = setup('dev');
     const answer = await handle(at('/api/roadmap.json', { headers: { [DOOR_SECRET_HEADER]: 'the-door-secret' } }), env);
-    expect(answer.status).toBe(401);
-    expect(told).toEqual([]);
+    expect([answer.status, answer.headers.get('www-authenticate')]).toEqual([200, null]);
+    expect(told).toEqual(['GET /snapshot -']);
   });
 });

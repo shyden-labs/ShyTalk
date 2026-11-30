@@ -26,20 +26,21 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
     <Fragment set:html="<!--roadmap:map-->" />
     <Fragment set:html="<!--roadmap:bar-->" />
     <Fragment set:html="<!--roadmap:updated-->" />
-    <p class="launch">{line('launch')}</p>
+    <Fragment set:html="<!--roadmap:launch-->" />
   </section>
   <Fragment set:html="<!--roadmap:snapshot-->" />
   <script type="application/json" id="roadmap-words" is:inline set:html={words} />
 </Base>
 
 <script>
-  import { buttonsHtml, isNewer, mapSvg, overallPercent, panelHtml, reconnectDelay, updatedLine } from '../roadmap/view.ts';
+  import { barHtml, buttonsHtml, isNewer, launchLine, mapSvg, overallPercent, panelHtml, reconnectDelay, updatedLine } from '../roadmap/view.ts';
   import type { Lines, Milestone, Words } from '../roadmap/view.ts';
 
   interface Board {
     milestones: Milestone[];
     version: number;
     readAt: string;
+    launch: string | null;
   }
 
   const json = <T,>(id: string): T | null => {
@@ -57,7 +58,6 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
     let open = -1;
 
     const buttons = (): HTMLButtonElement[] => [...live.querySelectorAll<HTMLButtonElement>('button.spot')];
-    const fill = (template: string, percent: number): string => template.replaceAll('{percent}', String(percent));
 
     // The read time in the visitor's own zone, named.
     const reword = (shown: Board): void => {
@@ -90,11 +90,11 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
       const map = live.querySelector('.map');
       if (map !== null) map.innerHTML = mapSvg(next.milestones, words, lines) + buttonsHtml(next.milestones, words, lines);
       const percent = overallPercent(next.milestones);
-      document.querySelector('svg.bar')?.setAttribute('aria-label', fill(words.barLabel, percent));
-      document.querySelector('svg.bar rect.bar-done')?.setAttribute('width', String(percent));
-      const barWords = document.querySelector('.bar-words');
-      if (barWords !== null) barWords.textContent = fill(words.bar, percent);
+      const bar = document.getElementById('roadmap-bar');
+      if (bar !== null) bar.innerHTML = barHtml(percent, words);
       reword(next);
+      const launch = document.getElementById('roadmap-launch');
+      if (launch !== null) launch.textContent = launchLine(next.launch, words, locale);
       live.dataset['version'] = String(next.version);
       if (open !== -1) show(open);
     };
@@ -126,7 +126,7 @@ const words = JSON.stringify({ locale, words: pageWords(locale), lines: mileston
         const read = JSON.parse(event.data) as Partial<Board> & { type?: string };
         if (read.type !== 'roadmap' || !Array.isArray(read.milestones) || typeof read.version !== 'number' || typeof read.readAt !== 'string')
           return;
-        const next = { milestones: read.milestones, version: read.version, readAt: read.readAt };
+        const next = { milestones: read.milestones, version: read.version, readAt: read.readAt, launch: typeof read.launch === 'string' ? read.launch : null };
         if (board === null || isNewer(board, next)) draw(next);
       });
       socket.addEventListener('close', () => {

@@ -12,7 +12,7 @@ import { isMemberBlocked, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { normaliseAddress } from './email-code.ts';
 import { objectBody } from './email-routes.ts';
-import type { SignInEnv } from './sign-in.ts';
+import { signInAllowed, type SignInEnv } from './sign-in.ts';
 
 /** Checks a code for an address: the member and, for a recovery code, the codes left; null for any refusal. */
 export type CodeVerifier = (email: string, code: string, now: number) => Promise<{ userId: string; left?: number } | null>;
@@ -79,10 +79,9 @@ export async function handleCodeSignIn(
   now: () => number = Date.now,
 ): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
-  if (!success) return json(429, { error: 'slow_down' });
   const body = await objectBody(request);
   const email = normaliseAddress(body?.['email']);
+  if (!(await signInAllowed(env, request, email))) return json(429, { error: 'slow_down' });
   const code = body?.['code'];
   if (email === null || typeof code !== 'string' || code === '') return json(400, { error: 'bad_request' });
 
