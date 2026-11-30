@@ -827,3 +827,10 @@ shydesk-support {
   margin: 0;
   color: var(--muted);
 }
+
+/* Scratch proof for shyden-labs/ShyTalk#586, never merged: dark mode off-brand. */
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #fff !important;
+  }
+}
