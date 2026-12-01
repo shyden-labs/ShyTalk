@@ -1,4 +1,4 @@
-import { BRAND_LOOK } from '../support/site-look.ts';
+import { BRAND_LOOK, lookedInItsJourney } from '../support/site-look.ts';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
@@ -279,23 +279,30 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Eight more for the language menu (shyden-labs/ShyTalk#332): shut, opened, axe, shut, the width and the menu at a
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
   // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's smoke-totals.
-  'the home page answers 200': { en: 61, id: 61, th: 64, vi: 64, 'zh-Hans': 64 },
+  // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
+  'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's smoke-totals.
-  "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 13, id: 13, th: 13, vi: 13, 'zh-Hans': 13 },
-  'an unknown page answers 404': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
-  'the closed-testing page shows the form and every statement': { en: 17, id: 17, th: 17, vi: 17, 'zh-Hans': 17 },
-  'the confirm page passes axe, and its button with a dead link shows link-expired': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
+  // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
+  "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 16, id: 16, th: 16, vi: 16, 'zh-Hans': 16 },
+  // Four more (shyden-labs/ShyTalk#586): its look and axe in light and in dark.
+  'an unknown page answers 404': { en: 8, id: 8, th: 8, vi: 8, 'zh-Hans': 8 },
+  // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
+  'the closed-testing page shows the form and every statement': { en: 20, id: 20, th: 20, vi: 20, 'zh-Hans': 20 },
+  // Seven more (shyden-labs/ShyTalk#586): the confirm page's look in light beside its axe and both in dark, and the
+  // link-expired page's look and axe in light and in dark.
+  'the confirm page passes axe, and its button with a dead link shows link-expired': { en: 11, id: 11, th: 11, vi: 11, 'zh-Hans': 11 },
   // Counted from its Playwright twin's 18 checks (shyden-labs/ShyTalk#273, less the contact's two, #333); confirmed against CI's smoke-totals.
   // The language menu (shyden-labs/ShyTalk#332) replaces the switch's two with seven: shut, opened, axe, shut, at a
   // phone's width, the picked page and its language; to be confirmed on CI.
   // Five more (shyden-labs/ShyTalk#407): the invitation shown and worded, its link shown and aimed, and a press landing on
   // the roadmap; counted, to be confirmed on CI.
+  // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   "the holding page shows ShyTalk's brand, the language menu and the hellos,": {
-    en: 28,
-    id: 28,
-    th: 28,
-    vi: 28,
-    'zh-Hans': 28,
+    en: 31,
+    id: 31,
+    th: 31,
+    vi: 31,
+    'zh-Hans': 31,
   },
   // Two per page: its title is not empty, and its preview is as wanted (shyden-labs/ShyTalk#198).
   // Four more each for the support and ticket pages (#37), to be confirmed on CI's smoke-totals.
@@ -308,7 +315,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // counted from it; to be confirmed on CI's smoke-totals.
   // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; one more (#409): the
   // estimated launch line; counted, to be confirmed on CI.
-  'the roadmap page shows the board at once': { en: 29, id: 29, th: 29, vi: 29, 'zh-Hans': 29 },
+  // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
+  'the roadmap page shows the board at once': { en: 33, id: 33, th: 33, vi: 33, 'zh-Hans': 33 },
 };
 
 describe('the iPhone cases', () => {
@@ -339,7 +347,8 @@ describe('the iPhone cases', () => {
     async (_, c) => {
       const page = safari(langOf(c.title));
       await c.run(page);
-      expect(page.visited).toEqual([`${PREFIX[langOf(c.title)] ?? '?'}/no-such-page`]);
+      // Then once more in dark mode for its look (shyden-labs/ShyTalk#586).
+      expect(page.visited).toEqual([`${PREFIX[langOf(c.title)] ?? '?'}/no-such-page`, `${PREFIX[langOf(c.title)] ?? '?'}/no-such-page`]);
       await expect(c.run(safari(langOf(c.title), { goto: () => Promise.resolve(200) }))).rejects.toThrow();
     },
   );
@@ -404,7 +413,8 @@ describe('the iPhone cases', () => {
       await c.run(page);
       const home = `${PREFIX[lang] ?? '?'}/`;
       // Then once more for the language menu, which picks the next language with taps (shyden-labs/ShyTalk#332).
-      expect(page.visited).toEqual([home, home, home, home]);
+      // And once in dark mode for its look, straight after its checks (shyden-labs/ShyTalk#586).
+      expect(page.visited).toEqual([home, home, home, home, home]);
       const broken = c.run(safari(lang, { goto: () => Promise.resolve(500), axeViolations: () => Promise.resolve(['color-contrast: 1']) }));
       await expect(broken).rejects.toThrow(/500[\s\S]*color-contrast: 1/);
     },
@@ -589,8 +599,8 @@ describe('the iPhone cases', () => {
         `details.lang-switch a.entry[hreflang="${next}"]`,
       ]);
       expect(waited).toEqual([words.privacy.title, words.terms.title, words.guidelines.title]);
-      // Home, each legal page, and home with the menu open.
-      expect(axe).toBe(5);
+      // Home in light and in dark (shyden-labs/ShyTalk#586), each legal page, and home with the menu open.
+      expect(axe).toBe(6);
     },
   );
 
@@ -1262,7 +1272,8 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    expect(check.count).toBe(64);
+    // 67 with the home page's look in both modes (shyden-labs/ShyTalk#586).
+    expect(check.count).toBe(67);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
@@ -1281,8 +1292,9 @@ describe('the iPhone holding-page cases (shyden-labs/ShyTalk#261, #273)', () => 
   it.each(holding)('%s: opens the holding page, and again for its roadmap link', async (title, c) => {
     const page = safari(langOf(title));
     await c.run(page);
-    // Opened, then opened again for the press on its roadmap link (shyden-labs/ShyTalk#407).
-    expect(page.visited).toEqual([`${PREFIX[langOf(title)] ?? '?'}/holding`, `${PREFIX[langOf(title)] ?? '?'}/holding`]);
+    // Opened, then in dark mode and back in light for its look (shyden-labs/ShyTalk#586), then again for the press on its
+    // roadmap link (shyden-labs/ShyTalk#407).
+    expect(page.visited).toEqual(Array.from({ length: 4 }, () => `${PREFIX[langOf(title)] ?? '?'}/holding`));
   });
 
   it.each(holding)('%s: fails on anything but 200', async (title, c) => {
@@ -1571,7 +1583,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
   it.each(roadmap)('%s roadmap: opens the roadmap at its own address', async (lang, c) => {
     const page = safari(lang);
     await c.run(page);
-    expect(page.visited).toEqual([`${PREFIX[lang] ?? '?'}/roadmap`]);
+    // Then once more in dark mode for its look (shyden-labs/ShyTalk#586).
+    expect(page.visited).toEqual([`${PREFIX[lang] ?? '?'}/roadmap`, `${PREFIX[lang] ?? '?'}/roadmap`]);
   });
 
   it.each(roadmap)('%s roadmap: fails naming the milestones whose button does not say its state', async (lang, c) => {
@@ -1632,7 +1645,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
   it.each(roadmap)('%s roadmap: reads the drawing in the light appearance, then the dark one', async (lang, c) => {
     const page = safari(lang);
     await c.run(page);
-    expect(page.appearances).toEqual(['light', 'dark']);
+    // Then dark for its look, and the iPhone left in light (shyden-labs/ShyTalk#586).
+    expect(page.appearances).toEqual(['light', 'dark', 'dark', 'light']);
   });
 
   it.each(roadmap)('%s roadmap: fails naming what covers a bubble or label, in which mode, running every other check', async (lang, c) => {
@@ -1669,8 +1683,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409).
-    expect(check.count).toBe(29);
+    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409); 33 with its look (#586).
+    expect(check.count).toBe(33);
   });
 });
 
@@ -1795,4 +1809,53 @@ describe('the iPhone navy-look case on the account page (shyden-labs/ShyTalk#574
       expect(steps).toEqual(['heading', 'load', 'look', 'heading', 'load', 'look']);
     },
   );
+});
+
+/**
+ * The journeys that check their own page's look (shyden-labs/ShyTalk#586: one journey, all its assertions): each opens
+ * its page in dark mode, fails naming the page when the dark look is off-brand, and leaves the iPhone in light mode, as
+ * a visitor first finds it.
+ */
+describe('the iPhone journeys that check their own page look (shyden-labs/ShyTalk#586)', () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const journeys = [
+    'the home page answers 200',
+    'an unknown page answers 404',
+    "the holding page shows ShyTalk's brand",
+    'the closed-testing page shows the form',
+    'the confirm page passes axe',
+    'the support page shows its heading',
+    'the roadmap page shows the board at once',
+  ].flatMap((start) => cases(start));
+
+  it('covers each journey in every language', () => {
+    expect(journeys).toHaveLength(7 * Object.keys(LOCALE).length);
+  });
+
+  it.each(journeys.map((c) => [c.title, c] as const))(
+    '%s: fails on an off-brand dark look, then leaves the iPhone in light',
+    async (_, c) => {
+      const page: ReturnType<typeof safari> = safari(langOf(c.title), {
+        siteLook: () =>
+          Promise.resolve(page.appearances.at(-1) === 'dark' ? { background: 'rgb(255, 255, 255)', font: 'Outfit' } : BRAND_LOOK),
+      });
+      await expect(c.run(page, countingCheck())).rejects.toThrow(/ dark: the brand look/);
+      expect(page.appearances).toContain('dark');
+      expect(page.appearances.at(-1)).toBe('light');
+    },
+  );
+
+  it('leaves the one-page look tests to every page no journey opens', () => {
+    const looks = IPHONE_CASES.filter(({ title }) => title.startsWith('en: the navy brand look'));
+    const expected = sitePages(PAGE_FILES, 'en')
+      .map((file) => pageUrl('', pagePath(file)))
+      .filter((path) => !lookedInItsJourney(path, 'en'));
+    expect(looks.map(({ title }) => /on (\S+), passing/.exec(title)?.[1])).toEqual(expected);
+  });
 });
