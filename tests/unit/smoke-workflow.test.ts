@@ -36,6 +36,11 @@ describe('smoke.yml', () => {
         '      rehearsal:',
         '        type: boolean',
         '        default: false',
+        '    secrets:',
+        '      DEV_ACCESS_CLIENT_ID:',
+        '        required: false',
+        '      DEV_ACCESS_CLIENT_SECRET:',
+        '        required: false',
       ].join('\n'),
     );
   });
@@ -166,6 +171,12 @@ describe('deploy-dev.yml', () => {
         '      environment: ${{ github.event_name == pull_request && dev-rehearsal || dev }}',
         '      address: ${{ needs.deploy-dev.outputs.address }}',
         '      rehearsal: ${{ github.event_name == pull_request }}',
+        // A called workflow reads an environment secret only when its caller passes it, or it is an empty string
+        // with no error (GitHub docs, "Using inputs and secrets in a reusable workflow"; the first DEV run,
+        // 46638031033, minted no pass for that reason). Only the two the pass needs are passed.
+        '    secrets:',
+        '      DEV_ACCESS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}',
+        '      DEV_ACCESS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}',
       ].join('\n'),
     );
   });
