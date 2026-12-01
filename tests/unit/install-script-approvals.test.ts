@@ -112,6 +112,7 @@ describe('no workflow approves an install script past allowScripts', () => {
       'workflows/dev-tail.yml',
       'workflows/door-count-trigger.yml',
       'workflows/door-count.yml',
+      'workflows/smoke.yml',
       'workflows/sonarcloud.yml',
     ]);
   });

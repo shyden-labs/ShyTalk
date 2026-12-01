@@ -1,0 +1,8 @@
+{
+  "ceilingSeconds": 30,
+  "checks": [
+    { "kind": "page", "name": "home page", "path": "/", "marker": "<title>Smoke rehearsal</title>" },
+    { "kind": "signin", "name": "sign-in page", "path": "/sign-in/", "marker": "<h1>Sign in</h1>" },
+    { "kind": "ready", "name": "support status", "path": "/", "role": "status", "label": "Support status", "text": "Ready" }
+  ]
+}

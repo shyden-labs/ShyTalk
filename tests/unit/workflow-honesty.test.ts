@@ -27,6 +27,7 @@ describe('every workflow', () => {
       'dev-tail.yml',
       'door-count-trigger.yml',
       'door-count.yml',
+      'smoke.yml',
       'sonarcloud.yml',
     ]);
   });

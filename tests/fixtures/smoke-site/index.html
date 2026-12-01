@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Smoke rehearsal</title>
+  </head>
+  <body>
+    <h1>Smoke rehearsal</h1>
+    <p role="status" aria-label="Support status">Starting</p>
+    <script>
+      setTimeout(() => {
+        document.querySelector('[role=status]').textContent = 'Ready';
+      }, 1000);
+    </script>
+  </body>
+</html>

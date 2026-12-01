@@ -1,0 +1,84 @@
+# The after-deploy smoke (shyden-labs/repo-template#243; Shyden 2026-11-30: "the smoke test
+# happens after the deploy is completed to ensure that it is healthy"). Every deploy calls this
+# as its last job, with the address it just deployed, so a broken deploy fails its own run by
+# name. It runs the few fast checks the project declares in smoke-checks.json
+# (scripts/smoke.ts; README, "After each deploy"). Nothing before a merge calls it, except a
+# pull request's deploy rehearsal, which serves tests/fixtures/smoke-site on 127.0.0.1 and
+# checks that instead, so the step's own lines run on the pull request's commit.
+#
+# The job holds the environment's DEV pass service token, so it restores nothing from the cache
+# (shyden-labs/repo-template#224) and reads the token only in the pass step, before anything is
+# installed (the shyden-labs/repo-template#193 rule). Third-party actions are pinned to full SHAs
+# with a `# vX.Y.Z` comment, as in ci.yml.
+name: smoke
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      address:
+        type: string
+        default: ''
+      rehearsal:
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  smoke:
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    # The deploy's own environment: `dev` holds DEV_ACCESS_CLIENT_ID and DEV_ACCESS_CLIENT_SECRET
+    # (an Access service token, docs/dev-pass.md) and the variable DEV_PASS_SIGNIN;
+    # `dev-rehearsal` holds nothing.
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
+      - id: node
+        run: |
+          version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/node/Dockerfile)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      # On a DEV door, swaps the service token for a 1-hour machine pass for that host alone,
+      # masked and handed to the checks step alone as its output. Elsewhere it mints nothing.
+      - name: Mint the DEV pass
+        id: pass
+        timeout-minutes: 2
+        env:
+          SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
+          DEV_PASS_SIGNIN: ${{ vars.DEV_PASS_SIGNIN }}
+          DEV_PASS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}
+          DEV_PASS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}
+        run: node scripts/smoke-pass.ts
+      - name: Install
+        timeout-minutes: 10
+        run: node scripts/npm-ci.ts
+      # Headless Chromium for the ready checks, at the version package.json pins.
+      - name: Install the browser
+        timeout-minutes: 5
+        run: node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Serve the rehearsal site
+        if: ${{ inputs.rehearsal }}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
+          if ! timeout 10 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/; do sleep 0.2; done'; then
+            echo "::error title=Rehearsal site did not start::python3 http.server gave no answer on 127.0.0.1:8080 within 10 s; its log:"
+            cat "$RUNNER_TEMP/rehearsal-site.log"
+            exit 1
+          fi
+      - name: Check the deployed environment is healthy
+        timeout-minutes: 5
+        env:
+          SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
+          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+          DEV_PASS: ${{ steps.pass.outputs.pass }}
+        run: node scripts/smoke.ts

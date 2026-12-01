@@ -44,6 +44,9 @@ jobs:
     # (shyden-labs/repo-template#117), never as a repository secret. A pull request rehearses in
     # `dev-rehearsal`, which GitHub creates on first use and which holds nothing.
     environment: ${{ github.event_name == 'pull_request' && 'dev-rehearsal' || 'dev' }}
+    # The address the smoke checks once this job ends (smoke-dev below, shyden-labs/ShyTalk#587).
+    outputs:
+      address: ${{ steps.deploy.outputs.address }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,6 +102,9 @@ jobs:
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
           SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
         run: |
+          # The address smoke-dev checks, written first, so dev is checked after every merge, even one that deploys
+          # nothing (shyden-labs/ShyTalk#587).
+          echo "address=https://dev.shytalk.app" >> "$GITHUB_OUTPUT"
           if ! grep -qE '^(apps/web/|workers/web/|migrations/|packages/environment/|packages/mail/|packages/ui-document/|manifests/|scripts/publish-ui\.ts$|scripts/announce-ui\.ts$|package-lock\.json$|\.github/workflows/deploy-dev\.yml$)' changed-files.txt; then
             echo "Nothing deployable changed, so dev deploys nothing."
             exit 0
@@ -215,3 +221,17 @@ jobs:
             fi
             printf '%s' "${!name}" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put "$name" --env dev || { echo "::error title=deploy-dev failed::the dev $name was not set"; exit 1; }
           done
+
+  # The after-deploy smoke (shyden-labs/ShyTalk#587; Shyden 2026-11-30: "the smoke test happens after the deploy is
+  # completed to ensure that it is healthy"): the last job, against the address the deploy wrote, with CI's DEV pass
+  # (smoke.yml). A failed smoke fails this run, naming each check. It needs the deploy, so it is skipped whenever the
+  # deploy is. A pull request's rehearsal checks the fixture site instead (smoke.yml).
+  smoke-dev:
+    needs: deploy-dev
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke.yml
+    with:
+      environment: ${{ github.event_name == 'pull_request' && 'dev-rehearsal' || 'dev' }}
+      address: ${{ needs.deploy-dev.outputs.address }}
+      rehearsal: ${{ github.event_name == 'pull_request' }}
