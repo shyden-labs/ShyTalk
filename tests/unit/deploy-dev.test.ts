@@ -52,21 +52,22 @@ describe('deploy-dev', () => {
   // 2026-10-28), so the rehearsal is proved before a project copies it. One
   // job only: the pull request rehearsal is this same job (shyden-labs/repo-template#35 AC3), so the
   // condition covers it and its steps cannot drift from the deploy.
-  it('has one job, deploy-dev, skipped in the template itself except to rehearse a pull request', () => {
+  // smoke-dev follows it (shyden-labs/ShyTalk#587), so it is skipped whenever the deploy is.
+  it('has the deploy-dev job, skipped in the template itself except to rehearse a pull request, then the smoke', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
-    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:']);
+    expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:', '  smoke-dev:']);
     expect(jobs.filter((line) => /^ {4}if:/.test(line))).toEqual([
       '    if: ${{ github.repository != shyden-labs/repo-template || github.event_name == pull_request }}',
     ]);
   });
 
   // No other job key may skip it or pass it on failure (`continue-on-error`).
-  it('gives the job no key but its condition, runner, timeout, environment and steps', () => {
-    const keys = topLevel(workflow(), 'jobs')
+  it('gives the deploy job no key but its condition, runner, timeout, environment, address output and steps', () => {
+    const keys = topLevel(topLevel(workflow(), 'jobs'), 'deploy-dev', '  ')
       .split('\n')
       .filter((line) => /^ {4}\S/.test(line))
       .map((line) => line.trim().split(':')[0]);
-    expect(keys).toEqual(['if', 'runs-on', 'timeout-minutes', 'environment', 'steps']);
+    expect(keys).toEqual(['if', 'runs-on', 'timeout-minutes', 'environment', 'outputs', 'steps']);
   });
 
   // The project's own deploy (shyden-labs/ShyTalk#44; decisions 216, 217): the
@@ -241,8 +242,9 @@ describe('deploy-dev', () => {
   // UI scripts never see the private key.
   const ORACLE = ['OCI_TENANCY', 'OCI_USER', 'OCI_FINGERPRINT', 'OCI_PRIVATE_KEY', 'OCI_COMPARTMENT'];
   const SECRETS_STEP = 'Put the Oracle mail secrets';
+  // The deploy job's steps alone, so the smoke-dev job after it is never read as part of its last step.
   const stepNamed = (name: string): string[] => {
-    const lines = topLevel(workflow(), 'jobs').split('\n');
+    const lines = topLevel(topLevel(workflow(), 'jobs'), 'deploy-dev', '  ').split('\n');
     const start = lines.indexOf(`      - name: ${name}`);
     expect(start).toBeGreaterThan(-1);
     const next = lines.findIndex((line, index) => index > start && line.startsWith('      - name: '));

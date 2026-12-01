@@ -221,9 +221,18 @@ describe('the real tree', () => {
 
   it('names no door host under tests/, scripts/ or .github/', () => {
     const hosts = doorHosts(JSON.parse(readFileSync('workers/door/wrangler.json', 'utf8')) as unknown);
+    const devHost = hosts.find((host) => host.startsWith('dev.')) ?? '';
+    expect(devHost).not.toBe('');
     const files = ['tests', 'scripts', '.github']
       .flatMap((root) => filesUnder(root, () => true))
-      .map((path) => ({ path, text: readFileSync(path, 'utf8') }));
+      .map((path) => ({ path, text: readFileSync(path, 'utf8') }))
+      // The one exception: the after-deploy smoke checks DEV through its real door with CI's DEV pass
+      // (shyden-labs/ShyTalk#587 AC1, Shyden 2026-11-30), so the dev deploy hands it that address, on this line alone.
+      .map(({ path, text }) =>
+        path === '.github/workflows/deploy-dev.yml'
+          ? { path, text: text.replace(`          echo "address=https://${devHost}" >> "$GITHUB_OUTPUT"\n`, '') }
+          : { path, text },
+      );
     expect(files.length).toBeGreaterThan(0);
     expect(hostMentions(files, hosts)).toEqual([]);
   });

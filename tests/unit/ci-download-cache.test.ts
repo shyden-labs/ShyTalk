@@ -19,11 +19,13 @@ const DOWNLOADS_FRESH = [
   'check-release-cut.yml:judge-release-cut',
   'ci.yml:sonarcloud',
   'deploy-dev.yml:deploy-dev',
+  'deploy-dev.yml:smoke-dev',
   'deploy-doors.yml:deploy-doors',
   'deploy-release.yml:deploy-release',
   'dev-tail.yml:dev-tail',
   'door-count-trigger.yml:dispatch',
   'door-count.yml:door-count',
+  'smoke.yml:smoke',
   'sonarcloud.yml:sonarcloud',
 ];
 
