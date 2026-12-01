@@ -48,7 +48,10 @@
     "cloudflare": {
       "formdata-node": "6.0.3"
     },
-    "minimatch": "11.0.3"
+    "minimatch": "11.0.10",
+    "miniflare": {
+      "ws": "8.23.1"
+    }
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.28",
