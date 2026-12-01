@@ -1,7 +1,7 @@
 /**
  * The brand look every page wears (shyden-labs/ShyTalk#410; Shyden 2026-11-29: the navy brand look on every page,
  * whatever the visitor's light or dark setting). Read inside the page by the same script on every browser and phone,
- * so the smoke and its iPhone twin judge the same thing.
+ * so the end-to-end suite and its iPhone twin judge the same thing.
  */
 export interface SiteLook {
   /** The page's computed background colour, as `rgb(r, g, b)`. */

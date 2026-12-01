@@ -132,10 +132,10 @@ describe('the real phone steps', () => {
   it('run Playwright on the OnePlus config with the endpoint and address, ending with its exit code', async () => {
     const run = realDeps().playwright('https://test.example', 'http://127.0.0.1:9333');
     const [command, args, options] = vi.mocked(spawn).mock.calls[0] ?? [];
-    expect([command, args]).toEqual(['npx', ['playwright', 'test', '-c', 'tests/smoke/oneplus.config.ts']]);
+    expect([command, args]).toEqual(['npx', ['playwright', 'test', '-c', 'tests/end-to-end/oneplus.config.ts']]);
     expect(options).toMatchObject({
       stdio: 'inherit',
-      env: { SMOKE_CDP_ENDPOINT: 'http://127.0.0.1:9333', PHONE_BASE_URL: 'https://test.example', PATH: process.env['PATH'] },
+      env: { E2E_CDP_ENDPOINT: 'http://127.0.0.1:9333', PHONE_BASE_URL: 'https://test.example', PATH: process.env['PATH'] },
     });
     child.exit(4);
     expect(await run).toBe(4);

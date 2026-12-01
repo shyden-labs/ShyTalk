@@ -1,5 +1,5 @@
 /**
- * What the smoke suite and its iPhone copy share to check the holding page's look (shyden-labs/ShyTalk#273): one
+ * What the end-to-end suite and its iPhone copy share to check the holding page's look (shyden-labs/ShyTalk#273): one
  * check, run inside the browser, that measures the icon, the page's width, the hello bubbles, their motion and the
  * brand fonts, and what each should be at a given width.
  */
@@ -8,7 +8,7 @@ import { HELLOS } from '../../apps/web/src/brand.ts';
 /** The widest page that counts as a phone: it shows five hellos, a wider one all seven. */
 export const PHONE_WIDTH = 600;
 
-/** The width the smoke sets for the phone step where its browser can take one (a desktop browser). */
+/** The width the end-to-end suite sets for the phone step where its browser can take one (a desktop browser). */
 export const NARROW_WIDTH = 360;
 
 /** Each brand font and a word it must draw. */

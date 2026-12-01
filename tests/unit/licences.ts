@@ -46,7 +46,7 @@ export const EXCEPTIONS: Exception[] = [
   },
   {
     name: /^(@axe-core\/playwright|axe-core)$/,
-    reason: 'MPL-2.0; the accessibility check in the CI Playwright smoke (shyden-labs/ShyTalk#53); only tests run it',
+    reason: 'MPL-2.0; the accessibility check in the CI Playwright end-to-end suite (shyden-labs/ShyTalk#53); only tests run it',
   },
   {
     name: /^@img\/sharp-.+$/,

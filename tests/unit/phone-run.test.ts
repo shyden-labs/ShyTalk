@@ -13,7 +13,7 @@ const TEST_ORIGIN = WORKER.env.test.vars.SITE_ORIGIN;
 const PROD_ORIGIN = WORKER.env.prod.vars.SITE_ORIGIN;
 
 /**
- * The phone run (shyden-labs/ShyTalk#112 AC4, AC6): one command runs the smoke
+ * The phone run (shyden-labs/ShyTalk#112 AC4, AC6): one command runs the end-to-end suite
  * suite on the OnePlus (Playwright over adb) and its Appium copy on the iPhone
  * Air, then holds both phones to the CI browsers' total with nothing skipped
  * or failed. Every process and request is stood in here.
@@ -234,31 +234,31 @@ describe('runPhones', () => {
   it('refuses an address that no environment serves, naming it, before touching a phone', async () => {
     const d = deps();
     await expect(runPhones('https://site.example', d)).resolves.toBe(1);
-    expect(d.steps).toEqual(['print phone-smoke: https://site.example is the SITE_ORIGIN of no environment in workers/web/wrangler.json']);
+    expect(d.steps).toEqual(['print phone-e2e: https://site.example is the SITE_ORIGIN of no environment in workers/web/wrangler.json']);
   });
 
   // shyden-labs/ShyTalk#314: DEV's door lets in only a DEV pass, so the run mints a machine pass for DEV's host and
   // both phones' runs send it; DEV, TEST and production ask for no site password any more.
   it('hands a DEV machine pass, minted for the address’s own host, to both phones’ runs (shyden-labs/ShyTalk#314)', async () => {
-    vi.stubEnv('SMOKE_DEV_PASS', undefined);
-    vi.stubEnv('SMOKE_SITE_PASSWORD', undefined);
+    vi.stubEnv('E2E_DEV_PASS', undefined);
+    vi.stubEnv('E2E_SITE_PASSWORD', undefined);
     const host = new URL(DEV_ORIGIN).host;
     const seen: (string | undefined)[] = [];
     const d = deps({
-      playwright: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve(0)),
+      playwright: () => (seen.push(process.env.E2E_DEV_PASS), Promise.resolve(0)),
       readOneplusCounts: () => Promise.resolve({ a: 0 }),
-      cases: [{ title: 'a', run: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve()) }],
+      cases: [{ title: 'a', run: () => (seen.push(process.env.E2E_DEV_PASS), Promise.resolve()) }],
     });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(0);
     expect(seen).toEqual([`pass-for-${host}`, `pass-for-${host}`]);
     expect(d.steps).toContain(`dev pass ${host}`);
-    expect(process.env.SMOKE_SITE_PASSWORD).toBeUndefined();
+    expect(process.env.E2E_SITE_PASSWORD).toBeUndefined();
   });
 
   it.each([TEST_ORIGIN, PROD_ORIGIN])('mints no DEV pass for %s, which has no DEV door (shyden-labs/ShyTalk#314)', async (address) => {
-    vi.stubEnv('SMOKE_DEV_PASS', undefined);
+    vi.stubEnv('E2E_DEV_PASS', undefined);
     const seen: (string | undefined)[] = [];
-    const d = deps({ playwright: () => (seen.push(process.env.SMOKE_DEV_PASS), Promise.resolve(0)) });
+    const d = deps({ playwright: () => (seen.push(process.env.E2E_DEV_PASS), Promise.resolve(0)) });
     await expect(runPhones(address, d)).resolves.toBe(0);
     expect(seen).toEqual([undefined]);
     expect(d.steps.filter((line) => line.startsWith('dev pass'))).toEqual([]);
@@ -268,20 +268,20 @@ describe('runPhones', () => {
   it('fails naming why, before touching a phone, when no DEV pass can be minted (shyden-labs/ShyTalk#314)', async () => {
     const d = deps({ devPass: () => Promise.reject(new Error('machine-pass: refused, x-dev-pass-refused: audience')) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps).toEqual(['mailbox password', 'print phone-smoke: machine-pass: refused, x-dev-pass-refused: audience']);
+    expect(d.steps).toEqual(['mailbox password', 'print phone-e2e: machine-pass: refused, x-dev-pass-refused: audience']);
   });
 
   it('fails naming why, before touching a phone, when the Keychain gives no password', async () => {
     const d = deps({ mailboxPassword: () => Promise.reject(new Error('security: item not found')) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps).toEqual(['print phone-smoke: security: item not found']);
+    expect(d.steps).toEqual(['print phone-e2e: security: item not found']);
   });
 
   it('hands DEV’s roadmap webhook and ShyDesk callback secrets from the Keychain to both phones’ runs on DEV (shyden-labs/ShyTalk#379)', async () => {
-    vi.stubEnv('SMOKE_ROADMAP_WEBHOOK_SECRET', undefined);
-    vi.stubEnv('SMOKE_SHYDESK_CALLBACK_SECRET', undefined);
+    vi.stubEnv('E2E_ROADMAP_WEBHOOK_SECRET', undefined);
+    vi.stubEnv('E2E_SHYDESK_CALLBACK_SECRET', undefined);
     const seen: (string | undefined)[][] = [];
-    const look = () => seen.push([process.env.SMOKE_ROADMAP_WEBHOOK_SECRET, process.env.SMOKE_SHYDESK_CALLBACK_SECRET]);
+    const look = () => seen.push([process.env.E2E_ROADMAP_WEBHOOK_SECRET, process.env.E2E_SHYDESK_CALLBACK_SECRET]);
     const d = deps({
       playwright: () => (look(), Promise.resolve(0)),
       readOneplusCounts: () => Promise.resolve({ a: 0 }),
@@ -297,13 +297,13 @@ describe('runPhones', () => {
   it.each([TEST_ORIGIN, PROD_ORIGIN])(
     'asks the Keychain for none of DEV’s secrets when the run targets %s (shyden-labs/ShyTalk#379)',
     async (address) => {
-      vi.stubEnv('SMOKE_ROADMAP_WEBHOOK_SECRET', undefined);
-      vi.stubEnv('SMOKE_SHYDESK_CALLBACK_SECRET', undefined);
+      vi.stubEnv('E2E_ROADMAP_WEBHOOK_SECRET', undefined);
+      vi.stubEnv('E2E_SHYDESK_CALLBACK_SECRET', undefined);
       const d = deps();
       await expect(runPhones(address, d)).resolves.toBe(0);
       expect(d.steps.filter((line) => line.startsWith('dev secret'))).toEqual([]);
-      expect(process.env.SMOKE_ROADMAP_WEBHOOK_SECRET).toBeUndefined();
-      expect(process.env.SMOKE_SHYDESK_CALLBACK_SECRET).toBeUndefined();
+      expect(process.env.E2E_ROADMAP_WEBHOOK_SECRET).toBeUndefined();
+      expect(process.env.E2E_SHYDESK_CALLBACK_SECRET).toBeUndefined();
     },
   );
 
@@ -313,7 +313,7 @@ describe('runPhones', () => {
     expect(d.steps).toEqual([
       'mailbox password',
       `dev pass ${new URL(DEV_ORIGIN).host}`,
-      "print phone-smoke: DEV's secrets are missing from this Mac's Keychain: shytalk-dev-roadmap-webhook-secret (SMOKE_ROADMAP_WEBHOOK_SECRET), shytalk-dev-shydesk-callback-secret (SMOKE_SHYDESK_CALLBACK_SECRET)",
+      "print phone-e2e: DEV's secrets are missing from this Mac's Keychain: shytalk-dev-roadmap-webhook-secret (E2E_ROADMAP_WEBHOOK_SECRET), shytalk-dev-shydesk-callback-secret (E2E_SHYDESK_CALLBACK_SECRET)",
     ]);
   });
 
@@ -324,7 +324,7 @@ describe('runPhones', () => {
     });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps.at(-1)).toBe(
-      "print phone-smoke: DEV's secrets are missing from this Mac's Keychain: shytalk-dev-shydesk-callback-secret (SMOKE_SHYDESK_CALLBACK_SECRET)",
+      "print phone-e2e: DEV's secrets are missing from this Mac's Keychain: shytalk-dev-shydesk-callback-secret (E2E_SHYDESK_CALLBACK_SECRET)",
     );
     expect(d.steps.some((line) => line.includes('found'))).toBe(false);
   });
@@ -344,7 +344,7 @@ describe('runPhones', () => {
       'read counts',
       'udid',
       'start appium',
-      "print phone-smoke: Appium's full log: test-results/appium.log",
+      "print phone-e2e: Appium's full log: test-results/appium.log",
       'open session UDID-1',
       `page ${DEV_ORIGIN}`,
       'close session s1',
@@ -359,7 +359,7 @@ describe('runPhones', () => {
   it('refuses an address that is not https, before touching a phone', async () => {
     const d = deps();
     await expect(runPhones('http://site.example', d)).resolves.toBe(1);
-    expect(d.steps).toEqual(['print phone-smoke: the address must start with https://, not http://site.example']);
+    expect(d.steps).toEqual(['print phone-e2e: the address must start with https://, not http://site.example']);
   });
 
   it('gives the reason of a case that fails with something other than an Error', async () => {
@@ -367,16 +367,16 @@ describe('runPhones', () => {
     const d = deps({ cases: [{ title: 'a', run: () => Promise.reject('the page went away') }] });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps).toContain('print iphone-air: a FAILED: the page went away');
-    expect(d.steps).toContain('print phone-smoke: iphone-air failed "a": the page went away');
+    expect(d.steps).toContain('print phone-e2e: iphone-air failed "a": the page went away');
   });
 
   it('fails, printing why, when a phone fails a test', async () => {
     const d = deps({ cases: [failing('a', 'no visible navigation')] });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps).toContain('print iphone-air: a FAILED: no visible navigation');
-    expect(d.steps).toContain('print phone-smoke: iphone-air failed "a": no visible navigation');
+    expect(d.steps).toContain('print phone-e2e: iphone-air failed "a": no visible navigation');
     // The iPhone's reason is Appium's last word; its full log holds what led there (shyden-labs/ShyTalk#221).
-    expect(d.steps.at(-1)).toBe("print phone-smoke: the iPhone's failures in Appium's full log: test-results/appium.log");
+    expect(d.steps.at(-1)).toBe("print phone-e2e: the iPhone's failures in Appium's full log: test-results/appium.log");
   });
 
   it('names no Appium log when only the OnePlus failed (shyden-labs/ShyTalk#221)', async () => {
@@ -395,7 +395,7 @@ describe('runPhones', () => {
       'dev secret shytalk-dev-shydesk-callback-secret',
       'forward',
       'unforward',
-      'print phone-smoke: npx not found',
+      'print phone-e2e: npx not found',
     ]);
   });
 
@@ -409,7 +409,7 @@ describe('runPhones', () => {
     expect(d.steps.slice(-3)).toEqual([
       'close session s1',
       'stop appium',
-      "print phone-smoke: Safari went away (Appium's full log: test-results/appium.log)",
+      "print phone-e2e: Safari went away (Appium's full log: test-results/appium.log)",
     ]);
   });
 
@@ -418,7 +418,7 @@ describe('runPhones', () => {
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
     expect(d.steps.slice(-2)).toEqual([
       'stop appium',
-      "print phone-smoke: WebDriverAgent did not start (Appium's full log: test-results/appium.log)",
+      "print phone-e2e: WebDriverAgent did not start (Appium's full log: test-results/appium.log)",
     ]);
     expect(d.steps.some((s) => s.startsWith('close session'))).toBe(false);
   });
@@ -426,19 +426,19 @@ describe('runPhones', () => {
   it('fails when the OnePlus run itself failed, even if its report reads clean', async () => {
     const d = deps({ playwright: () => Promise.resolve(1) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps).toContain('print phone-smoke: Playwright exited 1 on the OnePlus');
+    expect(d.steps).toContain('print phone-e2e: Playwright exited 1 on the OnePlus');
   });
 
   it('fails naming the test when the iPhone ran a different number of checks than the OnePlus (shyden-labs/ShyTalk#180)', async () => {
     const d = deps({ cases: [checking('a', 1)] });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps).toContain('print phone-smoke: "a" ran different numbers of assertions: oneplus 2, iphone-air 1');
+    expect(d.steps).toContain('print phone-e2e: "a" ran different numbers of assertions: oneplus 2, iphone-air 1');
   });
 
   it('fails naming why when the OnePlus counts cannot be read', async () => {
     const d = deps({ readOneplusCounts: () => Promise.reject(new Error('ENOENT: phone-oneplus-assertions.json')) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps.at(-1)).toBe('print phone-smoke: ENOENT: phone-oneplus-assertions.json');
+    expect(d.steps.at(-1)).toBe('print phone-e2e: ENOENT: phone-oneplus-assertions.json');
   });
 
   it('runs the iPhone cases against the address it was given, with no password in it (shyden-labs/ShyTalk#262)', async () => {

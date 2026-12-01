@@ -1,5 +1,5 @@
 /**
- * What the roadmap page's smoke and its iPhone copy share (shyden-labs/ShyTalk#321 AC3): the words they expect,
+ * What the roadmap page's end-to-end test and its iPhone copy share (shyden-labs/ShyTalk#321 AC3): the words they expect,
  * worded from the page's own lines, and the signed GitHub delivery that asks the roadmap to read the board afresh.
  */
 import { createHmac } from 'node:crypto';

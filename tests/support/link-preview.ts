@@ -1,5 +1,5 @@
 /**
- * What the smoke suite and its iPhone copy share to check link previews (shyden-labs/ShyTalk#198): the page files the
+ * What the end-to-end suite and its iPhone copy share to check link previews (shyden-labs/ShyTalk#198): the page files the
  * site is built from, the origin the build wrote into each page's addresses, and one check, run inside the browser,
  * that reads a page the way Facebook, WhatsApp and X do (its HTML as served, no scripts run) and loads its picture.
  */

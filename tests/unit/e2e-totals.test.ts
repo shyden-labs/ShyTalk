@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { assertionTotals, smokeTotals } from '../../scripts/smoke-totals.ts';
+import { assertionTotals, e2eTotals } from '../../scripts/e2e-totals.ts';
 
 type Status = 'expected' | 'unexpected' | 'flaky' | 'skipped';
 
@@ -13,18 +13,18 @@ function spec(title: string, runs: Record<string, Status>) {
 /** The same status on every target. */
 const everywhere = (status: Status) => ({ chromium: status, firefox: status, webkit: status });
 
-describe('smokeTotals: each target total', () => {
+describe('e2eTotals: each target total', () => {
   it('prints every target with its total and skips, and finds nothing wrong when all agree', () => {
     const report = { suites: [{ title: 'site.spec.ts', specs: [spec('a', everywhere('expected')), spec('b', everywhere('expected'))] }] };
-    expect(smokeTotals(report, TARGETS)).toEqual({
+    expect(e2eTotals(report, TARGETS)).toEqual({
       lines: ['chromium: 2 tests, 0 skipped', 'firefox: 2 tests, 0 skipped', 'webkit: 2 tests, 0 skipped'],
       errors: [],
     });
   });
 
-  it('counts failed and flaky results too: the smoke step reports those itself', () => {
+  it('counts failed and flaky results too: the end-to-end suite step reports those itself', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', everywhere('unexpected')), spec('b', everywhere('flaky'))] }] };
-    expect(smokeTotals(report, TARGETS)).toEqual({
+    expect(e2eTotals(report, TARGETS)).toEqual({
       lines: ['chromium: 2 tests, 0 skipped', 'firefox: 2 tests, 0 skipped', 'webkit: 2 tests, 0 skipped'],
       errors: [],
     });
@@ -37,7 +37,7 @@ describe('smokeTotals: each target total', () => {
         { title: 'g', specs: [spec('b', everywhere('expected'))] },
       ],
     };
-    expect(smokeTotals(report, TARGETS).lines).toEqual([
+    expect(e2eTotals(report, TARGETS).lines).toEqual([
       'chromium: 2 tests, 0 skipped',
       'firefox: 2 tests, 0 skipped',
       'webkit: 2 tests, 0 skipped',
@@ -45,12 +45,12 @@ describe('smokeTotals: each target total', () => {
   });
 });
 
-describe('smokeTotals: faults', () => {
+describe('e2eTotals: faults', () => {
   it('fails when the totals differ, naming each target and its total', () => {
     const report = {
       suites: [{ title: 'f', specs: [spec('a', everywhere('expected')), spec('b', { chromium: 'expected', firefox: 'expected' })] }],
     };
-    expect(smokeTotals(report, TARGETS).errors).toContain('the totals differ: chromium 2, firefox 2, webkit 1');
+    expect(e2eTotals(report, TARGETS).errors).toContain('the totals differ: chromium 2, firefox 2, webkit 1');
   });
 
   it('fails on a test skipped on one target, naming the target and the test', () => {
@@ -62,39 +62,39 @@ describe('smokeTotals: faults', () => {
         },
       ],
     };
-    expect(smokeTotals(report, TARGETS)).toEqual({
+    expect(e2eTotals(report, TARGETS)).toEqual({
       lines: ['chromium: 2 tests, 0 skipped', 'firefox: 2 tests, 0 skipped', 'webkit: 2 tests, 1 skipped'],
       errors: ['webkit skipped "b"'],
     });
   });
 
   it('fails on every target that ran no tests', () => {
-    expect(smokeTotals({ suites: [] }, TARGETS).errors).toEqual(['chromium ran no tests', 'firefox ran no tests', 'webkit ran no tests']);
+    expect(e2eTotals({ suites: [] }, TARGETS).errors).toEqual(['chromium ran no tests', 'firefox ran no tests', 'webkit ran no tests']);
   });
 
   it('names a missing target before the totals that differ because of it', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', { chromium: 'expected', firefox: 'expected' })] }] };
-    expect(smokeTotals(report, TARGETS).errors).toEqual(['webkit ran no tests', 'the totals differ: chromium 1, firefox 1, webkit 0']);
+    expect(e2eTotals(report, TARGETS).errors).toEqual(['webkit ran no tests', 'the totals differ: chromium 1, firefox 1, webkit 0']);
   });
 
   it('fails on a project that is not a listed target', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', { ...everywhere('expected'), edge: 'expected' })] }] };
-    expect(smokeTotals(report, TARGETS).errors).toEqual(['edge ran but is not a listed target']);
+    expect(e2eTotals(report, TARGETS).errors).toEqual(['edge ran but is not a listed target']);
   });
 });
 
-describe('smokeTotals: the phones against the CI browsers’ total (shyden-labs/ShyTalk#112)', () => {
+describe('e2eTotals: the phones against the CI browsers’ total (shyden-labs/ShyTalk#112)', () => {
   const PHONES = ['oneplus', 'iphone-air'] as const;
   const onPhones = (status: Status) => ({ oneplus: status, 'iphone-air': status });
 
   it('finds nothing wrong when every phone ran the CI total', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', onPhones('expected')), spec('b', onPhones('expected'))] }] };
-    expect(smokeTotals(report, PHONES, 2).errors).toEqual([]);
+    expect(e2eTotals(report, PHONES, 2).errors).toEqual([]);
   });
 
   it('fails when the phones agree with each other but not with the CI total, naming each', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', onPhones('expected'))] }] };
-    expect(smokeTotals(report, PHONES, 2).errors).toEqual([
+    expect(e2eTotals(report, PHONES, 2).errors).toEqual([
       'oneplus ran 1 tests, the CI browsers each run 2',
       'iphone-air ran 1 tests, the CI browsers each run 2',
     ]);
@@ -102,8 +102,8 @@ describe('smokeTotals: the phones against the CI browsers’ total (shyden-labs/
 
   it('names only the phone that differs from the CI total', () => {
     const report = { suites: [{ title: 'f', specs: [spec('a', onPhones('expected')), spec('b', { oneplus: 'expected' })] }] };
-    expect(smokeTotals(report, PHONES, 2).errors).toContain('iphone-air ran 1 tests, the CI browsers each run 2');
-    expect(smokeTotals(report, PHONES, 2).errors).not.toContain('oneplus ran 2 tests, the CI browsers each run 2');
+    expect(e2eTotals(report, PHONES, 2).errors).toContain('iphone-air ran 1 tests, the CI browsers each run 2');
+    expect(e2eTotals(report, PHONES, 2).errors).not.toContain('oneplus ran 2 tests, the CI browsers each run 2');
   });
 });
 

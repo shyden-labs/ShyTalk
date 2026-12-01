@@ -1,11 +1,11 @@
 /**
- * The CI smoke's stand-in for GitHub's API (shyden-labs/ShyTalk#321 AC3), as mail-stand-in.ts stands in for Oracle:
+ * The CI end-to-end suite's stand-in for GitHub's API (shyden-labs/ShyTalk#321 AC3), as mail-stand-in.ts stands in for Oracle:
  * the roadmap's Durable Object reads ShyTalk Stories from it through the Worker's real code, its App's real JWT
- * included, when the smoke points `ROADMAP_GITHUB_API` here. It gives an installation token and the board page by
+ * included, when the end-to-end suite points `ROADMAP_GITHUB_API` here. It gives an installation token and the board page by
  * page, from one real read recorded with the roadmap's own query (github-board.json, 25 Nov 2026: two pages, 181
  * issues, 11 epics).
  *
- *   node tests/smoke/github-stand-in.ts <port>
+ *   node tests/end-to-end/github-stand-in.ts <port>
  */
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';

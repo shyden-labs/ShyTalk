@@ -15,12 +15,12 @@ vi.mock('node:http', () => ({
 }));
 const argv = process.argv;
 process.argv = [...argv.slice(0, 2), '8790'];
-await import('../smoke/github-stand-in.ts');
+await import('../end-to-end/github-stand-in.ts');
 process.argv = argv;
 const listened = listen.mock.calls.slice();
 
 /** The recorded board read the stand-in serves (shyden-labs/ShyTalk#321). */
-const PAGES = JSON.parse(readFileSync('tests/smoke/github-board.json', 'utf8')) as {
+const PAGES = JSON.parse(readFileSync('tests/end-to-end/github-board.json', 'utf8')) as {
   data: { node: { title: string; items: { pageInfo: { endCursor: string | null } } } };
 }[];
 

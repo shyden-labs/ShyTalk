@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import AssertionCounts, { type CountedStep, type CountedTest } from '../smoke/assertion-counts.ts';
+import AssertionCounts, { type CountedStep, type CountedTest } from '../end-to-end/assertion-counts.ts';
 
 /**
- * The smoke's assertion counter (shyden-labs/ShyTalk#180 AC4, AC7): from the
+ * The end-to-end suite's assertion counter (shyden-labs/ShyTalk#180 AC4, AC7): from the
  * runner's own step events it counts, per target and test, every assertion
  * that ran, so a merge can show none was lost and each target ran the same.
  */

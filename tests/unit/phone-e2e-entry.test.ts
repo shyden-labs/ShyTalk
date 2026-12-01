@@ -13,7 +13,7 @@ async function entry(args: string[], code: number): Promise<number | string | nu
   vi.mocked(runPhones).mockResolvedValue(code);
   process.argv = [...argv.slice(0, 2), ...args];
   vi.resetModules();
-  await import('../phones/phone-smoke.ts');
+  await import('../phones/phone-e2e.ts');
   const set = process.exitCode;
   process.exitCode = undefined;
   return set;

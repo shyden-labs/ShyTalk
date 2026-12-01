@@ -15,7 +15,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { FULL_NAME_WIDTH, MENU_LIVE, nextLocale, wantedLive, type MenuLive } from '../support/language-menu.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
-import { SMOKE_APPEAL_TOKEN, SMOKE_TICKET_TOKEN, builtShydeskOrigin } from '../support/support-page.ts';
+import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN, builtShydeskOrigin } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { HOLDING_FACTS, BRAND_FONTS, NARROW_WIDTH, PHONE_WIDTH, wantedFacts, type HoldingFacts } from '../support/holding-facts.ts';
 import { LEGAL_DOCS, legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
@@ -23,7 +23,7 @@ import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
-import { smokeShydeskSecret, smokeWebhookSecret } from './targets.ts';
+import { e2eShydeskSecret, e2eWebhookSecret } from './targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
@@ -32,7 +32,7 @@ import { pageWords } from '../../apps/web/src/roadmap/words.ts';
  * The run's DEV pass (shyden-labs/ShyTalk#314), for the one check that fetches with no cookie: DEV's door lets in only a
  * pass, which that fetch then carries in the door's header. Empty where the run gives none (CI's local site, TEST, PROD).
  */
-const devPass = process.env.SMOKE_DEV_PASS ?? '';
+const devPass = process.env.E2E_DEV_PASS ?? '';
 const DOOR_PASS = devPass === '' ? {} : { 'x-dev-pass': devPass };
 
 const LANGUAGES = [
@@ -523,7 +523,7 @@ test(
 /**
  * The roadmap's live board (shyden-labs/ShyTalk#321 AC3), once per browser: an open page takes each fresh board read
  * as it comes, with no reload. A signed delivery for ShyTalk's board asks for the read, as GitHub's webhook does; on
- * CI the board is the stand-in's (tests/smoke/github-stand-in.ts), on the phones DEV's own. A real board edit reaching
+ * CI the board is the stand-in's (tests/end-to-end/github-stand-in.ts), on the phones DEV's own. A real board edit reaching
  * an open page within 10 s is measured by hand (AC5).
  */
 test('the roadmap page takes a fresh board read on its own, with no reload', async ({ page, request }) => {
@@ -551,7 +551,7 @@ test('the roadmap page takes a fresh board read on its own, with no reload', asy
   await page.evaluate(() => {
     (window as { notReloaded?: boolean }).notReloaded = true;
   });
-  const { body, headers } = boardDelivery(smokeWebhookSecret());
+  const { body, headers } = boardDelivery(e2eWebhookSecret());
   const answer = await request.post('/hooks/github', { data: body, headers });
   expect(answer.status()).toBe(202);
   expect(await answer.json()).toEqual({ state: 'reading' });
@@ -585,18 +585,18 @@ test.describe('in a Thai browser', () => {
     page,
   }) => {
     const refusals = cspRefusals(page);
-    const response = await page.goto(`${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`, { waitUntil: 'load' });
+    const response = await page.goto(`${TICKET_PATH}#t=${E2E_TICKET_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="ticket"]');
     await expect.soft(piece).toHaveCount(1);
     const shown = await page.locator('html').getAttribute('lang');
     const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
     const address = new URL(page.url());
-    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${SMOKE_TICKET_TOKEN}`);
+    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${E2E_TICKET_TOKEN}`);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.ticketTitle'));
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
-    await menuKeepsToken(page, locale, TICKET_PATH, `#t=${SMOKE_TICKET_TOKEN}`, 'ticket');
+    await menuKeepsToken(page, locale, TICKET_PATH, `#t=${E2E_TICKET_TOKEN}`, 'ticket');
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     expect(refusals).toEqual([]);
@@ -610,14 +610,14 @@ test.describe('in a Thai browser', () => {
     page,
   }) => {
     const refusals = cspRefusals(page);
-    const response = await page.goto(`${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`, { waitUntil: 'load' });
+    const response = await page.goto(`${APPEAL_PATH}#appeal=${E2E_APPEAL_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="appeal"]');
     await expect.soft(piece).toHaveCount(1);
     const shown = await page.locator('html').getAttribute('lang');
     const locale = LOCALES.find((each) => langTag(each) === shown) ?? 'en';
     const address = new URL(page.url());
-    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${SMOKE_APPEAL_TOKEN}`);
+    expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${E2E_APPEAL_TOKEN}`);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.appealTitle'));
     for (const line of ['appealIntro', 'englishForm']) {
       const statement = page.locator(`[data-line="${line}"]`);
@@ -627,7 +627,7 @@ test.describe('in a Thai browser', () => {
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${SMOKE_APPEAL_TOKEN}`, 'appeal');
+    await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${E2E_APPEAL_TOKEN}`, 'appeal');
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     expect(refusals).toEqual([]);
@@ -646,7 +646,7 @@ test('applying and following the mailed link confirms the address', async ({ pag
   const { subject, confirmLink } = await mailbox.mail();
   expect(subject).toBe(t('en', 'closedTesting.mailSubject'));
 
-  // The Worker builds the link from its own SITE_ORIGIN; the CI smoke serves the same path locally.
+  // The Worker builds the link from its own SITE_ORIGIN; the CI end-to-end suite serves the same path locally.
   const { pathname, search } = new URL(confirmLink);
   await page.goto(`${pathname}${search}`, { waitUntil: 'load' });
   await page.getByRole('button', { name: t('en', 'closedTesting.confirmButton') }).click();
@@ -770,7 +770,7 @@ test('joining with the mailed code and an authenticator app, then signing back i
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };
-  const suspension = suspensionDelivery(smokeShydeskSecret(), userId, Math.floor(Date.now() / 1000));
+  const suspension = suspensionDelivery(e2eShydeskSecret(), userId, Math.floor(Date.now() / 1000));
   const delivered = await page.request.post('/api/shydesk/callback', { data: suspension.body, headers: suspension.headers });
   expect(delivered.status()).toBe(200);
   await page.goto('/sign-in', { waitUntil: 'load' });

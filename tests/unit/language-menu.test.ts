@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { FULL_NAME_WIDTH, nextLocale, wantedLive } from '../support/language-menu.ts';
 
-/** The smoke's expectations for the language menu as drawn (shyden-labs/ShyTalk#332). */
+/** The end-to-end suite's expectations for the language menu as drawn (shyden-labs/ShyTalk#332). */
 describe('wantedLive', () => {
   it('wants the short name below the full-name width, shut with no entries measured', () => {
     expect(wantedLive('id', FULL_NAME_WIDTH - 1, false)).toEqual({

@@ -92,12 +92,12 @@ jobs:
       - if: steps.classify.outputs.scope != 'docs-only'
         run: npm run test:coverage
 
-  # The site smoke (shyden-labs/ShyTalk#51 AC4): the built pages served by the
+  # The site end-to-end suite (shyden-labs/ShyTalk#51 AC4): the built pages served by the
   # real web Worker under `wrangler dev` as DEV, behind the door with a fresh
   # secret per run; each language's home 200 and 404 404, in its language,
-  # with no CSP refusal (playwright.config.ts, tests/smoke/), on Chromium,
+  # with no CSP refusal (playwright.config.ts, tests/end-to-end/), on Chromium,
   # Firefox, WebKit (shyden-labs/ShyTalk#109) and Edge (shyden-labs/ShyTalk#239).
-  web-smoke:
+  web-e2e:
     # Read-only, so it may restore downloads from the cache (global rule 2026-11-26; shyden-labs/ShyTalk#375).
     permissions:
       contents: read
@@ -111,7 +111,7 @@ jobs:
       # Pinned by digest as well as tag: a tag can be repointed, a digest cannot (global rule 2026-11-26;
       # shyden-labs/ShyTalk#375). The digest is read from mcr.microsoft.com for the tag when Playwright moves.
       image: mcr.microsoft.com/playwright:v1.65.1-resolute@sha256:dcf385f7a31aa1cbb0a7a0c97a539142bf70480b661f89f26a774ec1fe2edd1d
-    # Built for dev, so each page's preview names the dev origin, and the smoke checks it (shyden-labs/ShyTalk#198).
+    # Built for dev, so each page's preview names the dev origin, and the end-to-end suite checks it (shyden-labs/ShyTalk#198).
     env:
       SITE_ENVIRONMENT: dev
     steps:
@@ -199,7 +199,7 @@ jobs:
         run: npm run build:web
       # Firefox refuses to launch as root with another user's HOME, and the runner sets its own HOME for every
       # step (over the container's), so root gets its own here (shyden-labs/ShyTalk#239).
-      - name: Smoke
+      - name: End-to-end
         if: steps.classify.outputs.scope != 'docs-only'
         env:
           WRANGLER_SEND_METRICS: 'false'
@@ -207,20 +207,20 @@ jobs:
           # Each browser's own output in the log, so a browser that closes mid-test says why (shyden-labs/ShyTalk#321).
           DEBUG: 'pw:browser'
         run: |
-          SMOKE_DOOR_SECRET=$(openssl rand -hex 32)
-          export SMOKE_DOOR_SECRET
-          npm run test:smoke
+          E2E_DOOR_SECRET=$(openssl rand -hex 32)
+          export E2E_DOOR_SECRET
+          npm run test:e2e
       # One suite, run unchanged on every target (shyden-labs/ShyTalk#109): the package's one-suite prints
       # each browser's total and fails on any difference, skip, unlisted run or untagged group-only test.
-      # Both steps run after a red smoke too, so the totals always print.
+      # Both steps run after a red end-to-end suite too, so the totals always print.
       # The shared package's checks (shyden-labs/ShyTalk#239) need the tests listed per browser; listing
       # starts no server, but the config refuses to load without its door secret, so a placeholder is given.
       - name: List the tests each browser should run
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
-        run: SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json
+        run: E2E_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/end-to-end --list --reporter=json > test-results/e2e-list.json
       - name: One-suite checks over the desktop browsers
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
-        run: node_modules/.bin/one-suite --group desktop=chromium,firefox,webkit,msedge --list test-results/smoke-list.json --report test-results/smoke-report.json --assertions test-results/smoke-assertions.json
+        run: node_modules/.bin/one-suite --group desktop=chromium,firefox,webkit,msedge --list test-results/e2e-list.json --report test-results/e2e-report.json --assertions test-results/e2e-assertions.json
 
   # The integration suite (shyden-labs/ShyTalk#59, decision 230: a required
   # check): tests under tests/integration against Cloudflare's own local

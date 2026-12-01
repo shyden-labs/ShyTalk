@@ -53,7 +53,7 @@ describe('deploy-dev', () => {
   // job only: the pull request rehearsal is this same job (shyden-labs/repo-template#35 AC3), so the
   // condition covers it and its steps cannot drift from the deploy.
   // smoke-dev follows it (shyden-labs/ShyTalk#587), so it is skipped whenever the deploy is.
-  it('has the deploy-dev job, skipped in the template itself except to rehearse a pull request, then the smoke', () => {
+  it('has the deploy-dev job, skipped in the template itself except to rehearse a pull request, then the end-to-end suite', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
     expect(jobs.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-dev:', '  smoke-dev:']);
     expect(jobs.filter((line) => /^ {4}if:/.test(line))).toEqual([

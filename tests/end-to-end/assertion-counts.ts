@@ -4,7 +4,7 @@
  * written as JSON `{ target: { test title: count } }`. The tries an
  * `expect.poll` or `toPass` makes are steps nested inside its own `expect`
  * step, and are not counted, so each target counts the same for the same test.
- * `scripts/smoke-totals.ts` compares the counts across targets.
+ * `scripts/e2e-totals.ts` compares the counts across targets.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
