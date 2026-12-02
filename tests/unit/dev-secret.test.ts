@@ -50,14 +50,14 @@ function stand(options: { stdin?: string; githubFails?: boolean; keychainFails?:
 describe('the list of DEV secrets this Mac needs', () => {
   it('names each secret with its Keychain service', () => {
     expect(MAC_DEV_SECRETS).toEqual([
-      { name: 'ROADMAP_WEBHOOK_SECRET', keychain: 'shytalk-dev-roadmap-webhook-secret', smoke: 'SMOKE_ROADMAP_WEBHOOK_SECRET' },
-      { name: 'SHYDESK_CALLBACK_SECRET', keychain: 'shytalk-dev-shydesk-callback-secret', smoke: 'SMOKE_SHYDESK_CALLBACK_SECRET' },
+      { name: 'ROADMAP_WEBHOOK_SECRET', keychain: 'shytalk-dev-roadmap-webhook-secret', e2e: 'E2E_ROADMAP_WEBHOOK_SECRET' },
+      { name: 'SHYDESK_CALLBACK_SECRET', keychain: 'shytalk-dev-shydesk-callback-secret', e2e: 'E2E_SHYDESK_CALLBACK_SECRET' },
       { name: 'DEV_ACCESS_CLIENT_ID', keychain: 'shytalk-ci-dev-access-client-id' },
       { name: 'DEV_ACCESS_CLIENT_SECRET', keychain: 'shytalk-ci-dev-access-client-secret' },
     ]);
   });
 
-  it('is the list the phone run gives its smoke variables from', () => {
+  it('is the list the phone run gives its end-to-end suite variables from', () => {
     expect(DEV_SECRETS).toBe(MAC_DEV_SECRETS);
   });
 });

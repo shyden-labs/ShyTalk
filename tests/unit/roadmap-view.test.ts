@@ -316,7 +316,7 @@ describe('the typing bubble keeps clear', () => {
     return { typing: { left: x - 26, top: y - 14, right: x + 26, bottom: y + 14 }, others };
   }
   // A gap of 4 around each bubble and label: Firefox's boxes take in half of each outline, so pieces drawn edge to edge
-  // overlapped there (shyden-labs/ShyTalk#364, web-smoke on Firefox).
+  // overlapped there (shyden-labs/ShyTalk#364, web-e2e on Firefox).
   const GAP = 4;
   const touches = (a: Box, b: Box): boolean =>
     a.left < b.right + GAP && b.left - GAP < a.right && a.top < b.bottom + GAP && b.top - GAP < a.bottom;
@@ -420,7 +420,7 @@ describe('the faint hellos keep clear', () => {
   type Box = { left: number; top: number; right: number; bottom: number };
   const n = (text: string | undefined): number => Number(text);
   // A gap of 4 around each bubble and label: Firefox's boxes take in half of each outline, so pieces drawn edge to edge
-  // overlapped there (shyden-labs/ShyTalk#364, web-smoke on Firefox).
+  // overlapped there (shyden-labs/ShyTalk#364, web-e2e on Firefox).
   const GAP = 4;
   const touches = (a: Box, b: Box): boolean =>
     a.left < b.right + GAP && b.left - GAP < a.right && a.top < b.bottom + GAP && b.top - GAP < a.bottom;

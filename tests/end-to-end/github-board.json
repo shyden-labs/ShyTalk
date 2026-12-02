@@ -1273,7 +1273,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 112,
-                "title": "The website's smoke suite runs on the OnePlus and the iPhone Air over USB",
+                "title": "The website's end-to-end suite runs on the OnePlus and the iPhone Air over USB",
                 "state": "CLOSED",
                 "stateReason": "COMPLETED",
                 "createdAt": "2026-11-05T14:34:56Z",
@@ -1579,7 +1579,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 151,
-                "title": "The smoke suite's repeated page visits become one journey each",
+                "title": "the end-to-end suite's repeated page visits become one journey each",
                 "state": "CLOSED",
                 "stateReason": "COMPLETED",
                 "createdAt": "2026-11-08T18:15:48Z",
@@ -2119,7 +2119,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 234,
-                "title": "The smoke suite runs on an iPad in the iOS Simulator, with the same total as the phones",
+                "title": "the end-to-end suite runs on an iPad in the iOS Simulator, with the same total as the phones",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-17T00:10:22Z",
@@ -2136,7 +2136,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 235,
-                "title": "The smoke suite runs on the iPhone Duo folded in the iOS Simulator, with the same total as the phones",
+                "title": "the end-to-end suite runs on the iPhone Duo folded in the iOS Simulator, with the same total as the phones",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-17T00:10:31Z",
@@ -2153,7 +2153,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 236,
-                "title": "The smoke suite runs on the iPhone Duo unfolded in the iOS Simulator, with the same total as the phones",
+                "title": "the end-to-end suite runs on the iPhone Duo unfolded in the iOS Simulator, with the same total as the phones",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-17T00:10:41Z",
@@ -2170,7 +2170,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 237,
-                "title": "The smoke suite runs on an Android tablet and foldable in the Android emulator, with the same total as the phones",
+                "title": "the end-to-end suite runs on an Android tablet and foldable in the Android emulator, with the same total as the phones",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-17T00:10:51Z",
@@ -2510,7 +2510,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 281,
-                "title": "The smoke job's browser install never waits on a slow package mirror",
+                "title": "The end-to-end suite job's browser install never waits on a slow package mirror",
                 "state": "CLOSED",
                 "stateReason": "COMPLETED",
                 "createdAt": "2026-11-18T07:25:34Z",
@@ -2527,7 +2527,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 283,
-                "title": "A pull request into develop cannot merge until the desktop browser smoke has passed",
+                "title": "A pull request into develop cannot merge until the desktop browser end-to-end suite has passed",
                 "state": "CLOSED",
                 "stateReason": "COMPLETED",
                 "createdAt": "2026-11-18T15:00:19Z",
@@ -2697,7 +2697,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 316,
-                "title": "The web smoke run's local server prints no TLS handshake errors",
+                "title": "The web end-to-end run's local server prints no TLS handshake errors",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-22T13:47:45Z",
@@ -3088,7 +3088,7 @@
               "content": {
                 "__typename": "Issue",
                 "number": 355,
-                "title": "iPhone copy: the home and link-preview cases end with the same hard check as the smoke",
+                "title": "iPhone copy: the home and link-preview cases end with the same hard check as the end-to-end suite",
                 "state": "OPEN",
                 "stateReason": null,
                 "createdAt": "2026-11-24T23:55:42Z",

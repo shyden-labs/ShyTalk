@@ -50,7 +50,7 @@ const allSpecs = (suites: Suite[]): Spec[] => suites.flatMap((suite) => [...(sui
  * `expected`, for the phones (shyden-labs/ShyTalk#112), is the total each CI
  * browser runs: a phone that ran any other number fails, named.
  */
-export function smokeTotals(report: Report, targets: readonly string[], expected?: number): { lines: string[]; errors: string[] } {
+export function e2eTotals(report: Report, targets: readonly string[], expected?: number): { lines: string[]; errors: string[] } {
   const results = allSpecs(report.suites).flatMap((spec) => spec.tests.map((result) => ({ ...result, title: spec.title })));
   const perTarget = targets.map((target) => {
     const mine = results.filter((result) => result.projectName === target);

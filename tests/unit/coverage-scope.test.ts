@@ -37,7 +37,7 @@ function sourceFiles(dir = '.', prefix = ''): string[] {
 const LEFT_OUT: [RegExp, string][] = [
   [/^tests\/unit\//, 'the unit tests themselves'],
   [/\.(?:test|spec)\.ts$/, 'the tests themselves, in every suite'],
-  [/^tests\/smoke\/[a-z]+\.config\.ts$/, 'Playwright configuration, run by Playwright'],
+  [/^tests\/end-to-end\/[a-z]+\.config\.ts$/, 'Playwright configuration, run by Playwright'],
   [/^tests\/integration\//, 'the integration suite and its helpers, which no unit test runs and CI runs whole'],
   [/\.d\.ts$/, 'type declarations, which hold no code'],
   [/^(?:vitest\.[a-z]+\.config\.ts|eslint\.config\.js|apps\/web\/astro\.config\.mjs)$/, 'tool configuration, run by the tools'],
@@ -56,7 +56,7 @@ describe('the coverage figure', () => {
     },
   );
 
-  it.each(['tests/phones/run.ts', 'tests/support/totp.ts', 'tests/smoke/targets.ts', 'tests/setup/files.ts'])(
+  it.each(['tests/phones/run.ts', 'tests/support/totp.ts', 'tests/end-to-end/targets.ts', 'tests/setup/files.ts'])(
     'measures %s, a test helper with unit tests (shyden-labs/ShyTalk#211)',
     (file) => {
       expect(measured(file)).toBe(true);
@@ -65,8 +65,8 @@ describe('the coverage figure', () => {
 
   it.each([
     'tests/unit/x.test.ts',
-    'tests/smoke/site.spec.ts',
-    'tests/smoke/playwright.config.ts',
+    'tests/end-to-end/site.spec.ts',
+    'tests/end-to-end/playwright.config.ts',
     'tests/integration/d1.ts',
     'types/globals.d.ts',
     'vitest.unit.config.ts',

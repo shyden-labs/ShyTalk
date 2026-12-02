@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
-import { shydeskCallbackSecret, smokeShydeskSecret } from '../smoke/targets.ts';
+import { shydeskCallbackSecret, e2eShydeskSecret } from '../end-to-end/targets.ts';
 
 /**
  * The ShyDesk suspension the sign-in journeys deliver (shyden-labs/ShyTalk#343 AC2): signed as ShyDesk signs it, with
@@ -30,19 +30,19 @@ describe('suspensionDelivery', () => {
 
 describe('shydeskCallbackSecret', () => {
   it('is the hex SHA-256 of the run’s door secret under its own label', () => {
-    const wanted = createHash('sha256').update('shytalk-smoke-shydesk-callback:door-1').digest('hex');
+    const wanted = createHash('sha256').update('shytalk-e2e-shydesk-callback:door-1').digest('hex');
     expect(shydeskCallbackSecret('door-1')).toBe(wanted);
     expect(shydeskCallbackSecret('door-2')).not.toBe(wanted);
   });
 });
 
-describe('smokeShydeskSecret', () => {
+describe('e2eShydeskSecret', () => {
   it('takes the phone run’s secret first, else makes the CI run’s from its door secret', () => {
-    expect(smokeShydeskSecret({ SMOKE_SHYDESK_CALLBACK_SECRET: 'dev-secret', SMOKE_DOOR_SECRET: 'door-1' })).toBe('dev-secret');
-    expect(smokeShydeskSecret({ SMOKE_SHYDESK_CALLBACK_SECRET: '', SMOKE_DOOR_SECRET: 'door-1' })).toBe(shydeskCallbackSecret('door-1'));
+    expect(e2eShydeskSecret({ E2E_SHYDESK_CALLBACK_SECRET: 'dev-secret', E2E_DOOR_SECRET: 'door-1' })).toBe('dev-secret');
+    expect(e2eShydeskSecret({ E2E_SHYDESK_CALLBACK_SECRET: '', E2E_DOOR_SECRET: 'door-1' })).toBe(shydeskCallbackSecret('door-1'));
   });
 
   it('fails naming both when neither is set', () => {
-    expect(() => smokeShydeskSecret({})).toThrow(/SMOKE_SHYDESK_CALLBACK_SECRET.*SMOKE_DOOR_SECRET/u);
+    expect(() => e2eShydeskSecret({})).toThrow(/E2E_SHYDESK_CALLBACK_SECRET.*E2E_DOOR_SECRET/u);
   });
 });

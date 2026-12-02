@@ -94,7 +94,7 @@ describe('mailEndpoint', () => {
   });
 });
 
-describe('the CI smoke’s stand-in for Oracle (MAIL_ENDPOINT)', () => {
+describe('the CI end-to-end suite’s stand-in for Oracle (MAIL_ENDPOINT)', () => {
   const STAND_IN = 'http://127.0.0.1:8788/submit';
 
   it.each(['dev', 'test'] as const)('%s posts to it when it is set', async (name) => {

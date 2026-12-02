@@ -5,7 +5,7 @@ import * as web from '../../workers/web/src/index.ts';
 /**
  * The Workers runtime treats every named export of a Worker's main module as
  * an entrypoint and refuses to start if one is not a handler or class
- * (`Incorrect type for map entry`, shyden-labs/ShyTalk#51's first smoke run).
+ * (`Incorrect type for map entry`, shyden-labs/ShyTalk#51's first end-to-end run).
  * So a main module exports its default handler and Durable Object classes only;
  * constants and helpers live in a module beside it.
  */

@@ -14,7 +14,7 @@ vi.mock('node:http', () => ({
 }));
 const argv = process.argv;
 process.argv = [...argv.slice(0, 2), '8787'];
-await import('../smoke/mail-stand-in.ts');
+await import('../end-to-end/mail-stand-in.ts');
 process.argv = argv;
 // Read at once: the unit config clears every mock's calls before each test.
 const listened = listen.mock.calls.slice();

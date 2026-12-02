@@ -24,7 +24,7 @@ export default {
         // integration suite, which no unit test runs, are not.
         'tests/unit/**',
         '**/*.{test,spec}.ts',
-        'tests/smoke/*.config.ts',
+        'tests/end-to-end/*.config.ts',
         'tests/integration/**',
         '**/*.d.ts',
         'vitest.*.config.ts',

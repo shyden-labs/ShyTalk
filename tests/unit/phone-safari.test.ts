@@ -40,8 +40,8 @@ function appium(logs: Record<string, unknown[][]> = {}, executes: unknown[] = []
   let visit = '';
   const call: WebDriverCall = (method, path, body) => {
     calls.push([method, path, body]);
-    if (method === 'GET' && path.endsWith('/url')) return Promise.resolve(`${BASE}/th/support/ticket?phone-smoke=v1#t=abc`);
-    if (path.endsWith('/url')) visit = new URL((body as { url: string }).url).searchParams.get('phone-smoke') ?? '';
+    if (method === 'GET' && path.endsWith('/url')) return Promise.resolve(`${BASE}/th/support/ticket?phone-e2e=v1#t=abc`);
+    if (path.endsWith('/url')) visit = new URL((body as { url: string }).url).searchParams.get('phone-e2e') ?? '';
     if (path.endsWith('/se/log'))
       return Promise.resolve(
         (logs[(body as { type: string }).type]?.shift() ?? []).map((entry) =>
@@ -58,10 +58,10 @@ function appium(logs: Record<string, unknown[][]> = {}, executes: unknown[] = []
 
 describe('safariPage: freshStart', () => {
   it('opens the site, deletes its cookies and clears both storages: the sign-in, sign-up and recovery state a run left (#190)', async () => {
-    const fake = appium({ safariNetwork: [[], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)]] });
+    const fake = appium({ safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)]] });
     await safariPage(fake.call, 's1', BASE, undefined, () => 'v1').freshStart();
     const after = fake.calls.slice(2).map(([method, path, body]) => [method, path, body]);
-    expect(after[0]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/?phone-smoke=v1` }]);
+    expect(after[0]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/?phone-e2e=v1` }]);
     expect(after.slice(-2)).toEqual([
       ['DELETE', '/session/s1/cookie', undefined],
       ['POST', '/session/s1/execute/sync', { script: 'localStorage.clear(); sessionStorage.clear(); return true;', args: [] }],
@@ -72,44 +72,41 @@ describe('safariPage: freshStart', () => {
 describe('safariPage: goto', () => {
   it('drains both logs, opens the address on the target, and answers the document’s status', async () => {
     const fake = appium({
-      safariNetwork: [
-        [network('old', 200)],
-        [network(`${BASE}/id/?phone-smoke=${VISIT}`, 404), network(`${BASE}/s.css`, 200, 'StyleSheet')],
-      ],
+      safariNetwork: [[network('old', 200)], [network(`${BASE}/id/?phone-e2e=${VISIT}`, 404), network(`${BASE}/s.css`, 200, 'StyleSheet')]],
     });
     const page = safariPage(fake.call, 's1', BASE, undefined, () => 'v1');
     await expect(page.goto('/id/')).resolves.toBe(404);
     expect(fake.calls.slice(0, 3)).toEqual([
       ['POST', '/session/s1/se/log', { type: 'safariNetwork' }],
       ['POST', '/session/s1/se/log', { type: 'safariConsole' }],
-      ['POST', '/session/s1/url', { url: `${BASE}/id/?phone-smoke=v1` }],
+      ['POST', '/session/s1/url', { url: `${BASE}/id/?phone-e2e=v1` }],
     ]);
   });
 
   it('adds its token after a query the path already has, so a confirm link keeps its own', async () => {
-    const fake = appium({ safariNetwork: [[], [network(`${BASE}/closed-testing/confirm?t=abc&phone-smoke=${VISIT}`, 200)]] });
+    const fake = appium({ safariNetwork: [[], [network(`${BASE}/closed-testing/confirm?t=abc&phone-e2e=${VISIT}`, 200)]] });
     const page = safariPage(fake.call, 's1', BASE, undefined, () => 'v1');
     await page.goto('/closed-testing/confirm?t=abc');
-    expect(fake.calls[2]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/closed-testing/confirm?t=abc&phone-smoke=v1` }]);
+    expect(fake.calls[2]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/closed-testing/confirm?t=abc&phone-e2e=v1` }]);
   });
 
   it('puts its token before a fragment the path has, where the server sees it: after it, the document carried none (iPhone Air run 9)', async () => {
-    const fake = appium({ safariNetwork: [[], [network(`${BASE}/recover/cancel/?phone-smoke=v1`, 200)]] });
+    const fake = appium({ safariNetwork: [[], [network(`${BASE}/recover/cancel/?phone-e2e=v1`, 200)]] });
     const page = safariPage(fake.call, 's1', BASE, undefined, () => 'v1');
     await expect(page.goto('/recover/cancel/#not-a-real-token')).resolves.toBe(200);
-    expect(fake.calls[2]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/recover/cancel/?phone-smoke=v1#not-a-real-token` }]);
+    expect(fake.calls[2]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/recover/cancel/?phone-e2e=v1#not-a-real-token` }]);
   });
 
   it('asks for each page fresh, with a token no earlier visit used: Safari answered 304 from its cache across sessions (2026-11-07)', async () => {
     const fake = appium({
-      safariNetwork: [[], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)], [], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)]],
+      safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)], [], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)]],
     });
     const page = safariPage(fake.call, 's1', BASE);
     await page.goto('/');
     await page.goto('/');
     const urls = fake.calls.filter(([, path]) => path.endsWith('/url')).map(([, , body]) => (body as { url: string }).url);
     expect(urls).toHaveLength(2);
-    for (const url of urls) expect(url).toMatch(new RegExp(`^${BASE}/\\?phone-smoke=[0-9a-z]+$`));
+    for (const url of urls) expect(url).toMatch(new RegExp(`^${BASE}/\\?phone-e2e=[0-9a-z]+$`));
     expect(new Set(urls).size).toBe(2);
   });
 
@@ -118,8 +115,8 @@ describe('safariPage: goto', () => {
       safariNetwork: [
         [],
         [
-          network(`${BASE}/?phone-smoke=${VISIT}`, 301),
-          network(`${BASE}/en/?phone-smoke=${VISIT}`, 200),
+          network(`${BASE}/?phone-e2e=${VISIT}`, 301),
+          network(`${BASE}/en/?phone-e2e=${VISIT}`, 200),
           network(`${BASE}/x.js`, 500, 'Script'),
         ],
       ],
@@ -131,13 +128,13 @@ describe('safariPage: goto', () => {
     const request = {
       message: JSON.stringify({ method: 'Network.requestWillBeSent', event: { type: 'Document', request: { url: `${BASE}/` } } }),
     };
-    const fake = appium({ safariNetwork: [[], [network(`${BASE}/?phone-smoke=${VISIT}`, 200), request]] });
+    const fake = appium({ safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200), request]] });
     await expect(safariPage(fake.call, 's1', BASE).goto('/')).resolves.toBe(200);
   });
 
   it('waits for the document when Safari logs it after the address call returns (measured 2 in 5 on the iPhone Air, 2026-11-14)', async () => {
     const fake = appium({
-      safariNetwork: [[], [network(`${BASE}/s.css`, 200, 'StyleSheet')], [], [network(`${BASE}/zh/?phone-smoke=${VISIT}`, 200)]],
+      safariNetwork: [[], [network(`${BASE}/s.css`, 200, 'StyleSheet')], [], [network(`${BASE}/zh/?phone-e2e=${VISIT}`, 200)]],
     });
     const waits: number[] = [];
     const wait = (ms: number) => {
@@ -152,8 +149,8 @@ describe('safariPage: goto', () => {
     const fake = appium({
       safariNetwork: [
         [],
-        [network(`${BASE}/vi/closed-testing/link-expired`, 200), network(`${BASE}/vi/closed-testing/confirm?t=x&phone-smoke=v0`, 200)],
-        [network(`${BASE}/zh/?phone-smoke=v1`, 404)],
+        [network(`${BASE}/vi/closed-testing/link-expired`, 200), network(`${BASE}/vi/closed-testing/confirm?t=x&phone-e2e=v0`, 200)],
+        [network(`${BASE}/zh/?phone-e2e=v1`, 404)],
       ],
     });
     const waits: number[] = [];
@@ -173,7 +170,7 @@ describe('safariPage: goto', () => {
       return Promise.resolve();
     };
     await expect(safariPage(fake.call, 's1', BASE, undefined, undefined, wait).goto('/th/')).rejects.toThrow(
-      new RegExp(`^Safari logged no document for ${BASE}/th/\\?phone-smoke=\\w+ within 15000 ms$`),
+      new RegExp(`^Safari logged no document for ${BASE}/th/\\?phone-e2e=\\w+ within 15000 ms$`),
     );
     expect(waits.reduce((sum, ms) => sum + ms, 0)).toBe(15_000);
   });
@@ -184,7 +181,7 @@ describe('safariPage: cspRefusals', () => {
     const refusal =
       'Refused to load https://x/beacon.js because it appears in neither the script-src directive nor the default-src directive of the Content Security Policy.';
     const fake = appium({
-      safariNetwork: [[], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)]],
+      safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)]],
       safariConsole: [
         [consoleLine('security', 'from before')],
         [consoleLine('network', 'Failed to load resource: 404'), consoleLine('security', refusal)],
@@ -199,7 +196,7 @@ describe('safariPage: cspRefusals', () => {
 
   it('starts again at each goto', async () => {
     const fake = appium({
-      safariNetwork: [[], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)], [], [network(`${BASE}/?phone-smoke=${VISIT}`, 200)]],
+      safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)], [], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)]],
       safariConsole: [[], [consoleLine('security', 'Refused by the Content Security Policy')], []],
     });
     const page = safariPage(fake.call, 's1', BASE);
@@ -242,7 +239,7 @@ describe('safariPage: reading the page', () => {
     expect(lastScript(fake).script).toContain('querySelectorAll(arguments[0]).length');
   });
 
-  it('reads the language menu as it is drawn with the smoke’s own in-page check, and answers what it found (shyden-labs/ShyTalk#332)', async () => {
+  it('reads the language menu as it is drawn with the end-to-end suite’s own in-page check, and answers what it found (shyden-labs/ShyTalk#332)', async () => {
     const live = {
       open: false,
       listShown: false,
@@ -333,7 +330,7 @@ describe('safariPage: reading the page', () => {
     expect(steps.indexOf('/session/s1/timeouts')).toBeLessThan(steps.indexOf('/session/s1/execute/async'));
   });
 
-  it('reads a page’s link preview with the smoke’s own in-page check, given a minute, and answers what it found (shyden-labs/ShyTalk#198)', async () => {
+  it('reads a page’s link preview with the end-to-end suite’s own in-page check, given a minute, and answers what it found (shyden-labs/ShyTalk#198)', async () => {
     const facts = { lang: 'id', title: 'Masuk · ShyTalk', tags: { 'og:type': 'website' }, picture: { loaded: true } };
     const fake = appium({}, [facts]);
     await expect(safariPage(fake.call, 's1', BASE).previewFacts('/id/sign-in/')).resolves.toEqual(facts);
@@ -384,7 +381,7 @@ describe('safariPage: reading the page', () => {
     expect(answer).toEqual([['th', 'สวัสดี']]);
   });
 
-  it('measures the holding page with the smoke’s own in-page check and the brand fonts, given a minute (shyden-labs/ShyTalk#273)', async () => {
+  it('measures the holding page with the end-to-end suite’s own in-page check and the brand fonts, given a minute (shyden-labs/ShyTalk#273)', async () => {
     const facts = wantedFacts(420, false);
     const fake = appium({}, [facts]);
     await expect(safariPage(fake.call, 's1', BASE).holdingFacts()).resolves.toEqual(facts);
@@ -750,7 +747,7 @@ describe('safariPage: url', () => {
   it('answers the address Safari shows, as Playwright’s page.url() does, so a page’s own redirect is seen (#37)', async () => {
     const fake = appium();
     const page = safariPage(fake.call, 's1', BASE, undefined, () => 'v1');
-    await expect(page.url()).resolves.toBe(`${BASE}/th/support/ticket?phone-smoke=v1#t=abc`);
+    await expect(page.url()).resolves.toBe(`${BASE}/th/support/ticket?phone-e2e=v1#t=abc`);
     expect(fake.calls).toEqual([['GET', '/session/s1/url', undefined]]);
   });
 });

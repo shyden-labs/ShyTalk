@@ -133,10 +133,10 @@ const TEXT_LOOK_MS = 250;
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 
 /** How long axe may take on a page before WebDriver gives up on it. */
-/** Runs the smoke's link-preview check with the page's path and tags, handing back its answer or its failure. */
+/** Runs the end-to-end suite's link-preview check with the page's path and tags, handing back its answer or its failure. */
 const PREVIEW = `const done = arguments[arguments.length - 1];
 (${PREVIEW_FACTS})(arguments[0], arguments[1]).then(done, (error) => done({ failed: String(error) }));`;
-/** Runs the smoke's holding-page check with the brand fonts, handing back its answer or its failure (#273). */
+/** Runs the end-to-end suite's holding-page check with the brand fonts, handing back its answer or its failure (#273). */
 const HOLDING = `const done = arguments[arguments.length - 1];
 (${HOLDING_FACTS})(arguments[0]).then(done, (error) => done({ failed: String(error) }));`;
 /** Each match's named attributes, then its trimmed text. */
@@ -202,7 +202,7 @@ export function safariPage(
       const visit = token();
       // The token goes before any fragment: a fragment never reaches the server, so its document would carry none.
       const [address = '', fragment] = path.split('#', 2);
-      const url = `${base}${address}${address.includes('?') ? '&' : '?'}phone-smoke=${visit}${fragment === undefined ? '' : `#${fragment}`}`;
+      const url = `${base}${address}${address.includes('?') ? '&' : '?'}phone-e2e=${visit}${fragment === undefined ? '' : `#${fragment}`}`;
       await call('POST', `${at}/url`, { url });
       // Safari's address call returned before the page loaded 2 times in 5 (iPhone Air, 2026-11-14,
       // shyden-labs/ShyTalk#190): the document is waited for, as Playwright's goto waits for the load.
@@ -212,7 +212,7 @@ export function safariPage(
           .map((entry) => entry.event as { type: string; response: { status: number; url: string } })
           // Safari logged an earlier page's documents after that page showed (iPhone Air, 2026-11-14,
           // shyden-labs/ShyTalk#190): only a document carrying this visit's token is this visit's.
-          .filter((event) => event.type === 'Document' && URL.parse(event.response.url)?.searchParams.get('phone-smoke') === visit);
+          .filter((event) => event.type === 'Document' && URL.parse(event.response.url)?.searchParams.get('phone-e2e') === visit);
         const last = documents.at(-1);
         if (last !== undefined) return last.response.status;
         if (waited >= TEXT_CEILING_MS) throw new Error(`Safari logged no document for ${url} within ${String(TEXT_CEILING_MS)} ms`);
@@ -293,7 +293,7 @@ export function safariPage(
       const violations = (await call('POST', `${at}/execute/async`, { script: AXE, args: [] })) as { id: string; nodes: number }[];
       return violations.map(({ id, nodes }) => `${id}: ${String(nodes)}`);
     },
-    // The smoke's own in-page check (shyden-labs/ShyTalk#198): it fetches each page and decodes its picture, so it gets
+    // The end-to-end suite's own in-page check (shyden-labs/ShyTalk#198): it fetches each page and decodes its picture, so it gets
     // axe's minute too; a failure inside it comes back as `failed`, as WebDriver hands only the callback's value back.
     async previewFacts(path) {
       await call('POST', `${at}/timeouts`, { script: AXE_TIMEOUT_MS });

@@ -16,11 +16,11 @@ export interface RoadmapEnv {
   ROADMAP_APP_ID?: string;
   ROADMAP_INSTALLATION_ID?: string;
   ROADMAP_APP_KEY?: string;
-  /** Where GitHub's API answers: GitHub itself unless the CI smoke names its stand-in on this machine. */
+  /** Where GitHub's API answers: GitHub itself unless the CI end-to-end suite names its stand-in on this machine. */
   ROADMAP_GITHUB_API?: string;
 }
 
-/** A stand-in for GitHub on this machine, as the CI smoke runs one (tests/smoke/github-stand-in.ts). */
+/** A stand-in for GitHub on this machine, as the CI end-to-end runs one (tests/end-to-end/github-stand-in.ts). */
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:\d{1,5}$/u;
 
 /**

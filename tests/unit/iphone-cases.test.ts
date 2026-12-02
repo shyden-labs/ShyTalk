@@ -6,7 +6,7 @@ import { countingCheck } from '../phones/check.ts';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { nextLocale, wantedLive } from '../support/language-menu.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
-import { SMOKE_APPEAL_TOKEN, SMOKE_TICKET_TOKEN } from '../support/support-page.ts';
+import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { wantedFacts } from '../support/holding-facts.ts';
 import { legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
@@ -270,18 +270,18 @@ const cases = (start: string) => IPHONE_CASES.filter(({ title }) => kind(title).
 
 /**
  * The checks each test's Playwright twin ran on CI, per test (shyden-labs/ShyTalk#180 AC7):
- * read from smoke-totals on PR #181's web-smoke job, the same on chromium, firefox and webkit.
+ * read from e2e-totals on PR #181's web-e2e job, the same on chromium, firefox and webkit.
  * The home page runs three more where its legal pages carry the "English only" note, and
- * 22 more on the privacy page for what an account keeps (#171), read from this PR's smoke-totals.
+ * 22 more on the privacy page for what an account keeps (#171), read from this PR's e2e-totals.
  */
 const CI_ASSERTIONS: Record<string, Record<string, number>> = {
-  // Two more for the footer's support link (shyden-labs/ShyTalk#37 AC3): counted, to be confirmed on CI's smoke-totals.
+  // Two more for the footer's support link (shyden-labs/ShyTalk#37 AC3): counted, to be confirmed on CI's e2e-totals.
   // Eight more for the language menu (shyden-labs/ShyTalk#332): shut, opened, axe, shut, the width and the menu at a
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
-  // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's smoke-totals.
+  // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
-  // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's smoke-totals.
+  // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 16, id: 16, th: 16, vi: 16, 'zh-Hans': 16 },
   // Four more (shyden-labs/ShyTalk#586): its look and axe in light and in dark.
@@ -291,7 +291,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Seven more (shyden-labs/ShyTalk#586): the confirm page's look in light beside its axe and both in dark, and the
   // link-expired page's look and axe in light and in dark.
   'the confirm page passes axe, and its button with a dead link shows link-expired': { en: 11, id: 11, th: 11, vi: 11, 'zh-Hans': 11 },
-  // Counted from its Playwright twin's 18 checks (shyden-labs/ShyTalk#273, less the contact's two, #333); confirmed against CI's smoke-totals.
+  // Counted from its Playwright twin's 18 checks (shyden-labs/ShyTalk#273, less the contact's two, #333); confirmed against CI's e2e-totals.
   // The language menu (shyden-labs/ShyTalk#332) replaces the switch's two with seven: shut, opened, axe, shut, at a
   // phone's width, the picked page and its language; to be confirmed on CI.
   // Five more (shyden-labs/ShyTalk#407): the invitation shown and worded, its link shown and aimed, and a press landing on
@@ -305,14 +305,14 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
     'zh-Hans': 31,
   },
   // Two per page: its title is not empty, and its preview is as wanted (shyden-labs/ShyTalk#198).
-  // Four more each for the support and ticket pages (#37), to be confirmed on CI's smoke-totals.
-  // Two more each for the appeal page (#310 AC4), to be confirmed on CI's smoke-totals.
-  // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's smoke-totals.
+  // Four more each for the support and ticket pages (#37), to be confirmed on CI's e2e-totals.
+  // Two more each for the appeal page (#310 AC4), to be confirmed on CI's e2e-totals.
+  // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's e2e-totals.
   'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
   // One test per page (#410: every page in one test outgrew the 30 s timeout): its look and axe in light and dark.
   'the navy brand look': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
-  // counted from it; to be confirmed on CI's smoke-totals.
+  // counted from it; to be confirmed on CI's e2e-totals.
   // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; one more (#409): the
   // estimated launch line; counted, to be confirmed on CI.
   // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
@@ -826,8 +826,8 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     vi.stubEnv('TEST_MAILBOX_PASSWORD', 'secret');
     vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
     vi.stubEnv('SITE_ENVIRONMENT', 'dev');
-    vi.stubEnv('SMOKE_DEV_PASS', 'the-dev-pass');
-    vi.stubEnv('SMOKE_SHYDESK_CALLBACK_SECRET', 'shydesk-secret');
+    vi.stubEnv('E2E_DEV_PASS', 'the-dev-pass');
+    vi.stubEnv('E2E_SHYDESK_CALLBACK_SECRET', 'shydesk-secret');
     sent = [];
     // The app's sign-in names the member; ShyDesk's suspension is applied (#343 AC2).
     vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
@@ -1027,16 +1027,16 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await expect(run(page)).rejects.toThrow('Something else');
   });
 
-  it('fails naming SMOKE_DEV_PASS when the phone run gives DEV none, asking nothing of DEV (shyden-labs/ShyTalk#314)', async () => {
-    vi.stubEnv('SMOKE_DEV_PASS', undefined);
+  it('fails naming E2E_DEV_PASS when the phone run gives DEV none, asking nothing of DEV (shyden-labs/ShyTalk#314)', async () => {
+    vi.stubEnv('E2E_DEV_PASS', undefined);
     const { page } = accountPages();
-    await expect(run(page)).rejects.toThrow('SMOKE_DEV_PASS is unset');
+    await expect(run(page)).rejects.toThrow('E2E_DEV_PASS is unset');
     expect(sent).toEqual([]);
   });
 
   it('sends no DEV pass to TEST, which has no DEV door (shyden-labs/ShyTalk#314)', async () => {
     vi.stubEnv('SITE_ENVIRONMENT', 'test');
-    vi.stubEnv('SMOKE_DEV_PASS', undefined);
+    vi.stubEnv('E2E_DEV_PASS', undefined);
     const { page } = accountPages();
     await run(page);
     expect(new Headers(sent[0]?.init.headers).has('x-dev-pass')).toBe(false);
@@ -1438,7 +1438,7 @@ describe('the iPhone link-preview cases (shyden-labs/ShyTalk#198)', () => {
 
 describe('the ticket page (shyden-labs/ShyTalk#37 AC1)', () => {
   const ticket = IPHONE_CASES.find(({ title }) => title.startsWith('the ticket page opens the ticket view'));
-  const TOKEN_ADDRESS = `${TICKET_PATH}#t=${SMOKE_TICKET_TOKEN}`;
+  const TOKEN_ADDRESS = `${TICKET_PATH}#t=${E2E_TICKET_TOKEN}`;
 
   it('is in the suite once', () => {
     expect(IPHONE_CASES.filter(({ title }) => title.startsWith('the ticket page opens the ticket view'))).toHaveLength(1);
@@ -1507,7 +1507,7 @@ describe('the ticket page (shyden-labs/ShyTalk#37 AC1)', () => {
 describe('the appeal page (shyden-labs/ShyTalk#310 AC4)', () => {
   const title = 'the appeal page opens the appeal view in the browser’s language, keeping the notice’s token';
   const appeal = IPHONE_CASES.find((c) => c.title.startsWith(title));
-  const TOKEN_ADDRESS = `${APPEAL_PATH}#appeal=${SMOKE_APPEAL_TOKEN}`;
+  const TOKEN_ADDRESS = `${APPEAL_PATH}#appeal=${E2E_APPEAL_TOKEN}`;
   beforeEach(() => {
     vi.stubEnv('SITE_ENVIRONMENT', 'dev');
   });
@@ -1697,7 +1697,7 @@ describe('the iPhone copy of the live roadmap (shyden-labs/ShyTalk#321 AC3)', ()
   beforeEach(() => {
     vi.useFakeTimers({ now: 1700000000000 });
     vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
-    vi.stubEnv('SMOKE_ROADMAP_WEBHOOK_SECRET', SECRET);
+    vi.stubEnv('E2E_ROADMAP_WEBHOOK_SECRET', SECRET);
     sent = [];
     vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
       sent.push({ url: String(url), init });

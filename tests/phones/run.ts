@@ -1,6 +1,6 @@
 /**
- * The phone run (shyden-labs/ShyTalk#112): the smoke suite on Chrome on the
- * OnePlus (Playwright over adb, tests/smoke/oneplus.config.ts) and its Appium
+ * The phone run (shyden-labs/ShyTalk#112): the end-to-end suite on Chrome on the
+ * OnePlus (Playwright over adb, tests/end-to-end/oneplus.config.ts) and its Appium
  * copy on Safari on the iPhone Air (tests/phones/iphone-cases.ts), both
  * against one deployed address (Shyden's choice 2026-11-06: TEST before each
  * release, DEV until TEST serves pages). It fails unless both phones ran the
@@ -13,7 +13,7 @@
 import { MAC_DEV_SECRETS } from '../../scripts/dev-secrets.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { assertionTotals, smokeTotals } from '../../scripts/smoke-totals.ts';
+import { assertionTotals, e2eTotals } from '../../scripts/e2e-totals.ts';
 import { countingCheck } from './check.ts';
 import { environmentAt, type WranglerOrigins } from '../../apps/web/src/preview.ts';
 import type { IphoneCase, SafariPage } from './iphone-cases.ts';
@@ -45,7 +45,7 @@ export interface PhoneDeps {
   /** Runs the Playwright suite on the OnePlus; answers its exit code. */
   playwright(address: string, endpoint: string): Promise<number>;
   readOneplusReport(): Promise<Report>;
-  /** The checks each test ran on the OnePlus, from tests/smoke/assertion-counts.ts. */
+  /** The checks each test ran on the OnePlus, from tests/end-to-end/assertion-counts.ts. */
   readOneplusCounts(): Promise<Record<string, number>>;
   iphoneUdid(): Promise<string>;
   startAppium(): Promise<void>;
@@ -60,21 +60,21 @@ export interface PhoneDeps {
 export const PHONES = ['oneplus', 'iphone-air'] as const;
 
 /**
- * DEV's secrets the phones sign deliveries with, each given as the variable tests/smoke/targets.ts reads: the live
+ * DEV's secrets the phones sign deliveries with, each given as the variable tests/end-to-end/targets.ts reads: the live
  * roadmap's board delivery and the ShyDesk suspension of the sign-in journey (shyden-labs/ShyTalk#379). The list is
  * the one scripts/dev-secret.ts sets them from, so the two never disagree (shyden-labs/ShyTalk#386).
  */
 export const DEV_SECRETS = MAC_DEV_SECRETS;
 
-/** Sets each of DEV's secrets the smoke tests read from the Keychain, or fails naming every one missing, never a value. */
+/** Sets each of DEV's secrets the end-to-end tests read from the Keychain, or fails naming every one missing, never a value. */
 async function giveDevSecrets(d: PhoneDeps): Promise<void> {
   const missing: string[] = [];
-  for (const { keychain, smoke } of DEV_SECRETS) {
-    if (smoke === undefined) continue;
+  for (const { keychain, e2e } of DEV_SECRETS) {
+    if (e2e === undefined) continue;
     try {
-      process.env[smoke] = await d.devSecret(keychain);
+      process.env[e2e] = await d.devSecret(keychain);
     } catch {
-      missing.push(`${keychain} (${smoke})`);
+      missing.push(`${keychain} (${e2e})`);
     }
   }
   if (missing.length > 0) throw new Error(`DEV's secrets are missing from this Mac's Keychain: ${missing.join(', ')}`);
@@ -115,7 +115,7 @@ export function phoneVerdict(
       { title: 'iphone-cases', specs: iphone.map(({ title, status }) => ({ title, tests: [{ projectName: 'iphone-air', status }] })) },
     ],
   };
-  const { lines, errors } = smokeTotals(report, PHONES, expected);
+  const { lines, errors } = e2eTotals(report, PHONES, expected);
   const counts = assertionTotals(
     { oneplus: oneplusCounts, 'iphone-air': Object.fromEntries(iphone.map(({ title, assertions }) => [title, assertions])) },
     PHONES,
@@ -159,7 +159,7 @@ export function capabilities(udid: string): Record<string, unknown> {
 
 export async function runPhones(address: string, d: PhoneDeps): Promise<number> {
   if (!address.startsWith('https://')) {
-    d.print(`phone-smoke: the address must start with https://, not ${address}`);
+    d.print(`phone-e2e: the address must start with https://, not ${address}`);
     return 1;
   }
   // The iPhone's cases and the OnePlus's Playwright check each preview's addresses on the origin the deployed site
@@ -169,7 +169,7 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     environment = environmentAt(address, JSON.parse(readFileSync(WRANGLER, 'utf8')) as WranglerOrigins);
     process.env.SITE_ENVIRONMENT = environment;
   } catch (error) {
-    d.print(`phone-smoke: ${(error as Error).message}`);
+    d.print(`phone-e2e: ${(error as Error).message}`);
     return 1;
   }
   const errors: string[] = [];
@@ -180,7 +180,7 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     process.env.TEST_MAILBOX_PASSWORD = await d.mailboxPassword();
     // DEV's door lets in only a DEV pass (shyden-labs/ShyTalk#314): both phones' runs send a machine pass minted for
     // the address's own host. TEST and production have no DEV door, so they get none.
-    if (environment === 'dev') process.env.SMOKE_DEV_PASS = await d.devPass(new URL(address).host);
+    if (environment === 'dev') process.env.E2E_DEV_PASS = await d.devPass(new URL(address).host);
     // On DEV the phones sign a board delivery and a ShyDesk suspension with DEV's own secrets (shyden-labs/ShyTalk#379).
     if (environment === 'dev') await giveDevSecrets(d);
     const endpoint = await d.forward();
@@ -196,7 +196,7 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     const udid = await d.iphoneUdid();
     await d.startAppium();
     appiumStarted = true;
-    d.print(`phone-smoke: Appium's full log: ${APPIUM_LOG}`);
+    d.print(`phone-e2e: Appium's full log: ${APPIUM_LOG}`);
     let iphone: CaseResult[];
     try {
       const session = await d.openSession(udid);
@@ -216,9 +216,9 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     // The iPhone's reason is Appium's last word; its full log holds what led there.
     if (iphone.some(({ status }) => status !== 'expected')) errors.push(`the iPhone's failures in Appium's full log: ${APPIUM_LOG}`);
   } catch (error) {
-    d.print(`phone-smoke: ${(error as Error).message}${appiumStarted ? ` (Appium's full log: ${APPIUM_LOG})` : ''}`);
+    d.print(`phone-e2e: ${(error as Error).message}${appiumStarted ? ` (Appium's full log: ${APPIUM_LOG})` : ''}`);
     return 1;
   }
-  for (const error of errors) d.print(`phone-smoke: ${error}`);
+  for (const error of errors) d.print(`phone-e2e: ${error}`);
   return errors.length === 0 ? 0 : 1;
 }

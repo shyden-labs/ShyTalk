@@ -1,8 +1,8 @@
 /**
- * The smoke suite's `test` (shyden-labs/ShyTalk#112, shyden-labs/ShyTalk#150).
+ * the end-to-end suite's `test` (shyden-labs/ShyTalk#112, shyden-labs/ShyTalk#150).
  *
  * The browser is Playwright's own everywhere CI runs: CI never sets
- * `SMOKE_CDP_ENDPOINT`. The phone run sets it to adb's forward of Chrome's
+ * `E2E_CDP_ENDPOINT`. The phone run sets it to adb's forward of Chrome's
  * DevTools socket on the OnePlus, and the suite then runs unchanged in real
  * Chrome on the phone (Shyden's choice 2026-11-06 over Playwright's Android
  * mode, which stalls unless a Chrome flag is set on the phone). Each test still
@@ -11,7 +11,7 @@
  *
  * `mailbox` gives a test an address of its own and, once the site has mailed
  * it, the mail. Under CI it is the local stand-in for Oracle
- * (tests/smoke/mail-stand-in.ts); the phone config sets `mailSource: 'imap'`,
+ * (tests/end-to-end/mail-stand-in.ts); the phone config sets `mailSource: 'imap'`,
  * and the mail is read from the real test mailbox (tests/phones/test-mailbox.ts).
  */
 import { test as base } from '@playwright/test';
@@ -33,7 +33,7 @@ export interface Mailbox {
 const STAND_IN = `http://127.0.0.1:${String(MAIL_STAND_IN_PORT)}`;
 const CONFIRM_LINK = /https?:\/\/\S+\/closed-testing\/confirm\?t=\S+/;
 
-const endpoint = process.env.SMOKE_CDP_ENDPOINT;
+const endpoint = process.env.E2E_CDP_ENDPOINT;
 
 export const test = base.extend<{ mailbox: Mailbox }, { mailSource: MailSource }>({
   mailSource: ['stand-in', { option: true, scope: 'worker' }],

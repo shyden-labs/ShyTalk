@@ -4,7 +4,7 @@
  * a caret; it opens a list of every language with its flag and own name, a tick on the current one, BETA on each
  * machine-translated one, and every other language a link to the same page in that language.
  *
- * Both checks are text, as Playwright and WebDriver each send a script's text to the browser, so the smoke suite and
+ * Both checks are text, as Playwright and WebDriver each send a script's text to the browser, so the end-to-end suite and
  * its iPhone copy run the same check. `MENU_STRUCTURE` reads a document (a fetched page's, or the open one);
  * `MENU_LIVE` reads the open page as it is drawn.
  */

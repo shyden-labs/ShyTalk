@@ -11,8 +11,8 @@ export function builtShydeskOrigin(): string {
   return shydeskOrigin(process.env.SITE_ENVIRONMENT, JSON.parse(wrangler) as WranglerShydesk);
 }
 
-/** The token the smoke's ticket link carries, standing for the one ShyDesk mails. */
-export const SMOKE_TICKET_TOKEN = 'smoke-token';
+/** The token the end-to-end suite's ticket link carries, standing for the one ShyDesk mails. */
+export const E2E_TICKET_TOKEN = 'e2e-token';
 
-/** The token the smoke's appeal link carries, standing for the one a punishment notice links with (#310 AC4). */
-export const SMOKE_APPEAL_TOKEN = 'smoke-appeal-token';
+/** The token the end-to-end suite's appeal link carries, standing for the one a punishment notice links with (#310 AC4). */
+export const E2E_APPEAL_TOKEN = 'e2e-appeal-token';

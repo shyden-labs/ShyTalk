@@ -62,7 +62,7 @@ describe('the Worker’s roadmap object', () => {
     vi.unstubAllGlobals();
   });
 
-  /** The CI smoke reads a recorded board from a stand-in on this machine (tests/smoke/github-stand-in.ts). */
+  /** The CI end-to-end suite reads a recorded board from a stand-in on this machine (tests/end-to-end/github-stand-in.ts). */
   it('reads the board from a stand-in on this machine when ROADMAP_GITHUB_API names one', async () => {
     const urls: string[] = [];
     const deps = roadmapDeps({ ...ENV, ROADMAP_GITHUB_API: 'http://127.0.0.1:8790' }, (url) => {

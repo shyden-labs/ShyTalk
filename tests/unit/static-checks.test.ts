@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { withoutCommentLines, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
-import { SMOKE_TARGETS } from '../smoke/targets.ts';
+import { E2E_TARGETS } from '../end-to-end/targets.ts';
 
 /**
  * The static checks (issue shyden-labs/repo-template#61): typecheck, lint and format-check run as
@@ -32,9 +32,9 @@ const CODE = 'steps.classify.outputs.scope != docs-only';
 
 describe('package.json', () => {
   it.each([
-    ['typecheck', 'tsc --noEmit -p . && tsc --noEmit -p tests/smoke && tsc --noEmit -p apps/web/scripts'],
+    ['typecheck', 'tsc --noEmit -p . && tsc --noEmit -p tests/end-to-end && tsc --noEmit -p apps/web/scripts'],
     ['build:web', 'astro build --root apps/web'],
-    ['test:smoke', 'playwright test -c tests/smoke'],
+    ['test:e2e', 'playwright test -c tests/end-to-end'],
     ['lint', 'eslint --max-warnings 0 .'],
     ['format:check', 'prettier --check .'],
     ['format', 'prettier --write .'],
@@ -77,9 +77,9 @@ describe('ci.yml', () => {
   });
 
   // shyden-labs/ShyTalk#109: every target the site supports runs the same suite, and their totals are compared.
-  it('builds the site for dev and runs the smoke against that build, so a preview’s addresses are checked (shyden-labs/ShyTalk#198)', () => {
-    expect(yamlBlock(ci, 'web-smoke', '  ').split('\n').slice(0, 9)).toEqual([
-      '  web-smoke:',
+  it('builds the site for dev and runs the end-to-end suite against that build, so a preview’s addresses are checked (shyden-labs/ShyTalk#198)', () => {
+    expect(yamlBlock(ci, 'web-e2e', '  ').split('\n').slice(0, 9)).toEqual([
+      '  web-e2e:',
       // Read-only, so it may restore Edge from the cache (shyden-labs/ShyTalk#375).
       '    permissions:',
       '      contents: read',
@@ -98,11 +98,11 @@ describe('ci.yml', () => {
 
   // shyden-labs/ShyTalk#281: the browsers and their system libraries come in Microsoft's image for the exact Playwright
   // in the lockfile, so no run waits on the runner's apt mirror.
-  it('runs web-smoke in the Playwright image of the lockfile’s Playwright version', () => {
+  it('runs web-e2e in the Playwright image of the lockfile’s Playwright version', () => {
     expect(playwrightVersion).toMatch(/^\d+\.\d+\.\d+$/);
     // Pinned by digest as well as tag (global rule 2026-11-26: a container image cannot be cached by a step, so it is
     // pinned by digest; shyden-labs/ShyTalk#375). A Playwright bump moves both, read from the registry.
-    expect(yamlBlock(ci, 'web-smoke', '  ')).toMatch(
+    expect(yamlBlock(ci, 'web-e2e', '  ')).toMatch(
       new RegExp(`image: mcr\\.microsoft\\.com/playwright:v${playwrightVersion.replaceAll('.', '\\.')}-resolute@sha256:[0-9a-f]{64}\\n`),
     );
   });
@@ -110,20 +110,20 @@ describe('ci.yml', () => {
   // shyden-labs/ShyTalk#239: the desktop browsers and the one-suite checks come from the shared package
   // @shyden-labs/playwright-devices; Edge is not in Microsoft's image, so it is installed per run.
   // Root (for Edge's install) with the runner's HOME, which belongs to another user, stops Firefox from launching; the
-  // runner sets HOME for every step after the container's own env, so the Smoke step gives root its own.
-  it('gives the Smoke step root’s own HOME, so Firefox launches as root', () => {
-    const smoke = yamlBlock(ci, 'web-smoke', '  ')
+  // runner sets HOME for every step after the container's own env, so the end-to-end suite step gives root its own.
+  it('gives the end-to-end suite step root’s own HOME, so Firefox launches as root', () => {
+    const e2e = yamlBlock(ci, 'web-e2e', '  ')
       .split(/\n(?= {6}- )/)
-      .find((step) => step.includes('name: Smoke'));
-    expect(smoke).toMatch(/^ {8}env:\n(?: {10}.*\n)* {10}HOME: \/root$/m);
+      .find((step) => step.includes('name: End-to-end'));
+    expect(e2e).toMatch(/^ {8}env:\n(?: {10}.*\n)* {10}HOME: \/root$/m);
   });
 
-  it('runs the smoke on Chromium, Firefox, WebKit and Edge', () => {
-    expect(SMOKE_TARGETS).toEqual(['chromium', 'firefox', 'webkit', 'msedge']);
+  it('runs the end-to-end suite on Chromium, Firefox, WebKit and Edge', () => {
+    expect(E2E_TARGETS).toEqual(['chromium', 'firefox', 'webkit', 'msedge']);
   });
 
-  it('builds the site, runs the smoke and checks it is one suite in web-smoke, skipping them for docs', () => {
-    expect(steps(yamlBlock(ci, 'web-smoke', '  '))).toEqual([
+  it('builds the site, runs the end-to-end suite and checks it is one suite in web-e2e, skipping them for docs', () => {
+    expect(steps(yamlBlock(ci, 'web-e2e', '  '))).toEqual([
       { name: '', run: '', if: '' },
       // As root, git refuses the runner user's checkout until it is marked safe (shyden-labs/ShyTalk#239).
       { name: '', run: 'git config --global --add safe.directory $GITHUB_WORKSPACE', if: '' },
@@ -144,15 +144,15 @@ describe('ci.yml', () => {
         if: `${CODE} && steps.edge-cache.outputs.cache-matched-key != format(msedge-debs-{0}, steps.edge.outputs.version)`,
       },
       { name: 'Build the site', run: 'npm run build:web', if: CODE },
-      { name: 'Smoke', run: '|', if: CODE },
+      { name: 'End-to-end', run: '|', if: CODE },
       {
         name: 'List the tests each browser should run',
-        run: 'SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json',
+        run: 'E2E_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/end-to-end --list --reporter=json > test-results/e2e-list.json',
         if: `\${{ !cancelled() && ${CODE} }}`,
       },
       {
         name: 'One-suite checks over the desktop browsers',
-        run: `node_modules/.bin/one-suite --group desktop=${SMOKE_TARGETS.join(',')} --list test-results/smoke-list.json --report test-results/smoke-report.json --assertions test-results/smoke-assertions.json`,
+        run: `node_modules/.bin/one-suite --group desktop=${E2E_TARGETS.join(',')} --list test-results/e2e-list.json --report test-results/e2e-report.json --assertions test-results/e2e-assertions.json`,
         if: `\${{ !cancelled() && ${CODE} }}`,
       },
     ]);

@@ -8,11 +8,11 @@ import { createHmac, randomUUID } from 'node:crypto';
 export function suspensionDelivery(secret: string, userId: string, now: number): { body: string; headers: Record<string, string> } {
   const body = JSON.stringify({
     type: 'punishment.apply',
-    punishment_id: `smoke-${randomUUID()}`,
+    punishment_id: `e2e-${randomUUID()}`,
     product: 'shytalk',
     subject_user_id: userId,
     punishment: { key: 'suspend-7d', label: 'Suspended for 7 days', duration_seconds: 604_800 },
-    report_ticket_id: 'tkt-smoke',
+    report_ticket_id: 'tkt-e2e',
     appeal_url: 'https://shytalk.app/appeal',
     issued_at: now * 1000,
   });

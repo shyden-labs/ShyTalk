@@ -1,9 +1,9 @@
 /**
- * The CI smoke's stand-in for Oracle Email Delivery (shyden-labs/ShyTalk#55
+ * The CI end-to-end suite's stand-in for Oracle Email Delivery (shyden-labs/ShyTalk#55
  * AC7): the Worker under `wrangler dev` posts here (MAIL_ENDPOINT), and the
  * journey reads back what it would have sent, by address. CI only.
  *
- *   node tests/smoke/mail-stand-in.ts <port>
+ *   node tests/end-to-end/mail-stand-in.ts <port>
  */
 import { createServer } from 'node:http';
 

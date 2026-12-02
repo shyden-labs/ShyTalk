@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
- * The smoke suite's `test` (tests/smoke/fixture.ts, shyden-labs/ShyTalk#112):
- * Playwright's own everywhere, except that with `SMOKE_CDP_ENDPOINT` set the
+ * the end-to-end suite's `test` (tests/end-to-end/fixture.ts, shyden-labs/ShyTalk#112):
+ * Playwright's own everywhere, except that with `E2E_CDP_ENDPOINT` set the
  * browser is Chrome on the OnePlus, reached over adb's DevTools forward. CI
  * never sets it, so CI runs Playwright's `test` untouched. Playwright is stood
  * in; nothing reaches a browser.
@@ -22,8 +22,8 @@ vi.mock('../phones/test-mailbox.ts', async (original) => ({
   ...mailbox,
 }));
 
-/** Typed against the DOM in its own project (tests/smoke/tsconfig.json), so loaded by a path the root check does not follow. */
-const FIXTURE: string = '../smoke/fixture.ts';
+/** Typed against the DOM in its own project (tests/end-to-end/tsconfig.json), so loaded by a path the root check does not follow. */
+const FIXTURE: string = '../end-to-end/fixture.ts';
 const load = async () => ((await import(/* @vite-ignore */ FIXTURE)) as { test: unknown }).test;
 
 interface Mailbox {
@@ -69,9 +69,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the smoke suite’s test', () => {
+describe('the end-to-end suite’s test', () => {
   it('keeps Playwright’s own browser when no DevTools endpoint is set, adding only the mail fixtures', async () => {
-    vi.stubEnv('SMOKE_CDP_ENDPOINT', undefined);
+    vi.stubEnv('E2E_CDP_ENDPOINT', undefined);
     const test = (await load()) as { fixtures: Fixtures };
     expect(base.extend).toHaveBeenCalledOnce();
     expect(Object.keys(test.fixtures)).toEqual(['mailSource', 'mailbox']);
@@ -83,7 +83,7 @@ describe('the smoke suite’s test', () => {
   });
 
   it('with an endpoint, takes its one browser, per worker, from Chrome over CDP, and disconnects after', async () => {
-    vi.stubEnv('SMOKE_CDP_ENDPOINT', 'http://127.0.0.1:9333');
+    vi.stubEnv('E2E_CDP_ENDPOINT', 'http://127.0.0.1:9333');
     const test = (await load()) as { fixtures: { browser: BrowserFixture } };
     expect(base.extend).toHaveBeenCalledOnce();
     expect(Object.keys(test.fixtures)).toEqual(['mailSource', 'mailbox', 'browser']);

@@ -64,7 +64,7 @@ jobs:
       - run: node scripts/npm-ci.ts
       - run: npm run test:coverage
       # The migrations are SQLite (Cloudflare D1), a dialect SonarCloud does not have, so `.sql` is not read as
-      # Oracle PL/SQL. The home-page smoke test's checks are all expect.soft, which SonarCloud does not count as
+      # Oracle PL/SQL. The home-page end-to-end test's checks are all expect.soft, which SonarCloud does not count as
       # assertions, though a failed one fails the test (run 43480438187) (#245).
       - name: Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1

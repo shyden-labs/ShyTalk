@@ -24,7 +24,7 @@ export interface MailEnv extends AuditEnv {
   OCI_FINGERPRINT?: string | undefined;
   OCI_PRIVATE_KEY?: string | undefined;
   OCI_COMPARTMENT?: string | undefined;
-  /** Where the CI smoke's stand-in listens (`wrangler dev --var`); set nowhere deployed, and ignored on prod. */
+  /** Where the CI end-to-end suite's stand-in listens (`wrangler dev --var`); set nowhere deployed, and ignored on prod. */
   MAIL_ENDPOINT?: string | undefined;
 }
 

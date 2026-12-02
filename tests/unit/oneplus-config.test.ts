@@ -8,12 +8,12 @@ import { MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 
 // The config is loaded once, as the file loads: inside the test, loading Playwright took 1,461 ms on a full
 // unit run (2026-11-14), past the 1 s a unit test may take. A computed specifier: the config is loaded for
-// real, but the root type check never pulls in Playwright's DOM-typed declarations (tests/smoke has its own
+// real, but the root type check never pulls in Playwright's DOM-typed declarations (tests/end-to-end has its own
 // tsconfig with the DOM lib).
 vi.stubEnv('PHONE_BASE_URL', 'https://phone.example.test');
-vi.stubEnv('SMOKE_CDP_ENDPOINT', 'http://127.0.0.1:9');
-vi.stubEnv('SMOKE_DEV_PASS', 'the-dev-pass');
-const configUrl = new URL('../smoke/oneplus.config.ts', import.meta.url).href;
+vi.stubEnv('E2E_CDP_ENDPOINT', 'http://127.0.0.1:9');
+vi.stubEnv('E2E_DEV_PASS', 'the-dev-pass');
+const configUrl = new URL('../end-to-end/oneplus.config.ts', import.meta.url).href;
 const { default: config } = (await import(/* @vite-ignore */ configUrl)) as {
   default: { timeout?: number; use?: { httpCredentials?: unknown; storageState?: unknown } };
 };

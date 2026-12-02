@@ -15,7 +15,7 @@ export interface RoadmapApp {
   /** The App's private key, PEM, PKCS#1 or PKCS#8 (the `ROADMAP_APP_KEY` secret). */
   key: string;
   board: { id: string; title: string };
-  /** Where GitHub's API answers: GitHub itself unless the CI smoke's stand-in is named (worker.ts checks which). */
+  /** Where GitHub's API answers: GitHub itself unless the CI end-to-end suite's stand-in is named (worker.ts checks which). */
   api?: string;
 }
 

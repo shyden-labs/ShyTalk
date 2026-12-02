@@ -22,9 +22,9 @@ const exec = promisify(execFile);
 const DEVTOOLS_PORT = 9333;
 const APPIUM_PORT = 4733;
 const APPIUM = `http://127.0.0.1:${String(APPIUM_PORT)}`;
-/** tests/smoke/oneplus.config.ts writes the OnePlus report here. */
+/** tests/end-to-end/oneplus.config.ts writes the OnePlus report here. */
 export const ONEPLUS_REPORT = 'test-results/phone-oneplus.json';
-/** tests/smoke/oneplus.config.ts's assertion counter writes here (shyden-labs/ShyTalk#180). */
+/** tests/end-to-end/oneplus.config.ts's assertion counter writes here (shyden-labs/ShyTalk#180). */
 export const ONEPLUS_COUNTS = 'test-results/phone-oneplus-assertions.json';
 
 /** The OnePlus's checks per test, from the counter's file `text`. */
@@ -208,9 +208,9 @@ export function realDeps(): PhoneDeps {
       await exec('adb', ['forward', '--remove', `tcp:${String(DEVTOOLS_PORT)}`]);
     },
     playwright(address, endpoint) {
-      const child = spawn('npx', ['playwright', 'test', '-c', 'tests/smoke/oneplus.config.ts'], {
+      const child = spawn('npx', ['playwright', 'test', '-c', 'tests/end-to-end/oneplus.config.ts'], {
         stdio: 'inherit',
-        env: { ...process.env, SMOKE_CDP_ENDPOINT: endpoint, PHONE_BASE_URL: address },
+        env: { ...process.env, E2E_CDP_ENDPOINT: endpoint, PHONE_BASE_URL: address },
       });
       return exited(child, 'Playwright');
     },
