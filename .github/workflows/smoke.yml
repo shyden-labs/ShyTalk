@@ -23,6 +23,11 @@ on:
       rehearsal:
         type: boolean
         default: false
+      # Whether the address sits behind a DEV door, so the smoke mints and sends a pass; the host
+      # name is never read for it (shyden-labs/repo-template#247).
+      dev-door:
+        type: boolean
+        default: false
     # The Access service token behind CI's DEV pass. A called workflow reads an environment secret only when its
     # caller passes it, or it is an empty string with no error (GitHub docs, "Using inputs and secrets in a reusable
     # workflow"; shyden-labs/ShyTalk#587). Not required: a rehearsal has none.
@@ -63,6 +68,7 @@ jobs:
         timeout-minutes: 2
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
+          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}
           DEV_PASS_SIGNIN: ${{ vars.DEV_PASS_SIGNIN }}
           DEV_PASS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}
           DEV_PASS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}
@@ -88,5 +94,6 @@ jobs:
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
           SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}
           DEV_PASS: ${{ steps.pass.outputs.pass }}
         run: node scripts/smoke.ts

@@ -7,10 +7,24 @@
   <body>
     <h1>Smoke rehearsal</h1>
     <p role="status" aria-label="Support status">Starting</p>
+    <smoke-piece></smoke-piece>
     <script>
       setTimeout(() => {
         document.querySelector('[role=status]').textContent = 'Ready';
       }, 1000);
+      // Stands in for another product's embedded piece, such as ShyDesk's <shydesk-support>:
+      // it says when it is ready in data-state, whatever language its words are in.
+      customElements.define(
+        'smoke-piece',
+        class extends HTMLElement {
+          connectedCallback() {
+            this.dataset.state = 'loading';
+            setTimeout(() => {
+              this.dataset.state = 'ready';
+            }, 1000);
+          }
+        },
+      );
     </script>
   </body>
 </html>

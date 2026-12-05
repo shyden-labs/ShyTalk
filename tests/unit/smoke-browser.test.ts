@@ -14,8 +14,18 @@ vi.mock('@playwright/test', () => ({ chromium: { launch } }));
 const HOST = 'dev.example.com';
 const PASS = 'v1.2026-11.payload.signature';
 const CHECK = { kind: 'ready', name: 'support status', path: '/', role: 'status', label: 'Support status', text: 'Ready' } as const;
+const PIECE = { kind: 'ready', name: 'embedded piece', path: '/', selector: 'shydesk-support[data-state="ready"]' } as const;
 
-function standIn({ waits = true, read = 'Starting', missing = false }: { waits?: boolean; read?: string | null; missing?: boolean } = {}) {
+/** An element as the page's evaluateAll hands it over: its tag and its data-state. */
+const element = (localName: string, state: string) => ({ localName, dataset: { state } });
+
+function standIn({
+  waits = true,
+  read = 'Starting',
+  missing = false,
+  states = [] as ReturnType<typeof element>[],
+  unreadable = false,
+}: { waits?: boolean; read?: string | null; missing?: boolean; states?: ReturnType<typeof element>[]; unreadable?: boolean } = {}) {
   const calls: unknown[][] = [];
   const first = {
     waitFor: vi.fn((options: unknown) => {
@@ -38,6 +48,14 @@ function standIn({ waits = true, read = 'Starting', missing = false }: { waits?:
     goto: vi.fn((url: string, options: unknown) => {
       calls.push(['goto', url, options]);
       return Promise.resolve(null);
+    }),
+    locator: vi.fn((selector: string) => {
+      calls.push(['locator', selector]);
+      return {
+        first: () => first,
+        evaluateAll: (read: (elements: unknown[]) => unknown) =>
+          unreadable ? Promise.reject(new Error('page closed')) : Promise.resolve(read(states)),
+      };
     }),
     getByRole: vi.fn((role: string, options: unknown) => {
       calls.push(['getByRole', role, options]);
@@ -120,6 +138,46 @@ describe('openChromium', () => {
     expect(await browser.ready(new URL(`https://${HOST}/`), CHECK, 20_000)).toEqual({
       ok: false,
       got: 'nothing: no element with that role and name',
+    });
+  });
+
+  it('passes a selector check once a matching element is attached, closing its page', async () => {
+    const calls = standIn();
+    const browser = await openChromium(undefined);
+    expect(await browser.ready(new URL(`https://${HOST}/`), PIECE, 20_000)).toEqual({ ok: true, got: PIECE.selector });
+    expect(calls.slice(1)).toEqual([
+      ['goto', `https://${HOST}/`, { timeout: 20_000 }],
+      ['locator', PIECE.selector],
+      ['waitFor', { state: 'attached', timeout: 20_000 }],
+      ['page.close'],
+    ]);
+  });
+
+  it('names the data-state of every element that has one when nothing matched', async () => {
+    const calls = standIn({ waits: false, states: [element('shydesk-support', 'failed'), element('other-piece', '')] });
+    const browser = await openChromium(undefined);
+    expect(await browser.ready(new URL(`https://${HOST}/`), PIECE, 20_000)).toEqual({
+      ok: false,
+      got: 'data-state on the page: shydesk-support "failed", other-piece ""',
+    });
+    expect(calls).toContainEqual(['locator', '[data-state]']);
+  });
+
+  it('says so when no element on the page has a data-state', async () => {
+    standIn({ waits: false });
+    const browser = await openChromium(undefined);
+    expect(await browser.ready(new URL(`https://${HOST}/`), PIECE, 20_000)).toEqual({
+      ok: false,
+      got: 'no element on the page has a data-state',
+    });
+  });
+
+  it('names why the page could not be read when nothing matched', async () => {
+    standIn({ waits: false, unreadable: true });
+    const browser = await openChromium(undefined);
+    expect(await browser.ready(new URL(`https://${HOST}/`), PIECE, 20_000)).toEqual({
+      ok: false,
+      got: 'the page could not be read (page closed)',
     });
   });
 
