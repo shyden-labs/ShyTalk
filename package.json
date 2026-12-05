@@ -26,11 +26,11 @@
     "@fontsource/noto-sans-sc": "5.3.1",
     "@fontsource/noto-sans-thai": "5.3.0",
     "@fontsource/outfit": "5.3.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@shyden-labs/playwright-devices": ">=0.3.1",
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
-    "astro": "7.4.13",
+    "astro": "7.4.14",
     "eslint": "10.16.0",
     "imapflow": "2.12.2",
     "prettier": "3.10.1",
@@ -54,12 +54,12 @@
     }
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.28",
+    "@better-auth/passkey": "1.7.29",
     "@better-auth/utils": "0.5.1",
     "@simplewebauthn/browser": "14.0.0",
-    "better-auth": "1.7.28",
+    "better-auth": "1.7.29",
     "better-call": "1.4.6",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "valibot": "1.5.0"
   }
 }
