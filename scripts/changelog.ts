@@ -78,9 +78,7 @@ export function technicalLog(log: string): string[] {
 }
 
 export function plainLog(entries: { ticket: number; story: string | undefined }[]): string[] {
-  return entries.map(({ ticket, story }) =>
-    story === undefined ? `- #${ticket} (its ticket has no story line)` : `- ${story} (#${ticket})`,
-  );
+  return entries.map(({ ticket, story }) => (story === undefined ? `- #${ticket} (its ticket was not found)` : `- ${story} (#${ticket})`));
 }
 
 /** Both logs for `tag`, counted from `since`, or from the start when there is none. */
