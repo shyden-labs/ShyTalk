@@ -4,7 +4,7 @@ import { localePath, t, type Locale } from './i18n/t.ts';
 export const SHOW_ROADMAP = true;
 export const SHOW_SIGN_IN = false;
 /** The closed-testing links (shyden-labs/ShyTalk#411): off until closed testing collects requests. */
-export const SHOW_CLOSED_TESTING = false;
+export const SHOW_CLOSED_TESTING = true;
 
 /** The site's switches, as one value (shyden-labs/ShyTalk#411). */
 export interface SiteFlags {
