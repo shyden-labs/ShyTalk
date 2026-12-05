@@ -382,7 +382,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(refusals).toEqual([]);
   });
 
-  test(`${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, and no page offers an email address`, async ({
+  test(`${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, no page offers an email address, and none outside closed testing links to it while its switch is off`, async ({
     page,
   }) => {
     const origin = builtSiteOrigin();
@@ -393,7 +393,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
         `(${PREVIEW_FACTS})(${JSON.stringify(pageUrl('', path))}, ${JSON.stringify(PREVIEW_TAGS)}, ${JSON.stringify(DOOR_PASS)})`,
       );
       expect.soft(facts.title, file).not.toBe('');
-      expect.soft(facts, file).toEqual(wantedPreview(origin, locale, lang, path, facts.title));
+      expect.soft(facts, file).toEqual(wantedPreview(origin, locale, lang, path, facts.title, facts.closedTestingLinks));
     }
     // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
     expect(test.info().errors).toEqual([]);

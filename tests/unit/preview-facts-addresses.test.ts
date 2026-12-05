@@ -1,6 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
-import { PREVIEW_FACTS, PREVIEW_TAGS } from '../support/link-preview.ts';
+import { SHOW_CLOSED_TESTING } from '../../apps/web/src/site.ts';
+import { PREVIEW_FACTS, PREVIEW_TAGS, wantedClosedTestingLinks } from '../support/link-preview.ts';
 
 /**
  * The addresses `PREVIEW_FACTS` reports for a page (shyden-labs/ShyTalk#333). No page offers an email address, and a
@@ -36,18 +37,35 @@ function parsedPage(elements: Record<string, string>[], text: string) {
   };
 }
 
-/** The addresses `PREVIEW_FACTS` reports for the page `parsedPage(elements, text)` builds. */
-async function addressesOf(elements: Record<string, string>[], text: string): Promise<string[]> {
+/** What `PREVIEW_FACTS` reports for the page `parsedPage(elements, text)` builds. */
+async function factsOf(elements: Record<string, string>[], text: string): Promise<{ addresses: string[]; closedTestingLinks: string[] }> {
   const page = parsedPage(elements, text);
-  const facts = (await runInNewContext(`(${PREVIEW_FACTS})('/a-page/', ${JSON.stringify(PREVIEW_TAGS)}, {})`, {
+  return (await runInNewContext(`(${PREVIEW_FACTS})('/a-page/', ${JSON.stringify(PREVIEW_TAGS)}, {})`, {
     fetch: () => Promise.resolve({ text: () => Promise.resolve('') }),
     DOMParser: class {
       parseFromString() {
         return page;
       }
     },
-  })) as { addresses: string[] };
-  return [...facts.addresses];
+    URL,
+  })) as { addresses: string[]; closedTestingLinks: string[] };
+}
+
+/** The addresses `PREVIEW_FACTS` reports for the page `parsedPage(elements, text)` builds. */
+async function addressesOf(elements: Record<string, string>[], text: string): Promise<string[]> {
+  return [...(await factsOf(elements, text)).addresses];
+}
+
+/** The closed-testing links `PREVIEW_FACTS` reports for a page holding the links `hrefs`. */
+async function closedTestingLinksOf(hrefs: string[]): Promise<string[]> {
+  return [
+    ...(
+      await factsOf(
+        hrefs.map((href) => ({ href })),
+        'Hello',
+      )
+    ).closedTestingLinks,
+  ];
 }
 
 describe('the email addresses a page offers, as the link-preview check reads them (shyden-labs/ShyTalk#333)', () => {
@@ -69,5 +87,44 @@ describe('the email addresses a page offers, as the link-preview check reads the
 
   it('finds none on a page without one', async () => {
     expect(await addressesOf([{ name: 'description', content: 'Learn languages' }, { href: '/support/' }], 'Hello')).toEqual([]);
+  });
+});
+
+/**
+ * The links to closed testing a page offers (shyden-labs/ShyTalk#411 AC2): while the switch is off, no page outside
+ * closed testing's own links to it, so a visitor cannot reach a form that collects no requests yet.
+ */
+describe('the closed-testing links a page offers, as the link-preview check reads them (shyden-labs/ShyTalk#411)', () => {
+  it('finds a link to closed testing in English, in another language, to one of its pages, and by full address', async () => {
+    const hrefs = ['/closed-testing', '/id/closed-testing', '/th/closed-testing/confirm', 'https://dev.example.com/zh/closed-testing/'];
+    expect(await closedTestingLinksOf(hrefs)).toEqual(hrefs);
+  });
+
+  it('finds none among links elsewhere, including an address that only starts the same way', async () => {
+    expect(await closedTestingLinksOf(['/', '/vi/roadmap', '/closed-testing-rules', '/support/closed-testing', 'mailto:a@b.c'])).toEqual(
+      [],
+    );
+  });
+});
+
+describe('the closed-testing links each page should offer (shyden-labs/ShyTalk#411 AC2)', () => {
+  const found = ['/closed-testing'];
+
+  it('wants none on a page outside closed testing while the switch is off', () => {
+    expect(wantedClosedTestingLinks('/index.html', found, false)).toEqual([]);
+    expect(wantedClosedTestingLinks('/id/roadmap.html', found, false)).toEqual([]);
+  });
+
+  it('lets closed testing’s own pages link to it, in every language', () => {
+    expect(wantedClosedTestingLinks('/closed-testing/link-expired.html', found, false)).toEqual(found);
+    expect(wantedClosedTestingLinks('/th/closed-testing.html', found, false)).toEqual(found);
+  });
+
+  it('lets every page link to it once the switch is on', () => {
+    expect(wantedClosedTestingLinks('/index.html', found, true)).toEqual(found);
+  });
+
+  it('follows the site’s switch when none is given', () => {
+    expect(wantedClosedTestingLinks('/index.html', found)).toEqual(wantedClosedTestingLinks('/index.html', found, SHOW_CLOSED_TESTING));
   });
 });
