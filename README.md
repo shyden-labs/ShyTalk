@@ -37,6 +37,14 @@ npm run format:check     # Prettier
 
 Work happens on one branch per ticket from `develop`, squash-merged once CI is green; production gets only a frozen release cut (`docs/release-cut.md`). Tickets live on the [ShyTalk Stories board](https://github.com/orgs/shyden-labs/projects/5) (`docs/project-board.md`).
 
+## After each deploy
+
+The smoke runs after a deploy has finished, never before a merge, to prove the environment just deployed is healthy (Shyden, 2026-11-30). Pre-merge suites are called end-to-end, journey or integration, never smoke, and `tests/unit/no-smoke-before-merge.test.ts` fails if anything before a merge uses the word.
+
+- **When it runs.** `deploy-dev.yml` calls `.github/workflows/smoke.yml` as its last job, `smoke-dev`, with the address the deploy step wrote. A failed smoke fails the deploy run, naming each check that broke and what it got. TEST and production deploys will call the same workflow (shyden-labs/ShyTalk#597). A pull request's deploy rehearsal runs it against `tests/fixtures/smoke-site`, served on 127.0.0.1.
+- **What it checks.** `smoke-checks.json` lists a few fast checks: `ceilingSeconds` (1 to 300) and `checks`, each with a unique `name` and a `path` starting with one `/`. The kinds are `page` (the page answers 200 and holds `marker`), `signin` (the same, and it holds a sign-in form) and `ready` (in headless Chromium, the element with `role` and accessible name `label` comes to read `text`). A `ready` check can instead name a CSS `selector` (with no `role`, `label` or `text`): it passes once a matching element is on the page, and a failure lists the `data-state` of every element that has one. For another product's embedded piece, use the `selector` form with the hook that product promises, which stays the same in every language: ShyTalk's support page checks ShyDesk's piece with `shydesk-support[data-state="ready"]`. All checks run at once under one ceiling, with no retry, and no redirect is followed.
+- **DEV doors.** The deploy says whether its address sits behind a DEV door: `smoke.yml`'s `dev-door` input, which `deploy-dev.yml` sets true on a real deploy and false on the rehearsal. Behind a door the smoke first swaps the `dev` environment's Access service token (secrets `DEV_ACCESS_CLIENT_ID` and `DEV_ACCESS_CLIENT_SECRET`, variable `DEV_PASS_SIGNIN`) for a 1-hour machine pass for that host alone (`scripts/smoke-pass.ts`), before anything is installed. The pass is masked, sent as `X-Dev-Pass` to that host only, and set in the browser as a `__Host-devpass` cookie for that host only. It is never printed.
+
 ## Licence
 
 Code: Apache-2.0 (`LICENSE`, `NOTICE`). The ShyTalk name and brand: see `TRADEMARKS.md`.
