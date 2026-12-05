@@ -12,7 +12,7 @@ import { withoutYamlComments } from './source-text.ts';
 const WORKFLOWS = '.github/workflows';
 
 /** Jobs holding no secret and no write permission: they may restore downloads from the cache. */
-const MAY_CACHE = ['ci.yml:build-and-test', 'ci.yml:coverage', 'ci.yml:web-e2e', 'ci.yml:integration'];
+const MAY_CACHE = ['ci.yml:build-and-test', 'ci.yml:coverage', 'ci.yml:web-e2e-browser', 'ci.yml:web-e2e', 'ci.yml:integration'];
 
 /** Jobs holding a secret, an environment or a write permission: they download fresh. */
 const DOWNLOADS_FRESH = [
@@ -91,7 +91,7 @@ describe('CI download caching (shyden-labs/ShyTalk#375)', () => {
   });
 
   it('web-e2e restores Edge and its OS packages by prefix, and saves them under the installed version', () => {
-    const e2e = text('ci.yml:web-e2e');
+    const e2e = text('ci.yml:web-e2e-browser');
     expect(e2e).toMatch(/uses: actions\/cache\/restore@[0-9a-f]{40}/);
     expect(e2e).toMatch(/restore-keys: msedge-debs-/);
     expect(e2e).toMatch(/uses: actions\/cache\/save@[0-9a-f]{40}/);
@@ -100,7 +100,7 @@ describe('CI download caching (shyden-labs/ShyTalk#375)', () => {
   });
 
   it('web-e2e installs Edge inside a timeout shorter than its step, naming the last download when it stalls', () => {
-    const e2e = text('ci.yml:web-e2e');
+    const e2e = text('ci.yml:web-e2e-browser');
     expect(e2e).toMatch(/timeout --kill-after=\d+ \d+ [^\n]*playwright install --with-deps msedge/);
     expect(e2e).toMatch(/stalled[^\n]*last download/);
   });
