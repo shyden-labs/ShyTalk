@@ -1,12 +1,13 @@
 ---
 import Base from '../layouts/Base.astro';
-import { localePath, t, type Locale } from '../i18n/t.ts';
-import { SHOW_CLOSED_TESTING, SHOW_ROADMAP } from '../site.ts';
+import { t, type Locale } from '../i18n/t.ts';
+import { homeLinks } from '../site.ts';
 
 interface Props {
   locale: Locale;
 }
 const { locale } = Astro.props;
+const links = homeLinks(locale);
 
 /** The approved home page (decision 212): each section a bold title and its line. */
 const sections = ['pace', 'people', 'safe', 'way'] as const;
@@ -24,14 +25,13 @@ const sections = ['pace', 'people', 'safe', 'way'] as const;
     ))
   }
   {
-    (SHOW_CLOSED_TESTING || SHOW_ROADMAP) && (
+    links.length > 0 && (
       <p>
-        {SHOW_CLOSED_TESTING && <a href={localePath(locale, '/closed-testing')}>{t(locale, 'home.apply')}</a>}
-        {SHOW_ROADMAP && (
-          <a href={localePath(locale, '/roadmap')} data-roadmap>
-            {t(locale, 'home.roadmap')}
+        {links.map((link) => (
+          <a href={link.href} data-roadmap={link.roadmap || undefined}>
+            {link.label}
           </a>
-        )}
+        ))}
       </p>
     )
   }
