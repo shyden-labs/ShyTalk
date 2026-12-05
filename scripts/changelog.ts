@@ -17,8 +17,8 @@ import { commandPath } from './command-path.ts';
 
 export interface Deps {
   git(args: string[]): string;
-  /** Every ticket's body, open and closed, by number. */
-  issueBodies(): Promise<Map<number, string>>;
+  /** Every ticket's title and body, open and closed, by number. */
+  issues(): Promise<Map<number, { title: string; body: string }>>;
   /** The release GitHub marks latest, the one live now, or none before the first. */
   latestLive(): Promise<string | undefined>;
   write(file: string, text: string): void;
@@ -29,10 +29,12 @@ const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export const isReleaseTag = (tag: string): boolean => RELEASE_TAG.test(tag);
 
-/** The ticket a squashed commit refers to, by its `(Refs #N)`. */
-export function ticketOf(subject: string): number | undefined {
-  const found = /\(Refs #(\d+)\)/.exec(subject);
-  return found ? Number(found[1]) : undefined;
+/**
+ * Every ticket a squashed commit names, by each `Refs #N`, once each, in the order first seen
+ * (shyden-labs/repo-template#269). A pull request number, `(#N)`, is not a ticket.
+ */
+export function ticketsOf(subject: string): number[] {
+  return [...new Set([...subject.matchAll(/\bRefs #(\d+)\b/g)].map((found) => Number(found[1])))];
 }
 
 /** The first line under a ticket's `## Story` heading. */
@@ -84,9 +86,14 @@ export function plainLog(entries: { ticket: number; story: string | undefined }[
 /** Both logs for `tag`, counted from `since`, or from the start when there is none. */
 export async function buildNotes(tag: string, since: string | undefined, deps: Deps): Promise<string> {
   const log = deps.git(['log', '--format=%H%x09%s', since === undefined ? tag : `${since}..${tag}`]);
-  const tickets = [...new Set(technicalLog(log).flatMap((line) => ticketOf(line) ?? []))];
-  const bodies = tickets.length > 0 ? await deps.issueBodies() : new Map<number, string>();
-  const plain = plainLog(tickets.map((ticket) => ({ ticket, story: storyLine(bodies.get(ticket) ?? '') })));
+  const tickets = [...new Set(technicalLog(log).flatMap((line) => ticketsOf(line)))];
+  const issues = tickets.length > 0 ? await deps.issues() : new Map<number, { title: string; body: string }>();
+  // A ticket with no Story line gives its title (shyden-labs/repo-template#269).
+  const story = (ticket: number) => {
+    const issue = issues.get(ticket);
+    return issue === undefined ? undefined : (storyLine(issue.body) ?? issue.title);
+  };
+  const plain = plainLog(tickets.map((ticket) => ({ ticket, story: story(ticket) })));
   const technical = technicalLog(log);
   const from = since ?? 'the start';
   return [
@@ -135,13 +142,17 @@ function latestLiveTag(): string | undefined {
 export function realDeps(): Deps {
   return {
     git: (args) => execFileSync(commandPath('git'), args, OPTIONS),
-    issueBodies: () => {
-      const listed = execFileSync(commandPath('gh'), ['issue', 'list', '--state', 'all', '--limit', '100000', '--json', 'number,body'], {
-        ...OPTIONS,
-        maxBuffer: 256 * 1024 * 1024,
-      });
-      const issues = JSON.parse(listed) as { number: number; body: string }[];
-      return Promise.resolve(new Map(issues.map((issue) => [issue.number, issue.body])));
+    issues: () => {
+      const listed = execFileSync(
+        commandPath('gh'),
+        ['issue', 'list', '--state', 'all', '--limit', '100000', '--json', 'number,title,body'],
+        {
+          ...OPTIONS,
+          maxBuffer: 256 * 1024 * 1024,
+        },
+      );
+      const issues = JSON.parse(listed) as { number: number; title: string; body: string }[];
+      return Promise.resolve(new Map(issues.map((issue) => [issue.number, { title: issue.title, body: issue.body }])));
     },
     latestLive: () => Promise.resolve().then(latestLiveTag),
     write: (file, text) => {
