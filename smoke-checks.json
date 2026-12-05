@@ -4,6 +4,7 @@
     { "kind": "page", "name": "home page in English", "path": "/", "marker": "<h1>Learn languages and cultures by talking" },
     { "kind": "page", "name": "home page in Indonesian", "path": "/id/", "marker": "<h1>Belajar bahasa dan budaya dengan bercakap-cakap" },
     { "kind": "signin", "name": "sign-in page", "path": "/sign-in/", "marker": "<h1>Sign in" },
-    { "kind": "page", "name": "roadmap page", "path": "/roadmap", "marker": "<h1>The road to launch" }
+    { "kind": "page", "name": "roadmap page", "path": "/roadmap", "marker": "<h1>The road to launch" },
+    { "kind": "ready", "name": "support page’s ShyDesk piece", "path": "/support", "selector": "shydesk-support[data-state=\"ready\"]" }
   ]
 }

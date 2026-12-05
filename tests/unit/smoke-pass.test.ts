@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { addressOf, isDevDoor, LIVE, main, mintPass, type PassDeps } from '../../scripts/smoke-pass.ts';
+import { addressOf, behindDevDoor, LIVE, main, mintPass, type PassDeps } from '../../scripts/smoke-pass.ts';
 
 /**
  * The smoke's DEV pass (shyden-labs/repo-template#243 AC2). Before the smoke checks a DEV door,
@@ -39,6 +39,7 @@ function deps(answer: () => Response = () => Response.json({ pass: PASS })) {
 
 const ENV = {
   SMOKE_ADDRESS: `https://${HOST}`,
+  SMOKE_DEV_DOOR: 'true',
   DEV_PASS_SIGNIN: SIGNIN,
   DEV_PASS_CLIENT_ID: 'client-id',
   DEV_PASS_CLIENT_SECRET: SECRET,
@@ -65,15 +66,17 @@ describe('addressOf', () => {
   });
 });
 
-describe('isDevDoor', () => {
+// The deploy says whether its address sits behind a DEV door; the host name is never read for
+// it (shyden-labs/repo-template#247: ShyDesk's door is a workers.dev host with no `dev.`).
+describe('behindDevDoor', () => {
   it.each([
-    ['https://dev.example.com', true],
-    ['https://dev.api.example.com', true],
-    ['https://test.example.com', false],
-    ['https://mydev.example.com', false],
-    ['https://example.dev', false],
-  ])('%s is a DEV door: %s', (address, door) => {
-    expect(isDevDoor(new URL(address))).toBe(door);
+    ['true', true],
+    ['false', false],
+    ['', false],
+    [undefined, false],
+    ['TRUE', false],
+  ])('SMOKE_DEV_DOOR=%j is behind a DEV door: %s', (flag, door) => {
+    expect(behindDevDoor({ SMOKE_DEV_DOOR: flag })).toBe(door);
   });
 });
 
@@ -124,19 +127,27 @@ describe('main', () => {
     expect(lines.join('\n')).not.toContain(SECRET);
   });
 
-  it('mints nothing for a host that is not a DEV door', async () => {
+  it('mints a pass for a door whose host has no dev. prefix', async () => {
+    const door = 'shydesk.shydesk-non-prod.workers.dev';
+    const { d, calls, lines } = deps();
+    expect(await main([], { ...ENV, SMOKE_ADDRESS: `https://${door}` }, d)).toBe(0);
+    expect(calls.map((c) => c.url)).toEqual([`${SIGNIN}/machine?for=${door}`]);
+    expect(lines).toEqual([`::add-mask::${PASS}`, `Minted a machine pass for ${door}.`]);
+  });
+
+  it.each([['false'], [undefined]])('mints nothing for a dev. host when SMOKE_DEV_DOOR is %j', async (flag) => {
     const { d, calls, lines, written } = deps();
-    expect(await main([], { ...ENV, SMOKE_ADDRESS: 'https://test.example.com' }, d)).toBe(0);
+    expect(await main([], { ...ENV, SMOKE_DEV_DOOR: flag }, d)).toBe(0);
     expect({ calls, lines, written }).toEqual({
       calls: [],
-      lines: ['test.example.com is not a DEV door, so the smoke needs no pass.'],
+      lines: [`The deploy says ${HOST} is not behind a DEV door, so the smoke needs no pass.`],
       written: [],
     });
   });
 
   it('fails naming each missing setting, sending nothing', async () => {
     const { d, calls, lines } = deps();
-    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, DEV_PASS_CLIENT_ID: 'client-id' }, d)).toBe(1);
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_DEV_DOOR: 'true', DEV_PASS_CLIENT_ID: 'client-id' }, d)).toBe(1);
     expect(lines).toEqual([
       `::error title=Smoke check failed::${HOST} is a DEV door, so the smoke needs DEV_PASS_SIGNIN, DEV_PASS_CLIENT_SECRET, GITHUB_OUTPUT to mint its machine pass (docs/dev-pass.md)`,
     ]);

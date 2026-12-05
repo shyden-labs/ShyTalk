@@ -21,7 +21,9 @@ const steps = () => stepsOf(smokeJob());
 const stepNamed = (name: string) => (steps().find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
 
 describe('smoke.yml', () => {
-  it('runs only when a deploy calls it, with the environment, the address it deployed, and whether it rehearses', () => {
+  // A called workflow reads a secret only when it declares it and its caller passes it; an undeclared one
+  // arrives as an empty string with no error (shyden-labs/repo-template#252). Optional: the rehearsal has none.
+  it('runs only when a deploy calls it, with the environment, the address it deployed, whether it rehearses, and the two pass secrets', () => {
     expect(yamlBlock(read('smoke.yml'), 'on')).toBe(
       [
         'on:',
@@ -34,6 +36,9 @@ describe('smoke.yml', () => {
         '        type: string',
         '        default: ',
         '      rehearsal:',
+        '        type: boolean',
+        '        default: false',
+        '      dev-door:',
         '        type: boolean',
         '        default: false',
         '    secrets:',
@@ -88,6 +93,7 @@ describe('smoke.yml', () => {
         '        timeout-minutes: 2',
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
+        '          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}',
         '          DEV_PASS_SIGNIN: ${{ vars.DEV_PASS_SIGNIN }}',
         '          DEV_PASS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}',
         '          DEV_PASS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}',
@@ -118,6 +124,7 @@ describe('smoke.yml', () => {
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
         '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || smoke-checks.json }}',
+        '          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}',
         '          DEV_PASS: ${{ steps.pass.outputs.pass }}',
         '        run: node scripts/smoke.ts',
       ].join('\n'),
@@ -139,8 +146,9 @@ describe('smoke.yml', () => {
 describe('the rehearsal site', () => {
   const plan = parsePlan(readFileSync('tests/fixtures/smoke-site/smoke-checks.json', 'utf8'), 'smoke-checks.json') as Plan;
 
-  it('declares a check of every kind', () => {
-    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready']);
+  it('declares a check of every kind, the ready check in both forms', () => {
+    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready', 'ready']);
+    expect(plan.checks.at(-1)).toEqual({ kind: 'ready', name: 'embedded piece', path: '/', selector: 'smoke-piece[data-state="ready"]' });
   });
 
   it('holds each page its checks name', () => {
@@ -153,12 +161,19 @@ describe('the rehearsal site', () => {
     expect(page).toContain('<p role="status" aria-label="Support status">Starting</p>');
     expect(page).toMatch(/setTimeout\(\(\) => \{\s*document\.querySelector\('\[role=status\]'\)\.textContent = 'Ready';\s*\}, 1000\);/);
   });
+
+  // shyden-labs/repo-template#246: a stand-in for another product's embedded piece.
+  it('holds an embedded piece that reaches data-state ready only after it is attached, so the selector check proves it waits', () => {
+    const page = readFileSync('tests/fixtures/smoke-site/index.html', 'utf8');
+    expect(page).toContain('<smoke-piece></smoke-piece>');
+    expect(page).toMatch(/this\.dataset\.state = 'loading';\s*setTimeout\(\(\) => \{\s*this\.dataset\.state = 'ready';\s*\}, 1000\);/);
+  });
 });
 
 describe('deploy-dev.yml', () => {
   const jobs = () => jobsOf(read('deploy-dev.yml'));
 
-  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote', () => {
+  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote, passing the two pass secrets by name, never inherit', () => {
     expect(Object.keys(jobs())).toEqual(['deploy-dev', 'smoke-dev']);
     expect(jobs()['smoke-dev']?.trimEnd()).toBe(
       [
@@ -171,6 +186,7 @@ describe('deploy-dev.yml', () => {
         '      environment: ${{ github.event_name == pull_request && dev-rehearsal || dev }}',
         '      address: ${{ needs.deploy-dev.outputs.address }}',
         '      rehearsal: ${{ github.event_name == pull_request }}',
+        '      dev-door: ${{ github.event_name != pull_request }}',
         // A called workflow reads an environment secret only when its caller passes it, or it is an empty string
         // with no error (GitHub docs, "Using inputs and secrets in a reusable workflow"; the first DEV run,
         // 46638031033, minted no pass for that reason). Only the two the pass needs are passed.
