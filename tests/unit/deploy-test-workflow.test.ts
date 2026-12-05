@@ -1,0 +1,183 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { withoutPinnedShas, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
+import { jobsOf } from './workflow-honesty.ts';
+
+/**
+ * A release tag deploys TEST (shyden-labs/ShyTalk#597 AC1, from shyden-labs/repo-template#234; Shyden 2026-11-29,
+ * global CLAUDE.md "One release process, every project"): pushing a `vX.Y.Z` tag on a `develop` commit deploys TEST
+ * with no approval and makes a GitHub pre-release holding both change logs. Every pull request rehearses the deploy
+ * job, as deploy-dev.yml does. Read from comment-stripped, quote-free text, so a comment cannot stand in for a line.
+ */
+
+const read = () => withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-test.yml', 'utf8'))));
+const jobs = () => jobsOf(read());
+/** Expected text, read the same way: no quotes. */
+const lines = (...each: string[]) => withoutYamlQuotes(each.join('\n'));
+/** A job's steps, each as its own text. */
+const stepsOf = (job: string): string[] => job.split(/^(?= {6}- )/m).slice(1);
+const stepNamed = (job: string, name: string) =>
+  (stepsOf(jobs()[job] ?? '').find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
+
+describe('deploy-test.yml', () => {
+  it('runs on a pushed release tag, and on every pull request as a rehearsal', () => {
+    expect(yamlBlock(read(), 'on')).toBe(['on:', '  push:', '    tags: [v*.*.*]', '  pull_request:'].join('\n'));
+  });
+
+  it('grants nothing by default, and never cancels a deploy halfway', () => {
+    expect(
+      read()
+        .split('\n')
+        .filter((line) => line.startsWith('permissions:')),
+    ).toEqual(['permissions: {}']);
+    expect(yamlBlock(read(), 'concurrency')).toBe(
+      [
+        'concurrency:',
+        '  group: ${{ github.event_name == pull_request && format(deploy-test-rehearsal-{0}, github.event.pull_request.number) || deploy-test }}',
+        '  cancel-in-progress: false',
+      ].join('\n'),
+    );
+  });
+
+  it('has the deploy job, then the pre-release job, in that order', () => {
+    expect(Object.keys(jobs())).toEqual(['deploy-test', 'pre-release']);
+  });
+
+  it('deploys through the test environment with only read rights; a pull request rehearses in test-rehearsal', () => {
+    const job = jobs()['deploy-test'] ?? '';
+    expect(job).toContain(['    permissions:', '      contents: read', '      issues: read'].join('\n'));
+    expect(job).not.toMatch(/^ {4}if:/m);
+    expect(job).toContain('    environment: ${{ github.event_name == pull_request && test-rehearsal || test }}');
+    expect(job).toContain('        with:\n          fetch-depth: 0');
+  });
+
+  it('rehearses on two local tags over develop, so the real lines run on a pull request', () => {
+    expect(stepNamed('deploy-test', 'Name the release')).toBe(
+      lines(
+        '      - name: Name the release',
+        '        id: tag',
+        '        env:',
+        '          REHEARSAL: ${{ github.event_name == pull_request }}',
+        '          TAG: ${{ github.ref_name }}',
+        '        run: |',
+        '          if [ $REHEARSAL = true ]; then',
+        '            git tag -f v0.0.0 origin/develop~5',
+        '            git tag -f v0.0.1 origin/develop',
+        '            TAG=v0.0.1',
+        '          fi',
+        '          echo "tag=$TAG" >> "$GITHUB_OUTPUT"',
+      ),
+    );
+  });
+
+  it('refuses a tag on a commit develop does not hold, naming it', () => {
+    expect(stepNamed('deploy-test', 'Refuse a tag that is not on develop')).toBe(
+      lines(
+        '      - name: Refuse a tag that is not on develop',
+        '        env:',
+        '          TAG: ${{ steps.tag.outputs.tag }}',
+        '        run: |',
+        '          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop; then',
+        '            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"',
+        '            exit 1',
+        '          fi',
+      ),
+    );
+  });
+
+  it('builds both change logs before deploying, which also refuses a tag that is not vX.Y.Z', () => {
+    const job = jobs()['deploy-test'] ?? '';
+    expect(stepNamed('deploy-test', 'Build the change logs')).toBe(
+      lines(
+        '      - name: Build the change logs',
+        '        env:',
+        '          GH_TOKEN: ${{ github.token }}',
+        '          TAG: ${{ steps.tag.outputs.tag }}',
+        '        run: node scripts/changelog.ts pre "$TAG" release-notes.md',
+      ),
+    );
+    expect(job.indexOf('name: Build the change logs')).toBeLessThan(job.indexOf('name: Deploy to test'));
+  });
+
+  // TEST is deployed exactly as production is (global CLAUDE.md, "identical to prod, its own database"): the same
+  // checks and steps as deploy-release.yml's, with the target fixed to test.
+  const releaseStep = (name: string) => {
+    const release = jobsOf(
+      withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-release.yml', 'utf8')))),
+    );
+    return (stepsOf(release['deploy-release'] ?? '').find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
+  };
+  const runOf = (step: string) => step.slice(step.indexOf('        run: |'));
+
+  it('checks every secret the release reads before anything installs, except on a rehearsal', () => {
+    expect(stepNamed('deploy-test', 'Every secret this release reads is set')).toBe(
+      releaseStep('Every secret this release reads is set').replace(
+        'RELEASE_ENVIRONMENT: ${{ github.ref == refs/heads/main && production || test }}',
+        'RELEASE_ENVIRONMENT: test',
+      ),
+    );
+    const job = jobs()['deploy-test'] ?? '';
+    expect(job.indexOf('name: Every secret this release reads is set')).toBeLessThan(job.indexOf('run: node scripts/npm-ci.ts'));
+  });
+
+  it('deploys to test with the very script production deploys with, after the change logs; a rehearsal only bundles', () => {
+    const step = stepNamed('deploy-test', 'Deploy to test');
+    expect(runOf(step)).toBe(runOf(releaseStep('Deploy the website')));
+    expect(step).toContain(
+      lines(
+        '        id: deploy',
+        '        env:',
+        '          DEPLOY_REHEARSAL: ${{ github.event_name == pull_request }}',
+        '          TARGET: test',
+      ),
+    );
+    expect(step).toContain('--dry-run --env test');
+  });
+
+  it('puts the Oracle mail secrets on test only after the deploy, as production does', () => {
+    const step = stepNamed('deploy-test', 'Put the Oracle mail secrets');
+    expect(runOf(step)).toBe(runOf(releaseStep('Put the Oracle mail secrets')));
+    expect(step).toContain(lines("        if: steps.deploy.outputs.deployed == 'true'"));
+    expect(step).toContain('          TARGET: test\n');
+  });
+
+  it('hands the notes to the pre-release job', () => {
+    expect(stepNamed('deploy-test', 'Keep the change logs')).toBe(
+      lines(
+        '      - name: Keep the change logs',
+        '        uses: actions/upload-artifact@<sha>',
+        '        with:',
+        '          name: release-notes',
+        '          path: release-notes.md',
+        '          if-no-files-found: error',
+      ),
+    );
+  });
+
+  // A skipped job is not a green check (shyden-labs/repo-template#120), so the job always runs:
+  // a pull request rehearses it, printing what it would publish.
+  it('makes the pre-release after the deploy, with write rights to contents alone, publishing only for a pushed tag', () => {
+    const job = jobs()['pre-release'] ?? '';
+    expect(job).toContain('    needs: deploy-test');
+    expect(job).not.toMatch(/^ {4}if:/m);
+    expect(job).toContain(['    permissions:', '      contents: write'].join('\n'));
+    expect(job).not.toContain('issues:');
+    expect(jobs()['deploy-test']).toContain(['    outputs:', '      tag: ${{ steps.tag.outputs.tag }}'].join('\n'));
+    expect(stepNamed('pre-release', 'Make the pre-release')).toBe(
+      lines(
+        '      - name: Make the pre-release',
+        '        env:',
+        '          GH_TOKEN: ${{ github.token }}',
+        '          GH_REPO: ${{ github.repository }}',
+        "          REHEARSAL: ${{ github.event_name == 'pull_request' }}",
+        '          TAG: ${{ needs.deploy-test.outputs.tag }}',
+        '        run: |',
+        '          if [ "$REHEARSAL" = true ]; then',
+        '            echo "Rehearsal, so not run: gh release create $TAG --verify-tag --prerelease --title $TAG --notes-file release-notes.md"',
+        '            exit 0',
+        '          fi',
+        '          gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md',
+      ),
+    );
+  });
+});

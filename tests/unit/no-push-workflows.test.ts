@@ -47,7 +47,7 @@ describe('no workflow writes to the repository', () => {
         'smoke.yml',
         'sonarcloud.yml',
       ],
-      allowed: ['deploy-dev.yml', 'deploy-doors.yml', 'deploy-release.yml'],
+      allowed: ['deploy-dev.yml', 'deploy-doors.yml', 'deploy-release.yml', 'deploy-test.yml'],
     });
   });
 
