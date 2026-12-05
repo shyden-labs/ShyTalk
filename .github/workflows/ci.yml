@@ -97,12 +97,20 @@ jobs:
   # secret per run; each language's home 200 and 404 404, in its language,
   # with no CSP refusal (playwright.config.ts, tests/end-to-end/), on Chromium,
   # Firefox, WebKit (shyden-labs/ShyTalk#109) and Edge (shyden-labs/ShyTalk#239).
-  web-e2e:
+  # Each browser runs in its own job at once (shyden-labs/ShyTalk#586 AC5: one job running all four took 7.4 min),
+  # so the verdict waits on the slowest browser; web-e2e below merges their reports and makes the one-suite checks.
+  web-e2e-browser:
+    name: web-e2e (${{ matrix.browser }})
     # Read-only, so it may restore downloads from the cache (global rule 2026-11-26; shyden-labs/ShyTalk#375).
     permissions:
       contents: read
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    # Every browser runs to its end even when another fails, so each failure is named in one run.
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit, msedge]
     # Microsoft's image for the lockfile's exact Playwright: browsers and their system libraries come
     # with it, so no run waits on the runner's apt mirror (shyden-labs/ShyTalk#281). A unit test
     # keeps the tag equal to the lockfile's version. It runs as root so Edge can be installed
@@ -136,12 +144,12 @@ jobs:
       - id: classify
         run: node scripts/change-scope.ts
       - run: node scripts/npm-ci.ts
-      # Edge is not in Microsoft's image; its own installer adds it each run (shyden-labs/ShyTalk#239). Its .deb files,
-      # and the OS packages --with-deps pulls, are kept in the cache between runs, after yawelo-idle#1092/#1115
+      # Edge is not in Microsoft's image; its own installer adds it each run, in Edge's job alone (shyden-labs/ShyTalk#239).
+      # Its .deb files, and the OS packages --with-deps pulls, are kept in the cache between runs, after yawelo-idle#1092/#1115
       # (shyden-labs/ShyTalk#375: on 2026-11-26 a run failed when azure.archive.ubuntu.com could not be reached). apt
       # still reads the current lists, so a newer Edge still arrives; older Edge files are dropped before saving.
       - name: Keep apt's downloads in the Edge cache folder
-        if: steps.classify.outputs.scope != 'docs-only'
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         run: |
           rm -f /etc/apt/apt.conf.d/docker-clean
           mkdir -p /root/edge-debs/partial
@@ -150,7 +158,7 @@ jobs:
       # the other Ubuntu lists already use carries the same security pocket (shyden-labs/ShyTalk#567). apt still reads
       # the current security lists, now from that mirror.
       - name: Read the Ubuntu security lists from the Azure mirror
-        if: steps.classify.outputs.scope != 'docs-only'
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         run: |
           lists=$(grep -rl 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
           if [ -z "$lists" ]; then
@@ -161,7 +169,7 @@ jobs:
           ! grep -rq 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d
       # The run id never matches, so the prefix restores the newest download.
       - name: Restore the Edge download
-        if: steps.classify.outputs.scope != 'docs-only'
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         id: edge-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -169,7 +177,7 @@ jobs:
           key: msedge-debs-${{ github.run_id }}
           restore-keys: msedge-debs-
       - name: Install Microsoft Edge
-        if: steps.classify.outputs.scope != 'docs-only'
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         timeout-minutes: 3
         shell: bash
         run: |
@@ -181,7 +189,7 @@ jobs:
           fi
           exit "$status"
       - name: Read the installed Edge version and drop older downloads
-        if: steps.classify.outputs.scope != 'docs-only'
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         id: edge
         run: |
           version=$(dpkg-query -W -f='${Version}' microsoft-edge-stable)
@@ -189,7 +197,7 @@ jobs:
           find /root/edge-debs -name 'microsoft-edge-stable_*.deb' ! -name "microsoft-edge-stable_${version}_*" -delete
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Save the Edge download for later runs
-        if: steps.classify.outputs.scope != 'docs-only' && steps.edge-cache.outputs.cache-matched-key != format('msedge-debs-{0}', steps.edge.outputs.version)
+        if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge' && steps.edge-cache.outputs.cache-matched-key != format('msedge-debs-{0}', steps.edge.outputs.version)
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /root/edge-debs
@@ -206,21 +214,80 @@ jobs:
           HOME: /root
           # Each browser's own output in the log, so a browser that closes mid-test says why (shyden-labs/ShyTalk#321).
           DEBUG: 'pw:browser'
+          BROWSER: ${{ matrix.browser }}
+          # The blob report in the repository root's blob-report, where the upload reads it (by default Playwright writes
+          # beside the config).
+          PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
+          # Each browser's blob report has its own name, so the merge keeps all four.
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-${{ matrix.browser }}.zip
         run: |
           E2E_DOOR_SECRET=$(openssl rand -hex 32)
           export E2E_DOOR_SECRET
-          npm run test:e2e
-      # One suite, run unchanged on every target (shyden-labs/ShyTalk#109): the package's one-suite prints
-      # each browser's total and fails on any difference, skip, unlisted run or untagged group-only test.
-      # Both steps run after a red end-to-end suite too, so the totals always print.
-      # The shared package's checks (shyden-labs/ShyTalk#239) need the tests listed per browser; listing
-      # starts no server, but the config refuses to load without its door secret, so a placeholder is given.
-      - name: List the tests each browser should run
+          node_modules/.bin/playwright test -c tests/end-to-end --project="$BROWSER" --reporter=list,blob
+      # Kept after a failed run too, so the merge prints this browser's totals and failures.
+      - name: Keep the report of this browser
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blob-report-${{ matrix.browser }}
+          path: blob-report
+          if-no-files-found: error
+          retention-days: 1
+
+  # The required check (shyden-labs/ShyTalk#586 AC5): every browser's blob report merged into the JSON report and the
+  # assertion counts (tests/end-to-end/merge.config.ts), then one suite, run unchanged on every target
+  # (shyden-labs/ShyTalk#109): the package's one-suite prints each browser's total and fails on any difference, skip,
+  # unlisted run or untagged group-only test. It runs after a failed browser too, so the totals always print, and
+  # fails when any browser job did not pass.
+  web-e2e:
+    needs: web-e2e-browser
+    if: ${{ !cancelled() }}
+    # Read-only, so it may restore downloads from the cache (global rule 2026-11-26; shyden-labs/ShyTalk#375).
+    permissions:
+      contents: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
+      - id: node
+        run: |
+          version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/node/Dockerfile)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: 'npm'
+      # The docs-only fast path (scripts/change-scope.ts): a docs change skips everything but the install and the
+      # browsers' verdict.
+      - id: classify
+        run: node scripts/change-scope.ts
+      - run: node scripts/npm-ci.ts
+      - name: Fetch every browser report
+        if: steps.classify.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: blob-report-*
+          merge-multiple: true
+          path: blob-report
+      - name: Merge the browser reports
+        if: steps.classify.outputs.scope != 'docs-only'
+        run: node_modules/.bin/playwright merge-reports --config tests/end-to-end/merge.config.ts blob-report
+      # The shared package's checks (shyden-labs/ShyTalk#239) need the tests listed per browser; listing starts no
+      # server and no browser, but the config refuses to load without its door secret, so a placeholder is given.
+      - name: List the tests each browser should run
+        if: steps.classify.outputs.scope != 'docs-only'
         run: E2E_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/end-to-end --list --reporter=json > test-results/e2e-list.json
       - name: One-suite checks over the desktop browsers
-        if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
+        if: steps.classify.outputs.scope != 'docs-only'
         run: node_modules/.bin/one-suite --group desktop=chromium,firefox,webkit,msedge --list test-results/e2e-list.json --report test-results/e2e-report.json --assertions test-results/e2e-assertions.json
+      - name: Every browser passed
+        env:
+          BROWSERS: ${{ needs.web-e2e-browser.result }}
+        run: test "$BROWSERS" = success
 
   # The integration suite (shyden-labs/ShyTalk#59, decision 230: a required
   # check): tests under tests/integration against Cloudflare's own local

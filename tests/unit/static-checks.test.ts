@@ -77,14 +77,22 @@ describe('ci.yml', () => {
   });
 
   // shyden-labs/ShyTalk#109: every target the site supports runs the same suite, and their totals are compared.
-  it('builds the site for dev and runs the end-to-end suite against that build, so a preview’s addresses are checked (shyden-labs/ShyTalk#198)', () => {
-    expect(yamlBlock(ci, 'web-e2e', '  ').split('\n').slice(0, 9)).toEqual([
-      '  web-e2e:',
+  // shyden-labs/ShyTalk#586 AC5: each browser runs in its own job at once, so the verdict waits on the slowest browser,
+  // not on all four in turn; a last job named web-e2e merges their reports and makes the one-suite checks.
+  it('runs one web-e2e job per browser, each building the site for dev and checking its preview addresses (shyden-labs/ShyTalk#198)', () => {
+    expect(yamlBlock(ci, 'web-e2e-browser', '  ').split('\n').slice(0, 14)).toEqual([
+      '  web-e2e-browser:',
+      '    name: web-e2e (${{ matrix.browser }})',
       // Read-only, so it may restore Edge from the cache (shyden-labs/ShyTalk#375).
       '    permissions:',
       '      contents: read',
       '    runs-on: ubuntu-26.04',
-      '    timeout-minutes: 20',
+      '    timeout-minutes: 15',
+      // Every browser runs to its end even when another fails, so each failure is named in one run.
+      '    strategy:',
+      '      fail-fast: false',
+      '      matrix:',
+      `        browser: [${E2E_TARGETS.join(', ')}]`,
       '    container:',
       expect.stringMatching(
         new RegExp(
@@ -98,32 +106,57 @@ describe('ci.yml', () => {
 
   // shyden-labs/ShyTalk#281: the browsers and their system libraries come in Microsoft's image for the exact Playwright
   // in the lockfile, so no run waits on the runner's apt mirror.
-  it('runs web-e2e in the Playwright image of the lockfile’s Playwright version', () => {
+  it('runs each browser in the Playwright image of the lockfile’s Playwright version', () => {
     expect(playwrightVersion).toMatch(/^\d+\.\d+\.\d+$/);
     // Pinned by digest as well as tag (global rule 2026-11-26: a container image cannot be cached by a step, so it is
     // pinned by digest; shyden-labs/ShyTalk#375). A Playwright bump moves both, read from the registry.
-    expect(yamlBlock(ci, 'web-e2e', '  ')).toMatch(
+    expect(yamlBlock(ci, 'web-e2e-browser', '  ')).toMatch(
       new RegExp(`image: mcr\\.microsoft\\.com/playwright:v${playwrightVersion.replaceAll('.', '\\.')}-resolute@sha256:[0-9a-f]{64}\\n`),
     );
   });
+
+  /** The text of one step of the per-browser job, found by its name. */
+  const browserStep = (name: string): string =>
+    yamlBlock(ci, 'web-e2e-browser', '  ')
+      .split(/\n(?= {6}- )/)
+      .find((step) => step.includes(`name: ${name}`)) ?? '';
 
   // shyden-labs/ShyTalk#239: the desktop browsers and the one-suite checks come from the shared package
   // @shyden-labs/playwright-devices; Edge is not in Microsoft's image, so it is installed per run.
   // Root (for Edge's install) with the runner's HOME, which belongs to another user, stops Firefox from launching; the
   // runner sets HOME for every step after the container's own env, so the end-to-end suite step gives root its own.
   it('gives the end-to-end suite step root’s own HOME, so Firefox launches as root', () => {
-    const e2e = yamlBlock(ci, 'web-e2e', '  ')
-      .split(/\n(?= {6}- )/)
-      .find((step) => step.includes('name: End-to-end'));
-    expect(e2e).toMatch(/^ {8}env:\n(?: {10}.*\n)* {10}HOME: \/root$/m);
+    expect(browserStep('End-to-end')).toMatch(/^ {8}env:\n(?: {10}.*\n)* {10}HOME: \/root$/m);
+  });
+
+  it('runs only its own browser, keeping a blob report named for it for the merge', () => {
+    const step = browserStep('End-to-end');
+    expect(step).toMatch(/^ {10}BROWSER: \$\{\{ matrix\.browser \}\}$/m);
+    // Resolved from the repository root, where the upload reads it; by default Playwright writes beside the config.
+    expect(step).toMatch(/^ {10}PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report$/m);
+    expect(step).toMatch(/^ {10}PLAYWRIGHT_BLOB_OUTPUT_NAME: report-\$\{\{ matrix\.browser \}\}\.zip$/m);
+    // Playwright itself, not npm, so the install-script guard reads no variable after npm.
+    expect(step).toMatch(/^ {10}node_modules\/\.bin\/playwright test -c tests\/end-to-end --project=\$BROWSER --reporter=list,blob$/m);
+  });
+
+  it('hands its report to the merge as an artifact named for its browser, failing when there is none', () => {
+    const step = browserStep('Keep the report of this browser');
+    expect(step).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40}/);
+    expect(step).toMatch(/^ {10}name: blob-report-\$\{\{ matrix\.browser \}\}$/m);
+    expect(step).toMatch(/^ {10}path: blob-report$/m);
+    expect(step).toMatch(/^ {10}if-no-files-found: error$/m);
+    expect(step).toMatch(/^ {10}retention-days: 1$/m);
   });
 
   it('runs the end-to-end suite on Chromium, Firefox, WebKit and Edge', () => {
     expect(E2E_TARGETS).toEqual(['chromium', 'firefox', 'webkit', 'msedge']);
   });
 
-  it('builds the site, runs the end-to-end suite and checks it is one suite in web-e2e, skipping them for docs', () => {
-    expect(steps(yamlBlock(ci, 'web-e2e', '  '))).toEqual([
+  /** The docs-only guard, and only in Edge's own job. */
+  const EDGE = `${CODE} && matrix.browser == msedge`;
+
+  it('builds the site and runs the end-to-end suite in each browser job, installing Edge only for Edge, skipping them for docs', () => {
+    expect(steps(yamlBlock(ci, 'web-e2e-browser', '  '))).toEqual([
       { name: '', run: '', if: '' },
       // As root, git refuses the runner user's checkout until it is marked safe (shyden-labs/ShyTalk#239).
       { name: '', run: 'git config --global --add safe.directory $GITHUB_WORKSPACE', if: '' },
@@ -133,29 +166,65 @@ describe('ci.yml', () => {
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
       // Edge and its OS packages come from the cache, and the install names its last download if it stalls
       // (shyden-labs/ShyTalk#375; the steps are checked in ci-download-cache.test.ts).
-      { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: CODE },
-      { name: 'Read the Ubuntu security lists from the Azure mirror', run: '|', if: CODE },
-      { name: 'Restore the Edge download', run: '', if: CODE },
-      { name: 'Install Microsoft Edge', run: '|', if: CODE },
-      { name: 'Read the installed Edge version and drop older downloads', run: '|', if: CODE },
+      { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: EDGE },
+      { name: 'Read the Ubuntu security lists from the Azure mirror', run: '|', if: EDGE },
+      { name: 'Restore the Edge download', run: '', if: EDGE },
+      { name: 'Install Microsoft Edge', run: '|', if: EDGE },
+      { name: 'Read the installed Edge version and drop older downloads', run: '|', if: EDGE },
       {
         name: 'Save the Edge download for later runs',
         run: '',
-        if: `${CODE} && steps.edge-cache.outputs.cache-matched-key != format(msedge-debs-{0}, steps.edge.outputs.version)`,
+        if: `${EDGE} && steps.edge-cache.outputs.cache-matched-key != format(msedge-debs-{0}, steps.edge.outputs.version)`,
       },
       { name: 'Build the site', run: 'npm run build:web', if: CODE },
       { name: 'End-to-end', run: '|', if: CODE },
+      { name: 'Keep the report of this browser', run: '', if: `\${{ !cancelled() && ${CODE} }}` },
+    ]);
+  });
+
+  // The required check keeps the name web-e2e: one job waiting on every browser, so a failed browser fails it.
+  it('merges the browser reports in web-e2e and checks they are one suite, failing when any browser failed', () => {
+    const job = yamlBlock(ci, 'web-e2e', '  ');
+    expect(job.split('\n').slice(0, 7)).toEqual([
+      '  web-e2e:',
+      '    needs: web-e2e-browser',
+      // Run after a failed browser too, so the totals always print.
+      '    if: ${{ !cancelled() }}',
+      '    permissions:',
+      '      contents: read',
+      '    runs-on: ubuntu-26.04',
+      '    timeout-minutes: 10',
+    ]);
+    expect(steps(job)).toEqual([
+      { name: '', run: '', if: '' },
+      { name: '', run: '|', if: '' },
+      { name: '', run: '', if: '' },
+      { name: '', run: 'node scripts/change-scope.ts', if: '' },
+      { name: '', run: 'node scripts/npm-ci.ts', if: '' },
+      { name: 'Fetch every browser report', run: '', if: CODE },
+      {
+        name: 'Merge the browser reports',
+        run: 'node_modules/.bin/playwright merge-reports --config tests/end-to-end/merge.config.ts blob-report',
+        if: CODE,
+      },
       {
         name: 'List the tests each browser should run',
         run: 'E2E_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/end-to-end --list --reporter=json > test-results/e2e-list.json',
-        if: `\${{ !cancelled() && ${CODE} }}`,
+        if: CODE,
       },
       {
         name: 'One-suite checks over the desktop browsers',
         run: `node_modules/.bin/one-suite --group desktop=${E2E_TARGETS.join(',')} --list test-results/e2e-list.json --report test-results/e2e-report.json --assertions test-results/e2e-assertions.json`,
-        if: `\${{ !cancelled() && ${CODE} }}`,
+        if: CODE,
       },
+      { name: 'Every browser passed', run: 'test $BROWSERS = success', if: '' },
     ]);
+    expect(job).toMatch(/^ {10}BROWSERS: \$\{\{ needs\.web-e2e-browser\.result \}\}$/m);
+    const fetch = job.split('- name: Fetch every browser report')[1]?.split('- name:')[0] ?? '';
+    expect(fetch).toMatch(/uses: actions\/download-artifact@[0-9a-f]{40}/);
+    expect(fetch).toMatch(/^ {10}pattern: blob-report-\*$/m);
+    expect(fetch).toMatch(/^ {10}merge-multiple: true$/m);
+    expect(fetch).toMatch(/^ {10}path: blob-report$/m);
   });
 
   // shyden-labs/ShyTalk#567: security.ubuntu.com hung for 60 s a try on three runs, stalling the Edge install;
@@ -181,8 +250,8 @@ describe('ci.yml', () => {
     ]);
   });
 
-  it('fetches the parent commit in all four jobs, so the classifier can diff it', () => {
-    expect(ci.match(/^ {10}fetch-depth: 2$/gm)).toHaveLength(4);
+  it('fetches the parent commit in all five jobs, so the classifier can diff it', () => {
+    expect(ci.match(/^ {10}fetch-depth: 2$/gm)).toHaveLength(5);
   });
 });
 

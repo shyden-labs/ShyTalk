@@ -586,8 +586,9 @@ describe('check-release-cut.yml', () => {
       usesLines(readFileSync(`.github/workflows/${file}`, 'utf8')).filter((line) => !line.startsWith('uses: ./'));
     // ci.yml runs several jobs, each pinning the same actions: compare the distinct
     // pins. A local reusable workflow (./.github/...) is in this repo, so has no pin.
-    // web-e2e's Edge cache (actions/cache, shyden-labs/ShyTalk#375) has no place in the release-cut check.
-    const shared = pins('ci.yml').filter((line) => !line.startsWith('uses: actions/cache/'));
+    // web-e2e's Edge cache (actions/cache, shyden-labs/ShyTalk#375) and its browser reports (actions/upload-artifact,
+    // actions/download-artifact, shyden-labs/ShyTalk#586) have no place in the release-cut check.
+    const shared = pins('ci.yml').filter((line) => !/^uses: actions\/(?:cache\/|upload-artifact@|download-artifact@)/.test(line));
     expect(pins('check-release-cut.yml')).toEqual([...new Set(shared)]);
   });
 });
