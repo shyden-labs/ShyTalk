@@ -15,12 +15,14 @@ const plan = (): Plan => {
 };
 
 describe("ShyTalk's after-deploy checks", () => {
-  it('checks the home page in English and Indonesian, the sign-in page and the roadmap, each by its heading', () => {
+  // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246).
+  it('checks the home page in English and Indonesian, the sign-in page and the roadmap by heading, and ShyDesk’s piece on the support page by its ready state', () => {
     expect(plan().checks).toEqual([
       { kind: 'page', name: 'home page in English', path: '/', marker: '<h1>Learn languages and cultures by talking' },
       { kind: 'page', name: 'home page in Indonesian', path: '/id/', marker: '<h1>Belajar bahasa dan budaya dengan bercakap-cakap' },
       { kind: 'signin', name: 'sign-in page', path: '/sign-in/', marker: '<h1>Sign in' },
       { kind: 'page', name: 'roadmap page', path: '/roadmap', marker: '<h1>The road to launch' },
+      { kind: 'ready', name: 'support page’s ShyDesk piece', path: '/support', selector: 'shydesk-support[data-state="ready"]' },
     ]);
   });
 
