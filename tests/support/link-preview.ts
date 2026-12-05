@@ -45,8 +45,9 @@ export interface PreviewFacts {
   /** Whether the picture loaded, its size, and whether it holds more than one colour. */
   picture: { loaded: boolean; width: number; height: number; manyColours: boolean };
   /**
-   * Every email address the page offers: each `mailto:` link and each address in its text. Support requests come only
-   * through the support form, so no page shows one (shyden-labs/ShyTalk#333; Shyden 2026-11-23, decisions 226-227).
+   * Every email address the page offers: each `mailto:` link, and each address in its text or in any attribute, meta
+   * tags' content included, as a link preview shows those. Support requests come only through the support form, so no
+   * page shows one (shyden-labs/ShyTalk#333; Shyden 2026-11-23, decisions 226-227).
    */
   addresses: string[];
   /** The page's language menu, from its markup (shyden-labs/ShyTalk#332). */
@@ -94,7 +95,13 @@ export const PREVIEW_FACTS = `async (path, keys, headers) => {
   for (const link of html.querySelectorAll('a[href]')) {
     if (link.getAttribute('href').trim().toLowerCase().startsWith('mailto:')) addresses.push(link.getAttribute('href'));
   }
-  for (const found of (html.body ? html.body.textContent : '').match(/[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+/g) || []) addresses.push(found);
+  const address = /[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+/g;
+  for (const found of (html.body ? html.body.textContent : '').match(address) || []) addresses.push(found);
+  for (const element of html.querySelectorAll('*')) {
+    for (const attribute of element.attributes) {
+      for (const found of attribute.value.match(address) || []) addresses.push(found);
+    }
+  }
   const menu = (${MENU_STRUCTURE})(html);
   return { lang: html.documentElement.getAttribute('lang'), title: html.title, tags, picture, addresses, menu };
 }`;
