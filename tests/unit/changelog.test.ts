@@ -147,13 +147,13 @@ describe('technicalLog', () => {
 });
 
 describe('plainLog', () => {
-  it("gives each ticket's story once, and says so for a ticket with none", () => {
+  it("gives each ticket's story once, and says so for a ticket the listing does not hold", () => {
     expect(
       plainLog([
         { ticket: 246, story: "As Shyden, a partner's smoke waits on a language-proof hook." },
         { ticket: 7, story: undefined },
       ]),
-    ).toEqual(["- As Shyden, a partner's smoke waits on a language-proof hook. (#246)", '- #7 (its ticket has no story line)']);
+    ).toEqual(["- As Shyden, a partner's smoke waits on a language-proof hook. (#246)", '- #7 (its ticket was not found)']);
   });
 });
 
@@ -180,7 +180,7 @@ describe('buildNotes', () => {
   it('says so for a ticket the listing does not hold, such as a deleted one', async () => {
     const { d } = deps({ log: 'e'.repeat(40) + '\tA change (Refs #999) (#300)' });
     const notes = await buildNotes('v1.2.0', 'v1.1.0', d);
-    expect(notes).toContain('- #999 (its ticket has no story line)');
+    expect(notes).toContain('- #999 (its ticket was not found)');
   });
 
   it("names each ticket a commit refers to, and falls back to a ticket's title when it has no Story line", async () => {
