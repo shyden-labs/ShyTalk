@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { SHOW_CLOSED_TESTING } from '../../apps/web/src/site.ts';
-import { PREVIEW_FACTS, PREVIEW_TAGS, wantedClosedTestingLinks } from '../support/link-preview.ts';
+import { PREVIEW_FACTS, PREVIEW_TAGS, wantedClosedTestingLinks, wantedPreview } from '../support/link-preview.ts';
 
 /**
  * The addresses `PREVIEW_FACTS` reports for a page (shyden-labs/ShyTalk#333). No page offers an email address, and a
@@ -122,6 +122,14 @@ describe('the closed-testing links each page should offer (shyden-labs/ShyTalk#4
 
   it('lets every page link to it once the switch is on', () => {
     expect(wantedClosedTestingLinks('/index.html', found, true)).toEqual(found);
+  });
+
+  // The end-to-end journey and its iPhone twin pass what they found; the preview then wants only what this allows.
+  it('holds a whole preview to it: the links found on a closed-testing page, none elsewhere', () => {
+    const found = ['/closed-testing'];
+    const want = (path: string) => wantedPreview('https://dev.example.com', 'en', 'en', path, 'A title', found).closedTestingLinks;
+    // The switch is off (site-flags.test.ts pins it), so a page outside closed testing wants none.
+    expect([want('/closed-testing/link-expired.html'), want('/index.html')]).toEqual([found, []]);
   });
 
   it('follows the site’s switch when none is given', () => {

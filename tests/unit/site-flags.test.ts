@@ -48,6 +48,12 @@ describe('the closed-testing switch', () => {
     expect(homeLinks('th', on).map((link) => link.href)).toEqual(['/th/closed-testing', '/th/roadmap']);
   });
 
+  it('leaves the roadmap link out of the menu and the home page while its switch is off', () => {
+    const noRoadmap = { ...on, roadmap: false };
+    expect(menuLinks('zh', noRoadmap).map((link) => link.href)).toEqual(['/zh/', '/zh/closed-testing']);
+    expect(homeLinks('zh', noRoadmap).map((link) => link.href)).toEqual(['/zh/closed-testing']);
+  });
+
   it('labels each link in the page’s language', () => {
     expect(menuLinks('vi', { ...on, signIn: true })).toEqual([
       { href: '/vi/', label: t('vi', 'menu.home') },
