@@ -445,7 +445,7 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
       },
     ),
     counted(
-      `${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, and no page offers an email address`,
+      `${lang}: every page carries its link preview and its language menu in ${lang}, each preview picture is 1200 by 630 and not one flat colour, no page offers an email address, and none outside closed testing links to it while its switch is off`,
       async (page, check) => {
         const origin = builtSiteOrigin();
         await page.goto(`${prefix}/`);
@@ -459,7 +459,11 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
               return Promise.resolve();
             },
             () => {
-              check.deepEqual(facts, wantedPreview(origin, locale, lang, path, facts.title), `${path}: the link preview`);
+              check.deepEqual(
+                facts,
+                wantedPreview(origin, locale, lang, path, facts.title, facts.closedTestingLinks),
+                `${path}: the link preview`,
+              );
               return Promise.resolve();
             },
           );

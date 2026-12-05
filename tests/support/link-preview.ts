@@ -5,7 +5,8 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { LOCALES, t, type Locale } from '../../apps/web/src/i18n/t.ts';
+import { SHOW_CLOSED_TESTING } from '../../apps/web/src/site.ts';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH, previewImageUrl, sharedUrl, siteOrigin, type WranglerOrigins } from '../../apps/web/src/preview.ts';
 import { MENU_STRUCTURE, samePageIn, wantedMenu, type MenuStructure } from './language-menu.ts';
 
@@ -52,7 +53,15 @@ export interface PreviewFacts {
   addresses: string[];
   /** The page's language menu, from its markup (shyden-labs/ShyTalk#332). */
   menu: MenuStructure;
+  /**
+   * Each link to closed testing the page offers, in any language and to any of its pages (shyden-labs/ShyTalk#411):
+   * while the switch is off, only closed testing's own pages offer one.
+   */
+  closedTestingLinks: string[];
 }
+
+/** A built page's path or a link's path with its language folder taken off: `/th/roadmap` reads `/roadmap`. */
+const LANGUAGE_FOLDER = `^/(${LOCALES.filter((locale) => locale !== 'en').join('|')})(?=/|$)`;
 
 /**
  * A function's source, run in the browser with a page's path: it fetches the page's HTML as served, reads it with
@@ -103,14 +112,27 @@ export const PREVIEW_FACTS = `async (path, keys, headers) => {
     }
   }
   const menu = (${MENU_STRUCTURE})(html);
-  return { lang: html.documentElement.getAttribute('lang'), title: html.title, tags, picture, addresses, menu };
+  const closedTestingLinks = [];
+  for (const link of html.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    const linked = new URL(href, 'https://page.invalid/').pathname.replace(new RegExp(${JSON.stringify(LANGUAGE_FOLDER)}), '');
+    if (linked === '/closed-testing' || linked.startsWith('/closed-testing/')) closedTestingLinks.push(href);
+  }
+  return { lang: html.documentElement.getAttribute('lang'), title: html.title, tags, picture, addresses, menu, closedTestingLinks };
 }`;
 
 /**
  * What a page's preview should read, for the page at `path` in `locale`, built for `origin`: `title` is the page's
- * own title, which `og:title` repeats.
+ * own title, which `og:title` repeats, and `closedTestingLinks` the links to closed testing it was found to offer.
  */
-export function wantedPreview(origin: string, locale: Locale, lang: string, path: string, title: string): PreviewFacts {
+export function wantedPreview(
+  origin: string,
+  locale: Locale,
+  lang: string,
+  path: string,
+  title: string,
+  closedTestingLinks: string[] = [],
+): PreviewFacts {
   return {
     lang,
     title,
@@ -128,5 +150,16 @@ export function wantedPreview(origin: string, locale: Locale, lang: string, path
     picture: { loaded: true, width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT, manyColours: true },
     addresses: [],
     menu: wantedMenu(locale, (other) => samePageIn(path, other)),
+    closedTestingLinks: wantedClosedTestingLinks(path, closedTestingLinks),
   };
+}
+
+/**
+ * The links to closed testing the built page at `path` should offer, given the ones `found` on it
+ * (shyden-labs/ShyTalk#411 AC2): none while the switch is off, except on closed testing's own pages, which may link
+ * within it; any once it is on.
+ */
+export function wantedClosedTestingLinks(path: string, found: string[], show: boolean = SHOW_CLOSED_TESTING): string[] {
+  const page = path.replace(new RegExp(LANGUAGE_FOLDER), '');
+  return show || page === '/closed-testing.html' || page.startsWith('/closed-testing/') ? found : [];
 }
