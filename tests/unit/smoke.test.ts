@@ -75,7 +75,9 @@ function deps(fetchFn: typeof fetch, browser = fakeBrowser({ ok: true, got: 'Rea
 const PAGE = { kind: 'page', name: 'home page', path: '/', marker: '<title>Example</title>' } as const;
 const SIGNIN = { kind: 'signin', name: 'sign-in page', path: '/sign-in', marker: 'Sign in' } as const;
 const READY = { kind: 'ready', name: 'support status', path: '/', role: 'status', label: 'Support status', text: 'Ready' } as const;
-const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY] };
+// The selector form, for another product's embedded piece (shyden-labs/repo-template#246).
+const PIECE = { kind: 'ready', name: 'embedded piece', path: '/', selector: 'shydesk-support[data-state="ready"]' } as const;
+const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY, PIECE] };
 
 const HOME = `https://${HOST}/`;
 const SIGNIN_URL = `https://${HOST}/sign-in`;
@@ -107,8 +109,9 @@ describe('parsePlan', () => {
     expect(parsePlan('[]', 'f.json')).toEqual(['f.json must hold an object with ceilingSeconds and checks']);
   });
 
-  // ShyTalk's own file declares its checks (tests/unit/smoke-checks.test.ts), so the template's empty one is read here.
-  it('refuses a checks file that declares no checks', () => {
+  // An inline empty list, not the shipped file, so a project that has declared its checks keeps
+  // this test unchanged (shyden-labs/repo-template#248).
+  it('refuses a smoke-checks.json that declares no checks yet, as the template ships it', () => {
     expect(parsePlan(JSON.stringify({ ceilingSeconds: 60, checks: [] }), 'smoke-checks.json')).toEqual([
       'smoke-checks.json declares no checks: list the few fast checks that prove this deploy healthy (README, "After each deploy")',
     ]);
@@ -131,6 +134,11 @@ describe('parsePlan', () => {
     [{ ...READY, role: '' }, 'f.json check 1: role must be a non-empty string'],
     [{ ...READY, label: undefined }, 'f.json check 1: label must be a non-empty string'],
     [{ ...READY, text: '' }, 'f.json check 1: text must be a non-empty string'],
+    [{ ...PIECE, selector: '' }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...PIECE, selector: 7 }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...READY, selector: 'x' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
+    [{ ...PIECE, text: 'Ready' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
+    [{ kind: 'ready', name: 'n', path: '/' }, 'f.json check 1: a ready check needs selector, or role, label and text'],
   ])('refuses %j', (check, error) => {
     expect(parsePlan(JSON.stringify({ ceilingSeconds: 30, checks: [check] }), 'f.json')).toEqual([error]);
   });
@@ -149,7 +157,10 @@ describe('runChecks', () => {
     expect(await runChecks(PLAN, { address: ADDRESS }, d)).toEqual([]);
     expect({ opened, seen: browser.seen, closed: browser.closed }).toEqual({
       opened: [undefined],
-      seen: [{ url: HOME, check: READY, timeoutMs: 28_000 }],
+      seen: [
+        { url: HOME, check: READY, timeoutMs: 28_000 },
+        { url: HOME, check: PIECE, timeoutMs: 28_000 },
+      ],
       closed: 1,
     });
   });
@@ -191,6 +202,14 @@ describe('runChecks', () => {
       `support status: the status "Support status" on ${HOME} never read "Ready"; it read "Starting"`,
     ]);
     expect(browser.closed).toBe(1);
+  });
+
+  it('names a selector check that never matched, with what the page held', async () => {
+    const browser = fakeBrowser({ ok: false, got: 'data-state on the page: shydesk-support "failed"' });
+    const { d } = deps(fakeFetch({}).fetchFn, browser);
+    expect(await runChecks({ ceilingSeconds: 30, checks: [PIECE] }, { address: ADDRESS }, d)).toEqual([
+      `embedded piece: nothing on ${HOME} matched shydesk-support[data-state="ready"]; data-state on the page: shydesk-support "failed"`,
+    ]);
   });
 
   it('names a page the browser could not load', async () => {
@@ -271,13 +290,19 @@ describe('runChecks', () => {
 });
 
 describe('main', () => {
-  const DEV_ENV = { SMOKE_ADDRESS: `https://${HOST}`, DEV_PASS: PASS };
+  const DEV_ENV = { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_DEV_DOOR: 'true', DEV_PASS: PASS };
 
   it('passes a healthy DEV deploy with its pass, printing each check and returning 0', async () => {
     const { fetchFn } = fakeFetch(healthy);
     const { d, lines } = deps(fetchFn);
     expect(await main([], DEV_ENV, d)).toBe(0);
-    expect(lines).toEqual([`Smoke checks on ${HOME}, ceiling 30 s:`, 'ok: home page', 'ok: sign-in page', 'ok: support status']);
+    expect(lines).toEqual([
+      `Smoke checks on ${HOME}, ceiling 30 s:`,
+      'ok: home page',
+      'ok: sign-in page',
+      'ok: support status',
+      'ok: embedded piece',
+    ]);
   });
 
   it('fails a broken deploy, naming each broken check, and never prints the pass', async () => {
@@ -288,6 +313,7 @@ describe('main', () => {
       `::error title=Smoke check failed::home page: expected 200 from ${HOME}, got 500`,
       `::error title=Smoke check failed::sign-in page: no answer from ${SIGNIN_URL} (fetch failed: no stand-in for ${SIGNIN_URL})`,
       `::error title=Smoke check failed::support status: the status "Support status" on ${HOME} never read "Ready"; it read "[the DEV pass]"`,
+      `::error title=Smoke check failed::embedded piece: nothing on ${HOME} matched shydesk-support[data-state="ready"]; [the DEV pass]`,
     ]);
     expect(lines.join('\n')).not.toContain(PASS);
   });
@@ -321,19 +347,28 @@ describe('main', () => {
   it('fails a DEV door that has no pass, before any check', async () => {
     const { fetchFn, calls } = fakeFetch(healthy);
     const { d, lines } = deps(fetchFn);
-    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}` }, d)).toBe(1);
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_DEV_DOOR: 'true' }, d)).toBe(1);
     expect(lines).toEqual([
       `::error title=Smoke check failed::${HOST} is a DEV door, but no DEV_PASS was minted: scripts/smoke-pass.ts runs first (docs/dev-pass.md)`,
     ]);
     expect(calls).toEqual([]);
   });
 
-  it('sends no pass to a host that is not a DEV door, even if one is set', async () => {
-    const { fetchFn, calls } = fakeFetch({ 'https://test.example.com/': html('<title>Example</title>') });
+  it('sends no pass, even to a dev. host, when the deploy says there is no DEV door', async () => {
+    const { fetchFn, calls } = fakeFetch({ [`https://${HOST}/`]: html('<title>Example</title>') });
     const { d } = deps(fetchFn);
     d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
-    expect(await main([], { ...DEV_ENV, SMOKE_ADDRESS: 'https://test.example.com' }, d)).toBe(0);
-    expect(calls.map((c) => [c.url, new Headers(c.init.headers).has('x-dev-pass')])).toEqual([['https://test.example.com/', false]]);
+    expect(await main([], { ...DEV_ENV, SMOKE_DEV_DOOR: 'false' }, d)).toBe(0);
+    expect(calls.map((c) => [c.url, new Headers(c.init.headers).has('x-dev-pass')])).toEqual([[`https://${HOST}/`, false]]);
+  });
+
+  it('sends the pass to a DEV door whose host has no dev. prefix', async () => {
+    const door = 'https://shydesk.shydesk-non-prod.workers.dev/';
+    const { fetchFn, calls } = fakeFetch({ [door]: html('<title>Example</title>') });
+    const { d } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
+    expect(await main([], { ...DEV_ENV, SMOKE_ADDRESS: door }, d)).toBe(0);
+    expect(calls.map((c) => [c.url, new Headers(c.init.headers).get('x-dev-pass')])).toEqual([[door, PASS]]);
   });
 
   it('fails naming each error in the checks file', async () => {

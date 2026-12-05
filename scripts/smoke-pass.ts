@@ -1,9 +1,9 @@
 /**
  * The after-deploy smoke's DEV pass (issue shyden-labs/repo-template#243):
  *
- *   SMOKE_ADDRESS=https://dev.example.com node scripts/smoke-pass.ts
+ *   SMOKE_ADDRESS=https://dev.example.com SMOKE_DEV_DOOR=true node scripts/smoke-pass.ts
  *
- * On a DEV door (a `dev.` host) it swaps the environment's Access service token for a 1-hour
+ * Behind a DEV door (SMOKE_DEV_DOOR=true, from smoke.yml's `dev-door` input) it swaps the environment's Access service token for a 1-hour
  * machine pass for that host alone, from the sign-in's `/machine` (docs/dev-pass.md,
  * "Adopting it", step 4). It masks the pass, then hands it on as this step's output, which
  * smoke.yml gives the checks step alone as `DEV_PASS`; it never prints it. It imports nothing installed, so the long-lived
@@ -34,8 +34,12 @@ export function addressOf(text: string | undefined): URL | string {
   return allowed ? address : refused;
 }
 
-/** A DEV door is a `dev.` host, whose door lets nothing through without a pass. */
-export const isDevDoor = (address: URL) => address.hostname.startsWith('dev.');
+/**
+ * Whether the deploy says its address sits behind a DEV door, which lets nothing through without
+ * a pass. The deploy says so (smoke.yml's `dev-door` input, as SMOKE_DEV_DOOR); the host name is
+ * never read for it, since a door can be any host (shyden-labs/repo-template#247).
+ */
+export const behindDevDoor = (env: Record<string, string | undefined>) => env.SMOKE_DEV_DOOR === 'true';
 
 /** A machine pass for the host. The request follows no redirect, so the token goes to the sign-in alone. */
 export async function mintPass(
@@ -73,8 +77,8 @@ export async function main(_args: string[], env: Record<string, string | undefin
     deps.log(failure(address));
     return 1;
   }
-  if (!isDevDoor(address)) {
-    deps.log(`${address.host} is not a DEV door, so the smoke needs no pass.`);
+  if (!behindDevDoor(env)) {
+    deps.log(`The deploy says ${address.host} is not behind a DEV door, so the smoke needs no pass.`);
     return 0;
   }
   const missing = SETTINGS.filter((name) => (env[name] ?? '') === '');
