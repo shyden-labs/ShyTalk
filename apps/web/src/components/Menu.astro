@@ -1,13 +1,13 @@
 ---
 import { localePath, t, type Locale } from '../i18n/t.ts';
-import { menuLinks } from '../site.ts';
+import { SITE_FLAGS, menuLinks } from '../site.ts';
 import LanguageMenu from './LanguageMenu.astro';
 
 interface Props {
   locale: Locale;
 }
 const { locale } = Astro.props;
-const items = menuLinks(locale);
+const items = menuLinks(locale, { ...SITE_FLAGS, closedTesting: true });
 ---
 
 <header class="site-header">
