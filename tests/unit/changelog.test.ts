@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import {
   isReleaseTag,
-  ticketOf,
+  ticketsOf,
   storyLine,
   previousTag,
   technicalLog,
@@ -57,9 +57,17 @@ function deps({
       if (args[0] === 'tag') return tags.join('\n');
       return log;
     },
-    issueBodies: () => {
+    issues: () => {
       calls.push(['issues']);
-      return Promise.resolve(new Map(Object.entries(STORIES).map(([n, body]) => [Number(n), body])));
+      return Promise.resolve(
+        new Map([
+          ...Object.entries(STORIES).map(([n, body]): [number, { title: string; body: string }] => [
+            Number(n),
+            { title: `Title of #${n}`, body },
+          ]),
+          [250, { title: 'A ticket filed without a Story heading', body: '**Why:** it matters' }],
+        ]),
+      );
     },
     latestLive: () => {
       calls.push(['latest-live']);
@@ -81,13 +89,19 @@ describe('isReleaseTag', () => {
   });
 });
 
-describe('ticketOf', () => {
+describe('ticketsOf', () => {
   it('reads the ticket a squashed commit refers to', () => {
-    expect(ticketOf('A ready check can wait on a selector (Refs #246) (#264)')).toBe(246);
+    expect(ticketsOf('A ready check can wait on a selector (Refs #246) (#264)')).toEqual([246]);
+  });
+
+  // shyden-labs/repo-template#269: steadyhand's subjects name several tickets.
+  it('reads every ticket a commit names, each once, in the order first seen', () => {
+    expect(ticketsOf('Unit runs keep temporary folders in memory (Refs #622, Refs #620) (#624)')).toEqual([622, 620]);
+    expect(ticketsOf('Refs #7 and again Refs #7, then Refs #8')).toEqual([7, 8]);
   });
 
   it('reads none from a commit that refers to no ticket, even with a pull request number', () => {
-    expect(ticketOf('chore(deps-dev): Bump eslint (#262)')).toBeUndefined();
+    expect(ticketsOf('chore(deps-dev): Bump eslint (#262)')).toEqual([]);
   });
 });
 
@@ -169,6 +183,14 @@ describe('buildNotes', () => {
     expect(notes).toContain('- #999 (its ticket has no story line)');
   });
 
+  it("names each ticket a commit refers to, and falls back to a ticket's title when it has no Story line", async () => {
+    const { d } = deps({ log: 'e'.repeat(40) + '\tTwo tickets at once (Refs #250, Refs #248) (#300)' });
+    const notes = await buildNotes('v1.2.0', 'v1.1.0', d);
+    expect(notes).toContain(
+      ['- A ticket filed without a Story heading (#250)', '- As Shyden, the smoke copies into any project unchanged. (#248)'].join('\n'),
+    );
+  });
+
   it('covers the whole history for the first release, and reads no stories when no ticket changed', async () => {
     const { d, calls } = deps({ log: '' });
     const notes = await buildNotes('v1.0.0', undefined, d);
@@ -239,10 +261,10 @@ describe('realDeps', () => {
     expect(run).toHaveBeenCalledWith('/fixed/git', ['tag', '--list'], OPTIONS);
   });
 
-  it("reads every ticket's body through gh in one listing, open and closed", async () => {
-    run.mockReturnValue(JSON.stringify([{ number: 246, body: '## Story\nAs Shyden, x.' }]));
-    expect(await realDeps().issueBodies()).toEqual(new Map([[246, '## Story\nAs Shyden, x.']]));
-    expect(run).toHaveBeenCalledWith('/fixed/gh', ['issue', 'list', '--state', 'all', '--limit', '100000', '--json', 'number,body'], {
+  it("reads every ticket's title and body through gh in one listing, open and closed", async () => {
+    run.mockReturnValue(JSON.stringify([{ number: 246, title: 'T', body: '## Story\nAs Shyden, x.' }]));
+    expect(await realDeps().issues()).toEqual(new Map([[246, { title: 'T', body: '## Story\nAs Shyden, x.' }]]));
+    expect(run).toHaveBeenCalledWith('/fixed/gh', ['issue', 'list', '--state', 'all', '--limit', '100000', '--json', 'number,title,body'], {
       ...OPTIONS,
       maxBuffer: 256 * 1024 * 1024,
     });
