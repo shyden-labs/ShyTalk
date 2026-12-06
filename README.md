@@ -20,7 +20,7 @@ ShyTalk is a friendly place to learn languages and cultures by talking with peop
 | `tests/unit` | Unit tests: fast, in-process, with every outside service stood in. |
 | `tests/integration`, `tests/end-to-end`, `tests/phones` | Integration tests, the browser end-to-end suite (Chromium, Firefox, WebKit and Edge) and the real-phone runs. |
 | `scripts` | Tools for CI, the dependency audit, releases and the project board. |
-| `docs` | How the board, release cuts, SonarCloud and the static checks work. |
+| `docs` | How the board, releases, SonarCloud and the static checks work. |
 | `brand` | The ShyTalk icon and wordmark. |
 
 ## Checks
@@ -35,7 +35,7 @@ npm run lint             # ESLint, no warnings allowed
 npm run format:check     # Prettier
 ```
 
-Work happens on one branch per ticket from `develop`, squash-merged once CI is green; production gets only a frozen release cut (`docs/release-cut.md`). Tickets live on the [ShyTalk Stories board](https://github.com/orgs/shyden-labs/projects/5) (`docs/project-board.md`).
+Work happens on one branch per ticket from `develop`, squash-merged once CI is green; a release is a `vX.Y.Z` tag on `develop`, which deploys TEST, and production deploys that tag after every check is green and Shyden approves (`docs/release-process.md`). Tickets live on the [ShyTalk Stories board](https://github.com/orgs/shyden-labs/projects/5) (`docs/project-board.md`).
 
 ## After each deploy
 
