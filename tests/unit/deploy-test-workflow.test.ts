@@ -39,8 +39,8 @@ describe('deploy-test.yml', () => {
     );
   });
 
-  it('has the deploy job, then the pre-release job, in that order', () => {
-    expect(Object.keys(jobs())).toEqual(['deploy-test', 'pre-release']);
+  it('has the deploy job, then the smoke, then the pre-release job, in that order', () => {
+    expect(Object.keys(jobs())).toEqual(['deploy-test', 'smoke-test', 'pre-release']);
   });
 
   it('deploys through the test environment with only read rights; a pull request rehearses in test-rehearsal', () => {
@@ -164,7 +164,7 @@ describe('deploy-test.yml', () => {
   // a pull request rehearses it, printing what it would publish.
   it('makes the pre-release after the deploy, with write rights to contents alone, publishing only for a pushed tag', () => {
     const job = jobs()['pre-release'] ?? '';
-    expect(job).toContain('    needs: deploy-test');
+    expect(job).toContain('    needs: [deploy-test, smoke-test]');
     expect(job).not.toMatch(/^ {4}if:/m);
     expect(job).toContain(['    permissions:', '      contents: write'].join('\n'));
     expect(job).not.toContain('issues:');
@@ -185,5 +185,32 @@ describe('deploy-test.yml', () => {
         '          gh release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file release-notes.md',
       ),
     );
+  });
+});
+
+// shyden-labs/ShyTalk#587 AC2, from shyden-labs/repo-template#244: the smoke after the TEST deploy. TEST has no gate,
+// so no pass is sent; a failed smoke fails the run and the tag's status, and no pre-release is made.
+describe('the smoke after the TEST deploy', () => {
+  it("runs the smoke workflow against the address the deploy wrote, in the deploy's environment", () => {
+    expect((jobs()['smoke-test'] ?? '').trimEnd()).toBe(
+      lines(
+        '  smoke-test:',
+        '    needs: deploy-test',
+        '    permissions:',
+        '      contents: read',
+        '    uses: ./.github/workflows/smoke.yml',
+        '    with:',
+        "      environment: ${{ github.event_name == 'pull_request' && 'test-rehearsal' || 'test' }}",
+        '      address: ${{ needs.deploy-test.outputs.address }}',
+        "      rehearsal: ${{ github.event_name == 'pull_request' }}",
+      ),
+    );
+  });
+
+  it('takes the address from the deploy step', () => {
+    expect(jobs()['deploy-test']).toContain(
+      ['    outputs:', '      tag: ${{ steps.tag.outputs.tag }}', '      address: ${{ steps.deploy.outputs.address }}'].join('\n'),
+    );
+    expect(stepNamed('deploy-test', 'Deploy to test')).toContain('        id: deploy\n');
   });
 });

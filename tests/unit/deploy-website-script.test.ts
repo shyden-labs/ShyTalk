@@ -309,3 +309,15 @@ describe('the website deploy script', () => {
     expect([...stepLines(SECRETS_STEP)].join('\n')).not.toContain('workers/door');
   });
 });
+
+// shyden-labs/ShyTalk#587: the deploy step writes the address it deployed, for the smoke after it.
+describe('the address the website deploy writes', () => {
+  it('names the live address for prod and its own subdomain for test, before the apps are told the UI version', () => {
+    const step = stepLines('Deploy to production').join('\n');
+    const address = step.indexOf(
+      'echo address=$([ $TARGET = prod ] && echo https://shytalk.app || echo https://$TARGET.shytalk.app) >> $GITHUB_OUTPUT',
+    );
+    expect(address).toBeGreaterThan(-1);
+    expect(address).toBeLessThan(step.indexOf('announce_secret=$(openssl rand -hex 32)'));
+  });
+});

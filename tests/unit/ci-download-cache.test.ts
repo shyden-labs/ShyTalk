@@ -23,6 +23,7 @@ const DOWNLOADS_FRESH = [
   'deploy-prod.yml:deploy-prod',
   'deploy-test.yml:deploy-test',
   'deploy-test.yml:pre-release',
+  'deploy-test.yml:smoke-test',
   'dev-tail.yml:dev-tail',
   'door-count-trigger.yml:dispatch',
   'door-count.yml:door-count',
