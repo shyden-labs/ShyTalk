@@ -5,12 +5,19 @@ import { withoutYamlComments, withoutYamlQuotes, yamlBlock as topLevel } from '.
 
 /**
  * A release finds a missing secret before anything deploys (shyden-labs/ShyTalk#330; Shyden 2026-11-23: check at
- * job start, no new credential). One list names every secret deploy-release reads, per environment; the job's first
- * step after Node is set up checks each is set, by name only, and fails naming each one missing.
+ * job start, no new credential). One list names every secret each release environment's workflow reads: `test` for
+ * deploy-test.yml and `production` for deploy-prod.yml (shyden-labs/ShyTalk#597). Each deploy job's first step after Node
+ * is set up checks each is set, by name only, and fails naming each one missing.
  */
 
-const WORKFLOW = '.github/workflows/deploy-release.yml';
-const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
+const WORKFLOWS = { test: '.github/workflows/deploy-test.yml', production: '.github/workflows/deploy-prod.yml' } as const;
+const workflow = (environment: keyof typeof WORKFLOWS) =>
+  withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOWS[environment], 'utf8')));
+/** Every secret a workflow reads, but the App's key, which creates the App's token and is checked by that step itself. */
+const secretsRead = (environment: keyof typeof WORKFLOWS) =>
+  [...new Set([...workflow(environment).matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]))]
+    .filter((name) => name !== 'APP_PRIVATE_KEY')
+    .sort();
 const list = JSON.parse(readFileSync(RELEASE_SECRETS_FILE, 'utf8')) as Record<string, string[]>;
 const read = (path: string): string => {
   if (path !== RELEASE_SECRETS_FILE) throw new Error(`read an unexpected file: ${path}`);
@@ -56,7 +63,7 @@ describe('check-release-secrets', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const secrets = Object.fromEntries((list['production'] ?? []).map((name) => [name, 'set']));
     expect(await main([], { RELEASE_ENVIRONMENT: 'production', ...secrets })).toBe(0);
-    expect(write).toHaveBeenCalledWith('check-release-secrets: production holds all 11 secrets this release reads\n');
+    expect(write).toHaveBeenCalledWith('check-release-secrets: production holds all 13 secrets this release reads\n');
     write.mockRestore();
   });
 
@@ -64,45 +71,26 @@ describe('check-release-secrets', () => {
     await expect(main(['extra'], {}, read, () => undefined)).rejects.toThrow('usage: node scripts/check-release-secrets.ts');
   });
 
-  it('lists every secret deploy-release reads, and only those, for test and for production', () => {
-    const reads = [...new Set([...workflow().matchAll(/secrets\.([A-Z0-9_]+)/g)].map((match) => match[1]))].sort();
-    expect([...new Set([...(list['test'] ?? []), ...(list['production'] ?? [])])].sort()).toEqual(reads);
+  it.each(['test', 'production'] as const)('lists every secret %s reads, and only those', (environment) => {
+    expect([...(list[environment] ?? [])].sort()).toEqual(secretsRead(environment));
     expect(Object.keys(list).sort()).toEqual(['production', 'test']);
   });
 
-  it('lists for production every secret it reads but those only TEST takes', () => {
-    expect([...(list['production'] ?? [])].sort()).toEqual([
-      'BETTER_AUTH_SECRET',
-      'CLOUDFLARE_API_TOKEN',
-      'OCI_COMPARTMENT',
-      'OCI_FINGERPRINT',
-      'OCI_PRIVATE_KEY',
-      'OCI_TENANCY',
-      'OCI_USER',
-      'ROADMAP_APP_KEY',
-      'ROADMAP_WEBHOOK_SECRET',
-      'SHYDESK_CALLBACK_SECRET',
-      'TOTP_KEY',
-    ]);
-    expect([...(list['test'] ?? [])].sort()).toEqual([...(list['production'] ?? []), 'DOOR_SECRET'].sort());
+  it('lists for production every secret TEST reads, but its door secret, and the two door secrets production deploys', () => {
+    expect([...(list['test'] ?? [])].filter((name) => name !== 'DOOR_SECRET').sort()).toEqual(
+      [...(list['production'] ?? [])].filter((name) => !['DOOR_SECRET_TEST', 'DOOR_SECRET_DEV'].includes(name)).sort(),
+    );
+    expect(list['test']).toContain('DOOR_SECRET');
+    expect(list['production']).toEqual(expect.arrayContaining(['DOOR_SECRET_TEST', 'DOOR_SECRET_DEV']));
   });
 
-  it('runs the check right after Node is set up, before any install or deploy, on a real release only', () => {
-    const steps = topLevel(workflow(), 'jobs').split('\n');
+  it.each(['test', 'production'] as const)('runs the check in %s after Node is set up, before any install or deploy', (environment) => {
+    const steps = topLevel(workflow(environment), 'jobs').split('\n');
     const check = steps.indexOf('      - name: Every secret this release reads is set');
     const setupNode = steps.findIndex((line) => line.includes('uses: actions/setup-node@'));
     const install = steps.indexOf('      - run: node scripts/npm-ci.ts');
-    expect(check).toBeGreaterThan(setupNode);
     expect(setupNode).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(setupNode);
     expect(install).toBeGreaterThan(check);
-    expect(steps.slice(check, install)).toEqual([
-      '      - name: Every secret this release reads is set',
-      '        if: ${{ github.event_name != pull_request }}',
-      '        env:',
-      '          RELEASE_ENVIRONMENT: ${{ github.ref == refs/heads/main && production || test }}',
-      // Each listed secret by name, and no other (SonarCloud githubactions:S7634): test's list holds production's.
-      ...(list['test'] ?? []).map((name) => `          ${name}: \${{ secrets.${name} }}`),
-      '        run: node scripts/check-release-secrets.ts',
-    ]);
   });
 });

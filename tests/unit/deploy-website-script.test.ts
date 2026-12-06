@@ -1,83 +1,33 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { withoutYamlComments, withoutYamlQuotes, yamlBlock as topLevel } from './source-text.ts';
 
 /**
- * TEST and PROD deploy the website from a release cut (shyden-labs/ShyTalk#116):
- * a push to `release/*` deploys TEST through `test`, a push to `main` deploys
- * PROD through `production`, which waits for Shyden's approval. Read from
- * comment-stripped, quote-free text, as deploy-dev's test does, so a comment
- * cannot stand in for a line.
+ * The website script TEST and PROD deploy with (shyden-labs/ShyTalk#116, #597): deploy-prod.yml's "Deploy to
+ * production" step and the Oracle mail step after it, which deploy-test.yml runs unchanged with TARGET=test
+ * (tests/unit/deploy-test-workflow.test.ts and deploy-prod-workflow.test.ts hold them equal). Read from
+ * comment-stripped, quote-free text, as deploy-dev's test does, so a comment cannot stand in for a line.
  */
 
-const WORKFLOW = '.github/workflows/deploy-release.yml';
+const WORKFLOW = '.github/workflows/deploy-prod.yml';
 const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
-const jobs = () => topLevel(workflow(), 'jobs').split('\n');
-
-const deployStep = (): string => {
-  const lines = jobs();
-  const start = lines.indexOf('      - name: Deploy the website');
+const stepLines = (name: string): string[] => {
+  const lines = topLevel(workflow(), 'jobs').split('\n');
+  const start = lines.indexOf(`      - name: ${name}`);
   expect(start).toBeGreaterThan(-1);
-  return lines.slice(start).join('\n');
+  const next = lines.findIndex((line, index) => index > start && line.startsWith('      - '));
+  return lines.slice(start, next === -1 ? undefined : next);
 };
+const deployStep = (): string => stepLines('Deploy to production').join('\n');
 
-describe('deploy-release', () => {
-  it('runs on a push to a release cut or to main, on a pull request changing it, and otherwise only by hand', () => {
-    expect(topLevel(workflow(), 'on')).toBe(
-      [
-        'on:',
-        '  push:',
-        '    branches: [release/**, main]',
-        '  pull_request:',
-        '    paths: [.github/workflows/deploy-release.yml]',
-        '  workflow_dispatch:',
-      ].join('\n'),
-    );
-  });
-
-  // A hand-started run on any other branch skips before asking for approval;
-  // what keeps a credential out is each environment's own branch rule.
-  it('has one job, run only on a pull request, main or a release cut', () => {
-    const lines = jobs();
-    expect(lines.filter((line) => /^ {2}\S/.test(line))).toEqual(['  deploy-release:']);
-    expect(lines.filter((line) => /^ {4}if:/.test(line))).toEqual([
-      '    if: ${{ github.event_name == pull_request || github.ref == refs/heads/main || startsWith(github.ref, refs/heads/release/) }}',
-    ]);
-  });
-
-  it('gives the job no key but its condition, runner, timeout, environment and steps', () => {
-    const keys = jobs()
-      .filter((line) => /^ {4}\S/.test(line))
-      .map((line) => line.trim().split(':')[0]);
-    expect(keys).toEqual(['if', 'runs-on', 'timeout-minutes', 'environment', 'steps']);
-  });
-
-  it('deploys main through production, a release cut through test, and rehearses in release-rehearsal', () => {
-    const lines = jobs();
-    expect(lines).toContain(
-      '    environment: ${{ github.event_name == pull_request && release-rehearsal || github.ref == refs/heads/main && production || test }}',
-    );
-  });
-
-  // A deploy stopped halfway leaves an environment undefined, so a newer run
-  // waits; TEST and PROD never share a queue, nor does a rehearsal.
-  it('queues each environment behind its own running deploy', () => {
-    expect(topLevel(workflow(), 'concurrency')).toBe(
-      [
-        'concurrency:',
-        '  group: ${{ github.event_name == pull_request && format(deploy-release-rehearsal-{0}, github.event.pull_request.number) || format(deploy-release-{0}, github.ref) }}',
-        '  cancel-in-progress: false',
-      ].join('\n'),
-    );
-  });
-
-  it('names the Worker environment prod on main and test otherwise', () => {
-    expect(deployStep()).toContain('          TARGET: ${{ github.ref == refs/heads/main && prod || test }}');
+describe('the website deploy script', () => {
+  it('names the Worker environment prod', () => {
+    expect(deployStep()).toContain('          TARGET: prod');
   });
 
   it('builds the website for the environment it deploys, so each page’s preview names its origin (shyden-labs/ShyTalk#198)', () => {
     expect(deployStep()).toContain(
-      '          SITE_ENVIRONMENT=$TARGET npm run build:web || { echo ::error title=deploy-release failed::the website did not build; exit 1; }',
+      '          SITE_ENVIRONMENT=$TARGET npm run build:web || { echo ::error title=deploy-$TARGET failed::the website did not build; exit 1; }',
     );
   });
 
@@ -113,7 +63,7 @@ describe('deploy-release', () => {
   });
 
   it('stops on any d1 info error other than not-found, with no retry', () => {
-    expect(deployStep()).toContain('*) echo ::error title=deploy-release failed::d1 info shytalk-$TARGET failed; exit 1 ;;');
+    expect(deployStep()).toContain('*) echo ::error title=deploy-$TARGET failed::d1 info shytalk-$TARGET failed; exit 1 ;;');
   });
 
   // shyden-labs/ShyTalk#79: the app's UI document reaches TEST from a release
@@ -122,10 +72,10 @@ describe('deploy-release', () => {
     const step = deployStep();
     const marker = step.indexOf('if [ $(printf %s $marker | jq --arg t $TARGET [.[0].results[].name] == [$t]) != true ]; then');
     const id = step.indexOf(
-      'ui_db=$($GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 info shytalk-$TARGET --env $TARGET --json | jq -er .uuid) || { echo ::error title=deploy-release failed::the shytalk-$TARGET id could not be read; exit 1; }',
+      'ui_db=$($GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 info shytalk-$TARGET --env $TARGET --json | jq -er .uuid) || { echo ::error title=deploy-$TARGET failed::the shytalk-$TARGET id could not be read; exit 1; }',
     );
     const publish = step.indexOf(
-      '(cd $GITHUB_WORKSPACE && UI_ENVIRONMENT=$TARGET UI_DATABASE_NAME=shytalk-$TARGET UI_DATABASE_ID=$ui_db UI_PUBLISHED_BY=ci:deploy-release node scripts/publish-ui.ts) || { echo ::error title=deploy-release failed::the UI document was not published to $TARGET; exit 1; }',
+      '(cd $GITHUB_WORKSPACE && UI_ENVIRONMENT=$TARGET UI_DATABASE_NAME=shytalk-$TARGET UI_DATABASE_ID=$ui_db UI_PUBLISHED_BY=ci:deploy-$TARGET node scripts/publish-ui.ts) || { echo ::error title=deploy-$TARGET failed::the UI document was not published to $TARGET; exit 1; }',
     );
     expect(marker).toBeGreaterThan(-1);
     expect(id).toBeGreaterThan(marker);
@@ -147,7 +97,9 @@ describe('deploy-release', () => {
     expect(onlyTest).toBeGreaterThan(deploy);
     expect(missing).toBeGreaterThan(onlyTest);
     expect(put).toBeGreaterThan(missing);
-    expect(step).toContain('DOOR_SECRET: ${{ secrets.DOOR_SECRET }}');
+    // TEST's step passes the door secret; production holds none, so its step never reads one.
+    expect(readFileSync('.github/workflows/deploy-test.yml', 'utf8')).toContain('          DOOR_SECRET: ${{ secrets.DOOR_SECRET }}');
+    expect(step).not.toContain('secrets.DOOR_SECRET }}');
     expect(step).not.toContain('secret put DOOR_SECRET --env prod');
     expect(step).not.toContain('secret put DOOR_SECRET --env $TARGET');
   });
@@ -155,8 +107,8 @@ describe('deploy-release', () => {
   // shyden-labs/ShyTalk#314: DEV's door checks the DEV pass and TEST is open, so no workflow puts a site password
   // or the old partner pass key anywhere.
   it('no workflow puts SITE_PASSWORD or DEV_PASS_SECRET', () => {
-    for (const file of ['.github/workflows/ci.yml', '.github/workflows/deploy-dev.yml', '.github/workflows/deploy-release.yml']) {
-      const text = readFileSync(file, 'utf8');
+    for (const file of readdirSync('.github/workflows').filter((name) => /\.ya?ml$/.test(name))) {
+      const text = readFileSync(`.github/workflows/${file}`, 'utf8');
       expect(text, file).not.toContain('SITE_PASSWORD');
       expect(text, file).not.toContain('DEV_PASS_SECRET');
     }
@@ -169,14 +121,14 @@ describe('deploy-release', () => {
     const step = deployStep();
     const doorEnd = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put DOOR_SECRET --env test ||');
     const make = step.indexOf(
-      'announce_secret=$(openssl rand -hex 32) || { echo ::error title=deploy-release failed::no announce secret was made; exit 1; }',
+      'announce_secret=$(openssl rand -hex 32) || { echo ::error title=deploy-$TARGET failed::no announce secret was made; exit 1; }',
     );
     const mask = step.indexOf('echo ::add-mask::$announce_secret');
     const put = step.indexOf(
-      'printf %s $announce_secret | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ANNOUNCE_SECRET --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET announce secret was not set; exit 1; }',
+      'printf %s $announce_secret | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ANNOUNCE_SECRET --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET announce secret was not set; exit 1; }',
     );
     const call = step.indexOf(
-      '(cd $GITHUB_WORKSPACE && ANNOUNCE_ENVIRONMENT=$TARGET ANNOUNCE_SECRET=$announce_secret node scripts/announce-ui.ts) || { echo ::error title=deploy-release failed::open apps on $TARGET were not told the UI version; exit 1; }',
+      '(cd $GITHUB_WORKSPACE && ANNOUNCE_ENVIRONMENT=$TARGET ANNOUNCE_SECRET=$announce_secret node scripts/announce-ui.ts) || { echo ::error title=deploy-$TARGET failed::open apps on $TARGET were not told the UI version; exit 1; }',
     );
     expect(doorEnd).toBeGreaterThan(-1);
     expect(make).toBeGreaterThan(doorEnd);
@@ -188,12 +140,7 @@ describe('deploy-release', () => {
       .slice(call)
       .split('\n')
       .filter((line) => line.trim() !== '');
-    expect(
-      after.slice(
-        1,
-        after.findIndex((line) => line.startsWith('      - name: ')),
-      ),
-    ).toEqual(['          echo deployed=true >> $GITHUB_OUTPUT']);
+    expect(after.slice(1)).toEqual(['          echo deployed=true >> $GITHUB_OUTPUT']);
     expect(step).not.toContain('secrets.ANNOUNCE_SECRET');
   });
 
@@ -203,7 +150,7 @@ describe('deploy-release', () => {
     const step = deployStep();
     const totp = step.indexOf('printf %s $TOTP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put TOTP_KEY --env $TARGET ||');
     const put = step.indexOf(
-      'printf %s $ROADMAP_APP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_APP_KEY --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET roadmap App key was not set; exit 1; }',
+      'printf %s $ROADMAP_APP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_APP_KEY --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET roadmap App key was not set; exit 1; }',
     );
     expect(totp).toBeGreaterThan(-1);
     expect(put).toBeGreaterThan(totp);
@@ -220,7 +167,7 @@ describe('deploy-release', () => {
       'printf %s $ROADMAP_APP_KEY | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_APP_KEY --env $TARGET ||',
     );
     const put = step.indexOf(
-      'printf %s $ROADMAP_WEBHOOK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_WEBHOOK_SECRET --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET roadmap webhook secret was not set; exit 1; }',
+      'printf %s $ROADMAP_WEBHOOK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_WEBHOOK_SECRET --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET roadmap webhook secret was not set; exit 1; }',
     );
     expect(appKey).toBeGreaterThan(-1);
     expect(put).toBeGreaterThan(appKey);
@@ -237,7 +184,7 @@ describe('deploy-release', () => {
       'printf %s $ROADMAP_WEBHOOK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ROADMAP_WEBHOOK_SECRET --env $TARGET ||',
     );
     const put = step.indexOf(
-      'printf %s $SHYDESK_CALLBACK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put SHYDESK_CALLBACK_SECRET --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET ShyDesk callback secret was not set; exit 1; }',
+      'printf %s $SHYDESK_CALLBACK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put SHYDESK_CALLBACK_SECRET --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET ShyDesk callback secret was not set; exit 1; }',
     );
     expect(webhook).toBeGreaterThan(-1);
     expect(put).toBeGreaterThan(webhook);
@@ -296,29 +243,23 @@ describe('deploy-release', () => {
   // UI scripts never see the private key.
   const ORACLE = ['OCI_TENANCY', 'OCI_USER', 'OCI_FINGERPRINT', 'OCI_PRIVATE_KEY', 'OCI_COMPARTMENT'];
   const SECRETS_STEP = 'Put the Oracle mail secrets';
-  const stepNamed = (name: string): string[] => {
-    const lines = topLevel(workflow(), 'jobs').split('\n');
-    const start = lines.indexOf(`      - name: ${name}`);
-    expect(start).toBeGreaterThan(-1);
-    const next = lines.findIndex((line, index) => index > start && line.startsWith('      - name: '));
-    return lines.slice(start, next === -1 ? undefined : next).filter((line) => line.trim() !== '');
-  };
+  const stepNamed = (name: string): string[] => stepLines(name).filter((line) => line.trim() !== '');
 
   it('keeps every Oracle secret out of the deploy step', () => {
-    expect(stepNamed('Deploy the website').join('\n')).not.toContain('OCI_');
+    expect(stepNamed('Deploy to production').join('\n')).not.toContain('OCI_');
   });
 
   it('records that it deployed, as the last line of the deploy step', () => {
-    const step = stepNamed('Deploy the website');
+    const step = stepNamed('Deploy to production');
     expect(step).toContain('        id: deploy');
     expect(step.at(-1)).toBe('          echo deployed=true >> $GITHUB_OUTPUT');
   });
 
-  it('puts the secrets in the last step, only after a deploy, from workers/web', () => {
+  it('puts the secrets in the step right after the deploy, only after a deploy, from workers/web', () => {
     const names = topLevel(workflow(), 'jobs')
       .split('\n')
       .filter((line) => line.startsWith('      - name: '));
-    expect(names.at(-1)).toBe(`      - name: ${SECRETS_STEP}`);
+    expect(names.indexOf(`      - name: ${SECRETS_STEP}`)).toBe(names.indexOf('      - name: Deploy to production') + 1);
     const step = stepNamed(SECRETS_STEP);
     expect(step).toContain('        if: steps.deploy.outputs.deployed == true');
     expect(step).toContain('        working-directory: workers/web');
@@ -328,7 +269,7 @@ describe('deploy-release', () => {
     const step = stepNamed(SECRETS_STEP);
     expect(step.slice(step.indexOf('        env:') + 1, step.indexOf('        run: |'))).toEqual([
       '          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}',
-      '          TARGET: ${{ github.ref == refs/heads/main && prod || test }}',
+      '          TARGET: prod',
       ...ORACLE.map((name) => `          ${name}: \${{ secrets.${name} }}`),
     ]);
   });
@@ -341,7 +282,7 @@ describe('deploy-release', () => {
       '              echo ::error title=$name missing::Set $name in this runs GitHub environment (shyden-labs/ShyTalk#88); until then $TARGET sends no mail.',
       '              exit 1',
       '            fi',
-      '            printf %s ${!name} | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put $name --env $TARGET || { echo ::error title=deploy-release failed::the $TARGET $name was not set; exit 1; }',
+      '            printf %s ${!name} | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put $name --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET $name was not set; exit 1; }',
       '          done',
     ]);
   });
@@ -363,7 +304,8 @@ describe('deploy-release', () => {
     expect(step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var')).toBeGreaterThan(check);
   });
 
-  it('never deploys a door', () => {
-    expect(workflow()).not.toContain('workers/door');
+  it('deploys no door: the doors have their own step', () => {
+    expect(deployStep()).not.toContain('workers/door');
+    expect([...stepLines(SECRETS_STEP)].join('\n')).not.toContain('workers/door');
   });
 });

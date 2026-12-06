@@ -1,0 +1,303 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { judge, parseRequired, main, realDeps, type CheckRun, type CommitStatus, type Deps } from '../../scripts/prod-gate.ts';
+
+/**
+ * The production deploy's gate (shyden-labs/repo-template#235 AC1; Shyden 2026-11-29: the PROD
+ * deploy of a tag waits for his approval only once EVERY check on the tag is green). Each check
+ * the project requires must have passed on the tag's commit, and no other check there may be red
+ * or still running. git and gh are stood in: a unit test starts no process.
+ */
+
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
+vi.mock('node:fs', () => ({ readFileSync: vi.fn() }));
+vi.mock('../../scripts/command-path.ts', () => ({ commandPath: (name: string) => `/fixed/${name}` }));
+const run = vi.mocked(execFileSync);
+
+beforeEach(() => {
+  run.mockReset();
+  vi.mocked(readFileSync).mockReset();
+});
+
+const SHA = 'f'.repeat(40);
+const REQUIRED = ['build-and-test', 'e2e-test', 'devices'];
+const check = (id: number, name: string, conclusion: string | null, status = 'completed'): CheckRun => ({ id, name, status, conclusion });
+const posted = (id: number, context: string, state: string): CommitStatus => ({ id, context, state });
+const GREEN_RUNS = [check(1, 'build-and-test', 'success'), check(2, 'e2e-test', 'success')];
+const GREEN_STATUSES = [posted(9, 'devices', 'success')];
+
+describe('judge', () => {
+  it('passes when every required check passed and nothing else is red or running', () => {
+    expect(judge(REQUIRED, [...GREEN_RUNS, check(3, 'deploy-dev', 'skipped'), check(4, 'lint', 'neutral')], GREEN_STATUSES)).toEqual([]);
+  });
+
+  it('names each required check that is missing', () => {
+    expect(judge(REQUIRED, [check(1, 'build-and-test', 'success')], [])).toEqual(['e2e-test is missing', 'devices is missing']);
+  });
+
+  it('names a required check that was skipped: a skipped check did not run', () => {
+    expect(judge(REQUIRED, [check(1, 'build-and-test', 'success'), check(2, 'e2e-test', 'skipped')], GREEN_STATUSES)).toEqual([
+      'e2e-test is skipped',
+    ]);
+  });
+
+  it('names a required check still running, or a required status not yet success', () => {
+    expect(
+      judge(REQUIRED, [check(1, 'build-and-test', null, 'in_progress'), GREEN_RUNS[1] as CheckRun], [posted(9, 'devices', 'pending')]),
+    ).toEqual(['build-and-test is in_progress', 'devices is pending']);
+  });
+
+  it.each(['failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale'])(
+    'names any other check that ended %s',
+    (conclusion) => {
+      expect(judge(REQUIRED, [...GREEN_RUNS, check(3, 'deploy-test', conclusion)], GREEN_STATUSES)).toEqual([
+        `deploy-test is ${conclusion}`,
+      ]);
+    },
+  );
+
+  it('names any other check still queued, and any other status pending, failed or in error', () => {
+    expect(
+      judge(
+        REQUIRED,
+        [...GREEN_RUNS, check(3, 'deploy-test', null, 'queued')],
+        [...GREEN_STATUSES, posted(10, 'sonar', 'pending'), posted(11, 'x', 'failure'), posted(12, 'y', 'error')],
+      ),
+    ).toEqual(['deploy-test is queued', 'sonar is pending', 'x is failure', 'y is error']);
+  });
+
+  it('reads only the newest run of a check, so a re-run that passed counts and one that failed does not', () => {
+    expect(
+      judge(
+        REQUIRED,
+        [check(5, 'e2e-test', 'success'), check(1, 'build-and-test', 'success'), check(2, 'e2e-test', 'failure')],
+        GREEN_STATUSES,
+      ),
+    ).toEqual([]);
+    expect(judge(REQUIRED, [...GREEN_RUNS, check(7, 'e2e-test', 'failure')], GREEN_STATUSES)).toEqual(['e2e-test is failure']);
+  });
+
+  it('reads only the newest status of a context', () => {
+    expect(judge(REQUIRED, GREEN_RUNS, [posted(3, 'devices', 'failure'), posted(9, 'devices', 'success')])).toEqual([]);
+  });
+
+  it("ignores the production deploy's own jobs, which run while it judges and may have failed before", () => {
+    expect(
+      judge(REQUIRED, [...GREEN_RUNS, check(8, 'gate', null, 'in_progress'), check(6, 'deploy-prod', 'failure')], GREEN_STATUSES),
+    ).toEqual([]);
+  });
+});
+
+describe('parseRequired', () => {
+  it('reads the required checks', () => {
+    expect(parseRequired(JSON.stringify({ required: REQUIRED }))).toEqual(REQUIRED);
+  });
+
+  it.each([
+    ['{'],
+    ['null'],
+    ['[]'],
+    [JSON.stringify({ required: [] })],
+    [JSON.stringify({ required: ['ci', ''] })],
+    [JSON.stringify({ required: 'ci' })],
+  ])('refuses %s', (text) => {
+    expect(parseRequired(text)).toBe('release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty');
+  });
+});
+
+/** `later` holds the check runs each later read returns, in turn; the last one stays. */
+function deps({ required = REQUIRED, runs = GREEN_RUNS, later = [] as CheckRun[][], statuses = GREEN_STATUSES, rev = `${SHA}\n` } = {}) {
+  const calls: string[][] = [];
+  const lines: string[] = [];
+  const reads = [runs, ...later];
+  let clock = 0;
+  const d: Deps = {
+    git: (args) => {
+      calls.push(['git', ...args]);
+      return rev;
+    },
+    checkRuns: (repo, sha) => {
+      calls.push(['check-runs', repo, sha]);
+      return (reads.length > 1 ? reads.shift() : reads[0]) ?? [];
+    },
+    statuses: (repo, sha) => {
+      calls.push(['statuses', repo, sha]);
+      return statuses;
+    },
+    readFile: (file) => {
+      calls.push(['read', file]);
+      return JSON.stringify({ required });
+    },
+    log: (line) => lines.push(line),
+    now: () => clock,
+    sleep: (ms) => {
+      calls.push(['sleep', String(ms)]);
+      clock += ms;
+      return Promise.resolve();
+    },
+  };
+  return { d, calls, lines };
+}
+
+const ENV = { GITHUB_REPOSITORY: 'shyden-labs/example', GITHUB_REF: 'refs/heads/main' };
+
+describe('main', () => {
+  it("judges the tag's commit and passes when every check is green", async () => {
+    const { d, calls, lines } = deps();
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(calls).toEqual([
+      ['read', 'release-checks.json'],
+      ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
+      ['check-runs', 'shyden-labs/example', SHA],
+      ['statuses', 'shyden-labs/example', SHA],
+    ]);
+    expect(lines).toEqual([`Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`]);
+  });
+
+  it('fails naming each missing or red check, before any approval is asked', async () => {
+    const { d, lines } = deps({ runs: [check(1, 'build-and-test', 'failure')], statuses: [] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(lines).toEqual([
+      '::error title=Not every check on the tag is green::build-and-test is failure',
+      '::error title=Not every check on the tag is green::e2e-test is missing',
+      '::error title=Not every check on the tag is green::devices is missing',
+    ]);
+  });
+
+  it('refuses a release-checks.json it cannot read', async () => {
+    const { d, lines } = deps({ required: [] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(lines).toEqual([
+      '::error title=Required checks unreadable::release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty',
+    ]);
+  });
+
+  it.each([[[]], [['v1.2.0', 'extra']]])('refuses the arguments %j', async (args) => {
+    const { d, lines } = deps();
+    expect(await main(args, ENV, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Usage::GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>']);
+  });
+
+  it.each(['v1.2', 'main', '--force'])('refuses %j, which is not a release tag', async (tag) => {
+    const { d, calls, lines } = deps();
+    expect(await main([tag], ENV, d)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(lines).toEqual([`::error title=Not a release tag::${tag} is not a release tag: a release is vMAJOR.MINOR.PATCH`]);
+  });
+
+  // The workflow on any other branch could be edited to skip this gate, so a real deploy runs
+  // only main's copy; a rehearsal deploys nothing and may run from anywhere.
+  it('refuses a real deploy started from any branch but main', async () => {
+    const { d, calls, lines } = deps();
+    expect(await main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/heads/feature' }, d)).toBe(1);
+    expect(calls).toEqual([]);
+    expect(lines).toEqual([
+      "::error title=Not main's deploy::a real production deploy runs only from main's copy of deploy-prod.yml, and this run is on refs/heads/feature",
+    ]);
+  });
+
+  it('lets a rehearsal run from any branch', async () => {
+    const { d } = deps();
+    expect(await main(['v1.2.0'], { ...ENV, GITHUB_REF: 'refs/pull/9/merge', REHEARSAL: 'true' }, d)).toBe(0);
+  });
+
+  it('waits for a check still running, then passes once it is green', async () => {
+    const { d, calls, lines } = deps({
+      runs: [check(1, 'build-and-test', null, 'in_progress'), GREEN_RUNS[1] as CheckRun],
+      later: [GREEN_RUNS],
+    });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(calls.filter((call) => call[0] === 'sleep')).toEqual([['sleep', '30000']]);
+    expect(lines).toEqual([
+      'Waiting for: build-and-test is in_progress (10 minutes left)',
+      `Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`,
+    ]);
+  });
+
+  it('waits for a required check not posted yet', async () => {
+    const { d, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun], later: [GREEN_RUNS] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(lines[0]).toBe('Waiting for: e2e-test is missing (10 minutes left)');
+  });
+
+  it('fails at once on a red check, waiting for nothing else', async () => {
+    const { d, calls, lines } = deps({ runs: [check(1, 'build-and-test', 'failure'), check(2, 'e2e-test', null, 'queued')] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(calls.filter((call) => call[0] === 'sleep')).toEqual([]);
+    expect(lines).toEqual([
+      '::error title=Not every check on the tag is green::build-and-test is failure',
+      '::error title=Not every check on the tag is green::e2e-test is queued',
+    ]);
+  });
+
+  it('fails naming what it still waited for after 10 minutes', async () => {
+    const { d, calls, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(calls.filter((call) => call[0] === 'sleep')).toHaveLength(20);
+    expect(lines.at(-1)).toBe('::error title=Not every check on the tag is green::e2e-test is missing, still, after waiting 10 minutes');
+  });
+
+  it('refuses to run without the repository', async () => {
+    const { d, lines } = deps();
+    expect(await main(['v1.2.0'], {}, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Usage::GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>']);
+  });
+});
+
+describe('realDeps', () => {
+  const OPTIONS = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 };
+
+  it('runs git by its fixed path', () => {
+    run.mockReturnValue('out');
+    expect(realDeps().git(['rev-parse', 'v1^{commit}'])).toBe('out');
+    expect(run).toHaveBeenCalledWith('/fixed/git', ['rev-parse', 'v1^{commit}'], OPTIONS);
+  });
+
+  it("reads every page of the commit's check runs, one JSON object a line", () => {
+    run.mockReturnValue(`${JSON.stringify(check(1, 'ci', 'success'))}\n${JSON.stringify(check(2, 'e2e', null, 'queued'))}\n`);
+    expect(realDeps().checkRuns('o/r', SHA)).toEqual([check(1, 'ci', 'success'), check(2, 'e2e', null, 'queued')]);
+    expect(run).toHaveBeenCalledWith(
+      '/fixed/gh',
+      ['api', '--paginate', `repos/o/r/commits/${SHA}/check-runs?per_page=100`, '--jq', '.check_runs[] | {id, name, status, conclusion}'],
+      OPTIONS,
+    );
+  });
+
+  it("reads every page of the commit's statuses, and none when there are none", () => {
+    run.mockReturnValue(`${JSON.stringify(posted(1, 'devices', 'success'))}\n`);
+    expect(realDeps().statuses('o/r', SHA)).toEqual([posted(1, 'devices', 'success')]);
+    expect(run).toHaveBeenCalledWith(
+      '/fixed/gh',
+      ['api', '--paginate', `repos/o/r/commits/${SHA}/statuses?per_page=100`, '--jq', '.[] | {id, context, state}'],
+      OPTIONS,
+    );
+    run.mockReturnValue('');
+    expect(realDeps().statuses('o/r', SHA)).toEqual([]);
+  });
+
+  it('reads a file as text', () => {
+    vi.mocked(readFileSync).mockReturnValue('text');
+    expect(realDeps().readFile('release-checks.json')).toBe('text');
+    expect(readFileSync).toHaveBeenCalledWith('release-checks.json', 'utf8');
+  });
+
+  it('prints a line', () => {
+    const print = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    realDeps().log('hello');
+    expect(print).toHaveBeenCalledWith('hello');
+    print.mockRestore();
+  });
+});
+
+describe('realDeps, the clock', () => {
+  it('reads the time and sleeps on timers', async () => {
+    vi.useFakeTimers({ now: 1_000 });
+    const real = realDeps();
+    expect(real.now()).toBe(1_000);
+    const slept = real.sleep(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(slept).resolves.toBeUndefined();
+    vi.useRealTimers();
+  });
+});

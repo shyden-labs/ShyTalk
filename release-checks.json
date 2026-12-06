@@ -1,0 +1,11 @@
+{
+  "required": [
+    "build-and-test",
+    "coverage",
+    "integration",
+    "web-e2e",
+    "sonarcloud / sonarcloud",
+    "SonarCloud Code Analysis",
+    "smoke-dev / smoke"
+  ]
+}

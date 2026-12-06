@@ -1,5 +1,5 @@
 /**
- * Checks, before anything deploys, that the release's GitHub environment holds every secret deploy-release reads
+ * Checks, before anything deploys, that the release's GitHub environment holds every secret its deploy workflow (deploy-test.yml or deploy-prod.yml) reads
  * (shyden-labs/ShyTalk#330; Shyden 2026-11-23: check at job start, no new credential). The first step after Node is
  * set up runs it, with the environment's name and each listed secret by its own name, and no other (SonarCloud
  * githubactions:S7634):
