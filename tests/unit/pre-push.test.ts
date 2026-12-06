@@ -60,10 +60,13 @@ describe('commitsToCheck', () => {
   const git = vi.fn<(args: string[]) => string>();
   beforeEach(() => git.mockReset());
 
-  it('lists the commits between the remote tip and the pushed tip, oldest first', () => {
+  // shyden-labs/ShyTalk#634: moving main to a release re-checked 27 commits already on develop for about an hour, and
+  // the App's push token expired before the push went out. A commit any remote-tracking branch holds was checked when
+  // it was pushed, so only commits the remote has never seen are listed.
+  it('lists the commits after the remote tip that no branch of the remote holds, oldest first', () => {
     git.mockReturnValueOnce(`${B}\n${C}\n`);
     expect(commitsToCheck(one(line(C, A)), 'origin', git)).toEqual([B, C]);
-    expect(git).toHaveBeenCalledWith(['rev-list', '--reverse', `${A}..${C}`]);
+    expect(git).toHaveBeenCalledWith(['rev-list', '--reverse', C, '--not', A, '--remotes=origin']);
   });
 
   it('lists every commit of a new branch that no branch of the remote holds', () => {
