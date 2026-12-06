@@ -70,15 +70,16 @@ describe('deploy-test.yml', () => {
     );
   });
 
-  it('refuses a tag on a commit develop does not hold, naming it', () => {
-    expect(stepNamed('deploy-test', 'Refuse a tag that is not on develop')).toBe(
+  // shyden-labs/repo-template#279: a Dependabot security release tags a main commit (process step 10).
+  it('refuses a tag on a commit neither develop nor main holds, naming it', () => {
+    expect(stepNamed('deploy-test', 'Refuse a tag on neither develop nor main')).toBe(
       lines(
-        '      - name: Refuse a tag that is not on develop',
+        '      - name: Refuse a tag on neither develop nor main',
         '        env:',
         '          TAG: ${{ steps.tag.outputs.tag }}',
         '        run: |',
-        '          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop; then',
-        '            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"',
+        '          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop && ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then',
+        '            echo "::error title=Tag on neither develop nor main::$TAG is on a commit neither develop nor main holds: a release tags a develop commit, or a main one for a security release"',
         '            exit 1',
         '          fi',
       ),

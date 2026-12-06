@@ -12,7 +12,7 @@
  * Run by `.github/workflows/deploy-prod.yml`'s first job, before any environment is reached.
  */
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { isReleaseTag } from './changelog.ts';
 import { runIfEntry } from './cli.ts';
 import { commandPath } from './command-path.ts';
@@ -32,6 +32,10 @@ export interface CommitStatus {
 
 export interface Deps {
   git(args: string[]): string;
+  /** Whether `ref` holds the commit `sha`. */
+  holds(ref: string, sha: string): boolean;
+  /** Hands `value` to the workflow's later jobs as this step's output `name`. */
+  output(name: string, value: string): void;
   checkRuns(repo: string, sha: string): CheckRun[];
   statuses(repo: string, sha: string): CommitStatus[];
   readFile(file: string): string;
@@ -44,6 +48,9 @@ export interface Deps {
 const WAIT_MS = 10 * 60_000;
 const POLL_MS = 30_000;
 const STILL_COMING = /is (missing|queued|in_progress|requested|waiting|pending)$/;
+
+/** The branches a release's commit may come from. */
+const RELEASE_BRANCHES = ['origin/develop', 'origin/main'];
 
 /** deploy-prod.yml's own jobs. */
 const OWN_JOBS = new Set(['gate', 'deploy-prod']);
@@ -132,6 +139,14 @@ export async function main(
     return 1;
   }
   const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
+  // A release tags a develop commit, or a main one for a Dependabot security release (process
+  // step 10); any other commit never reaches production (shyden-labs/repo-template#279).
+  if (!RELEASE_BRANCHES.some((ref) => deps.holds(ref, sha))) {
+    deps.log(
+      `::error title=Not from develop or main::${tag} is on ${sha.slice(0, 7)}, which neither origin/develop nor origin/main holds: a release tags a develop commit, or a main one for a security release`,
+    );
+    return 1;
+  }
   const deadline = deps.now() + WAIT_MS;
   const read = () => judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
   // Wait while every problem is a check that may still turn green; a red one fails at once.
@@ -147,6 +162,8 @@ export async function main(
     deps.log(`::error title=Not every check on the tag is green::${problem}${timedOut ? ', still, after waiting 10 minutes' : ''}`);
   }
   if (problems.length > 0) return 1;
+  // The deploy checks out exactly this commit, and refuses if the tag has moved since.
+  deps.output('sha', sha);
   deps.log(`Every check on ${tag} (${sha.slice(0, 7)}) is green: ${required.join(', ')}`);
   return 0;
 }
@@ -164,6 +181,22 @@ export function realDeps(): Deps {
   const gh = (args: string[]) => execFileSync(commandPath('gh'), args, OPTIONS);
   return {
     git: (args) => execFileSync(commandPath('git'), args, OPTIONS),
+    holds: (ref, sha) => {
+      try {
+        execFileSync(commandPath('git'), ['merge-base', '--is-ancestor', sha, ref], OPTIONS);
+        return true;
+      } catch (error) {
+        // git exits 1 for "not an ancestor", and otherwise for a real failure.
+        if ((error as { status?: unknown }).status === 1) return false;
+        throw error;
+      }
+    },
+    output: (name, value) => {
+      const file = process.env.GITHUB_OUTPUT;
+      if (file === undefined || file === '')
+        throw new Error('GITHUB_OUTPUT is not set, so the judged commit cannot be handed to the deploy');
+      appendFileSync(file, `${name}=${value}\n`);
+    },
     checkRuns: (repo, sha) =>
       jsonLines<CheckRun>(
         gh([
