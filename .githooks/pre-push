@@ -17,13 +17,17 @@
 # either way.
 set -euo pipefail
 
-# First, before the queue and before any check (shyden-labs/ShyTalk#597, after
-# shyden-labs/repo-template#233; Shyden 2026-11-29): the branch must already
-# contain main, where live code and Dependabot's security fixes land, or every
-# check would only have to run again after the merge.
+# First, before the queue and before any check (shyden-labs/ShyTalk#597 and #627, after
+# shyden-labs/repo-template#233 and shyden-labs/repo-template#236; Shyden 2026-11-29 and 2026-12-06): every branch
+# takes main in, where live code and Dependabot's security fixes land, by a merge, never a rebase. A branch that lacks
+# it gets the merge here, and the push stops so every check runs on the merged code.
 git fetch --quiet origin main
 if ! git merge-base --is-ancestor origin/main HEAD; then
-  echo "pre-push: this branch does not contain origin/main. Run git merge origin/main, then push again; no check has run." >&2
+  if ! git merge --no-edit origin/main; then
+    echo "pre-push: merging origin/main into this branch stopped (git names why above). Resolve it, commit, then push again; nothing was pushed and no check has run." >&2
+    exit 1
+  fi
+  echo "pre-push: merged origin/main into this branch as $(git rev-parse --short HEAD). Push again so every check runs on it; nothing was pushed." >&2
   exit 1
 fi
 

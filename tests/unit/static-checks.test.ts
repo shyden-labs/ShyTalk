@@ -53,6 +53,17 @@ describe('ci.yml', () => {
       { name: '', run: '', if: '' },
       { name: '', run: '|', if: '' },
       { name: '', run: '', if: '' },
+      {
+        name: 'Refuse a merge commit that does not bring in main',
+        run: 'node scripts/develop-history.ts $BEFORE $AFTER',
+        if: '${{ github.event_name == push }}',
+      },
+      { name: 'The branch contains main', run: '|', if: '${{ github.event_name == pull_request }}' },
+      {
+        name: 'main takes Dependabot security fixes alone',
+        run: '|',
+        if: '${{ github.event_name == pull_request && github.base_ref == main }}',
+      },
       { name: '', run: 'node scripts/change-scope.ts', if: '' },
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
       { name: 'Audit', run: 'node scripts/audit.ts', if: '' },
@@ -250,8 +261,9 @@ describe('ci.yml', () => {
     ]);
   });
 
-  it('fetches the parent commit in all five jobs, so the classifier can diff it', () => {
-    expect(ci.match(/^ {10}fetch-depth: 2$/gm)).toHaveLength(5);
+  it('fetches the parent commit in the four other jobs, so the classifier can diff it; build-and-test reads the whole history', () => {
+    expect(ci.match(/^ {10}fetch-depth: 2$/gm)).toHaveLength(4);
+    expect(ci.match(/^ {10}fetch-depth: 0$/gm)).toHaveLength(1);
   });
 });
 
@@ -269,7 +281,7 @@ describe('.githooks/pre-push', () => {
   // machine-wide queue first, unless the push already holds it; anywhere else the same checks run at once.
   // Issue shyden-labs/ShyTalk#597, after shyden-labs/repo-template#233 (Shyden 2026-11-29): before the queue and any
   // check, the branch must already contain main, where live code and Dependabot's security fixes land.
-  it('first refuses a branch that does not contain origin/main, then waits in the machine-wide queue when this Mac has one and the push does not already hold it, then runs the same checks', () => {
+  it('first merges origin/main into a branch that lacks it and stops for the push again, then waits in the machine-wide queue when this Mac has one and the push does not already hold it, then runs the same checks', () => {
     const commands = withoutCommentLines(readFileSync('.githooks/pre-push', 'utf8'))
       .split('\n')
       .filter((line) => line.trim() !== '');
@@ -277,7 +289,12 @@ describe('.githooks/pre-push', () => {
       'set -euo pipefail',
       'git fetch --quiet origin main',
       'if ! git merge-base --is-ancestor origin/main HEAD; then',
-      '  echo "pre-push: this branch does not contain origin/main. Run git merge origin/main, then push again; no check has run." >&2',
+      // Issue shyden-labs/repo-template#236 (Shyden 2026-12-06): every branch takes main in itself, by a merge, never a rebase.
+      '  if ! git merge --no-edit origin/main; then',
+      '    echo "pre-push: merging origin/main into this branch stopped (git names why above). Resolve it, commit, then push again; nothing was pushed and no check has run." >&2',
+      '    exit 1',
+      '  fi',
+      '  echo "pre-push: merged origin/main into this branch as $(git rev-parse --short HEAD). Push again so every check runs on it; nothing was pushed." >&2',
       '  exit 1',
       'fi',
       'lock="$HOME/.claude/scripts/test-lock.zsh"',
@@ -321,5 +338,56 @@ describe('tsconfig.json', () => {
 describe('.prettierrc.json', () => {
   it('formats at the measured width, 140, with single quotes', () => {
     expect(json('.prettierrc.json')).toEqual({ printWidth: 140, singleQuote: true });
+  });
+});
+
+// Issue shyden-labs/repo-template#236 (Shyden 2026-12-06): every branch takes main in, and branch protection enforces it.
+// build-and-test is already a required check, so a pull request whose branch lacks main cannot merge.
+describe('the branch contains main', () => {
+  it('fails a pull request whose branch lacks origin/main, naming the fix', () => {
+    expect(yamlBlock(ci, 'build-and-test', '  ')).toContain(
+      withoutYamlQuotes(
+        [
+          '      - name: The branch contains main',
+          "        if: ${{ github.event_name == 'pull_request' }}",
+          '        env:',
+          '          HEAD_SHA: ${{ github.event.pull_request.head.sha }}',
+          '        run: |',
+          '          git fetch --quiet origin main',
+          '          if ! git merge-base --is-ancestor origin/main "$HEAD_SHA"; then',
+          '            echo "::error title=The branch lacks main::Run git merge origin/main on this branch and push again; every branch takes main in (shyden-labs/repo-template#236)."',
+          '            exit 1',
+          '          fi',
+        ].join('\n'),
+      ),
+    );
+  });
+
+  it('reads the whole history in build-and-test, so ancestry and each merge on develop can be judged', () => {
+    expect(yamlBlock(ci, 'build-and-test', '  ')).toContain(
+      ['      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', '        with:', '          fetch-depth: 0'].join('\n'),
+    );
+  });
+});
+
+// shyden-labs/repo-template#232 security review: with the release cut gone, main's only pull requests
+// are Dependabot's security fixes (process step 10); anything else reaches main by a release.
+describe('pull requests into main', () => {
+  it("fails any pull request into main that is not one of Dependabot's", () => {
+    expect(yamlBlock(ci, 'build-and-test', '  ')).toContain(
+      withoutYamlQuotes(
+        [
+          '      - name: main takes Dependabot security fixes alone',
+          "        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}",
+          '        env:',
+          '          AUTHOR: ${{ github.event.pull_request.user.login }}',
+          '        run: |',
+          '          if [ "$AUTHOR" != "dependabot[bot]" ]; then',
+          '            echo "::error title=Not a way into main::main takes pull requests from Dependabot alone; everything else reaches main by a release, a tag on develop that the App fast-forwards main to. This one is by $AUTHOR (shyden-labs/repo-template#232)."',
+          '            exit 1',
+          '          fi',
+        ].join('\n'),
+      ),
+    );
   });
 });
