@@ -44,8 +44,9 @@ jobs:
       contents: read
       checks: read
       statuses: read
+    # The commit the gate judged: the deploy checks out exactly this one (shyden-labs/repo-template#279).
     outputs:
-      sha: ${{ steps.gated.outputs.sha }}
+      sha: ${{ steps.gate.outputs.sha }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -75,17 +76,12 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - name: Refuse unless every check on the tag is green
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REHEARSAL: ${{ github.event_name == 'pull_request' || inputs.rehearsal }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: node scripts/prod-gate.ts "$TAG"
-      # The deploy checks out exactly this commit, so a tag moved after the gate deploys nothing.
-      - name: Record the commit the gate judged
-        id: gated
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-        run: echo "sha=$(git rev-parse "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"
 
   deploy-prod:
     needs: gate
@@ -99,6 +95,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Exactly the commit the gate judged, never the workflow's own ref (main's head, the last live release)
+          # (shyden-labs/repo-template#279, found by this project's review).
+          ref: ${{ needs.gate.outputs.sha }}
           # As in shyden-labs/repo-template#244: the checkout keeps no credential, so nothing installed or built in
           # this job can write; the App token is made only after the deploy, for the step that moves main.
           token: ${{ github.token }}
@@ -115,25 +114,16 @@ jobs:
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      # The run starts from main, so the release's own commit is checked out before anything is read from it: the
-      # very commit the gate judged, and one develop holds, as deploy-test.yml requires. A pull request rehearses its
-      # own code.
-      - name: Check out the release
-        if: ${{ github.event_name != 'pull_request' }}
+      - name: Refuse a tag moved since the gate
         env:
-          GATED: ${{ needs.gate.outputs.sha }}
+          JUDGED: ${{ needs.gate.outputs.sha }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          sha=$(git rev-parse "refs/tags/$TAG^{commit}")
-          if [ -z "$GATED" ] || [ "$sha" != "$GATED" ]; then
-            echo "::error title=Tag moved::$TAG is on $sha now, not on the commit the gate judged ($GATED)"
+          now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          if [ "$now" != "$JUDGED" ]; then
+            echo "::error title=The tag moved::$TAG now names ${now:0:7}, not ${JUDGED:0:7}, the commit the gate judged: nothing was deployed"
             exit 1
           fi
-          if ! git merge-base --is-ancestor "$sha" origin/develop; then
-            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"
-            exit 1
-          fi
-          git checkout --detach "$sha"
       - id: node
         run: |
           version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/node/Dockerfile)

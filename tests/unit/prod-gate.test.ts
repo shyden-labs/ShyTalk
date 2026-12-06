@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { judge, parseRequired, main, realDeps, type CheckRun, type CommitStatus, type Deps } from '../../scripts/prod-gate.ts';
 
 /**
@@ -11,7 +11,7 @@ import { judge, parseRequired, main, realDeps, type CheckRun, type CommitStatus,
  */
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
-vi.mock('node:fs', () => ({ readFileSync: vi.fn() }));
+vi.mock('node:fs', () => ({ readFileSync: vi.fn(), appendFileSync: vi.fn() }));
 vi.mock('../../scripts/command-path.ts', () => ({ commandPath: (name: string) => `/fixed/${name}` }));
 const run = vi.mocked(execFileSync);
 
@@ -107,7 +107,14 @@ describe('parseRequired', () => {
 });
 
 /** `later` holds the check runs each later read returns, in turn; the last one stays. */
-function deps({ required = REQUIRED, runs = GREEN_RUNS, later = [] as CheckRun[][], statuses = GREEN_STATUSES, rev = `${SHA}\n` } = {}) {
+function deps({
+  required = REQUIRED,
+  runs = GREEN_RUNS,
+  later = [] as CheckRun[][],
+  statuses = GREEN_STATUSES,
+  rev = `${SHA}\n`,
+  heldBy = ['origin/develop'],
+} = {}) {
   const calls: string[][] = [];
   const lines: string[] = [];
   const reads = [runs, ...later];
@@ -116,6 +123,13 @@ function deps({ required = REQUIRED, runs = GREEN_RUNS, later = [] as CheckRun[]
     git: (args) => {
       calls.push(['git', ...args]);
       return rev;
+    },
+    holds: (ref, sha) => {
+      calls.push(['holds', ref, sha]);
+      return heldBy.includes(ref);
+    },
+    output: (name, value) => {
+      calls.push(['output', name, value]);
     },
     checkRuns: (repo, sha) => {
       calls.push(['check-runs', repo, sha]);
@@ -149,10 +163,31 @@ describe('main', () => {
     expect(calls).toEqual([
       ['read', 'release-checks.json'],
       ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
+      ['holds', 'origin/develop', SHA],
       ['check-runs', 'shyden-labs/example', SHA],
       ['statuses', 'shyden-labs/example', SHA],
+      // shyden-labs/repo-template#279: the deploy checks out exactly the commit judged here.
+      ['output', 'sha', SHA],
     ]);
     expect(lines).toEqual([`Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`]);
+  });
+
+  // shyden-labs/repo-template#279 (found by ShyTalk's review): a release tags a develop commit, or a
+  // main one for a Dependabot security release (process step 10); any other commit is refused
+  // before a check is read.
+  it('refuses a tag on a commit neither develop nor main holds, naming it', async () => {
+    const { d, calls, lines } = deps({ heldBy: [] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+    expect(calls.filter((call) => call[0] === 'check-runs' || call[0] === 'output')).toEqual([]);
+    expect(lines).toEqual([
+      `::error title=Not from develop or main::v1.2.0 is on ${SHA.slice(0, 7)}, which neither origin/develop nor origin/main holds: a release tags a develop commit, or a main one for a security release`,
+    ]);
+  });
+
+  it('passes a tag on a commit main holds, as a security release from main is', async () => {
+    const { d, calls } = deps({ heldBy: ['origin/main'] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(calls).toContainEqual(['holds', 'origin/main', SHA]);
   });
 
   it('fails naming each missing or red check, before any approval is asked', async () => {
@@ -274,6 +309,38 @@ describe('realDeps', () => {
     );
     run.mockReturnValue('');
     expect(realDeps().statuses('o/r', SHA)).toEqual([]);
+  });
+
+  it('reads a commit as held by a branch when git finds it an ancestor', () => {
+    run.mockReturnValue('');
+    expect(realDeps().holds('origin/develop', SHA)).toBe(true);
+    expect(run).toHaveBeenCalledWith('/fixed/git', ['merge-base', '--is-ancestor', SHA, 'origin/develop'], expect.anything());
+  });
+
+  it('reads a commit as not held from git exiting 1, and lets any other failure through', () => {
+    run.mockImplementationOnce(() => {
+      throw Object.assign(new Error('Command failed'), { status: 1 });
+    });
+    expect(realDeps().holds('origin/develop', SHA)).toBe(false);
+    run.mockImplementationOnce(() => {
+      throw Object.assign(new Error('fatal: bad object'), { status: 128 });
+    });
+    expect(() => realDeps().holds('origin/develop', SHA)).toThrow('fatal: bad object');
+  });
+
+  it("writes an output to the step's output file", () => {
+    vi.stubEnv('GITHUB_OUTPUT', '/runner/output');
+    realDeps().output('sha', SHA);
+    expect(appendFileSync).toHaveBeenCalledWith('/runner/output', `sha=${SHA}\n`);
+    vi.unstubAllEnvs();
+  });
+
+  it('refuses to write an output with no output file', () => {
+    vi.stubEnv('GITHUB_OUTPUT', undefined);
+    expect(() => {
+      realDeps().output('sha', SHA);
+    }).toThrow('GITHUB_OUTPUT is not set, so the judged commit cannot be handed to the deploy');
+    vi.unstubAllEnvs();
   });
 
   it('reads a file as text', () => {

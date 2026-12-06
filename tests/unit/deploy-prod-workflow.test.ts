@@ -85,6 +85,7 @@ describe('deploy-prod.yml', () => {
     expect(stepNamed('gate', 'Refuse unless every check on the tag is green')).toBe(
       lines(
         '      - name: Refuse unless every check on the tag is green',
+        '        id: gate',
         '        env:',
         '          GH_TOKEN: ${{ github.token }}',
         `          REHEARSAL: ${REHEARSAL}`,
@@ -94,21 +95,33 @@ describe('deploy-prod.yml', () => {
     );
   });
 
-  it('hands the deploy the commit it judged, read from the tag in its own clone', () => {
-    const job = jobs().gate ?? '';
-    expect(yamlBlock(job, 'outputs', '    ')).toBe(lines('    outputs:', '      sha: ${{ steps.gated.outputs.sha }}'));
-    expect(stepNamed('gate', 'Record the commit the gate judged')).toBe(
+  // shyden-labs/repo-template#279 (found by this project's review): the deploy ships exactly the commit the gate
+  // judged, never the workflow's own ref, and refuses a tag moved since.
+  it('hands the judged commit from the gate to the deploy, which checks out exactly that commit', () => {
+    expect(yamlBlock(jobs().gate ?? '', 'outputs', '    ')).toBe(lines('    outputs:', '      sha: ${{ steps.gate.outputs.sha }}'));
+    expect(jobs()['deploy-prod']).toContain(
+      lines('      - uses: actions/checkout@<sha>', '        with:', '          ref: ${{ needs.gate.outputs.sha }}'),
+    );
+  });
+
+  it('refuses to deploy when the tag no longer names the judged commit', () => {
+    expect(stepNamed('deploy-prod', 'Refuse a tag moved since the gate')).toBe(
       lines(
-        '      - name: Record the commit the gate judged',
-        '        id: gated',
+        '      - name: Refuse a tag moved since the gate',
         '        env:',
+        '          JUDGED: ${{ needs.gate.outputs.sha }}',
         '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: echo "sha=$(git rev-parse "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"',
+        '        run: |',
+        '          now=$(git rev-parse "refs/tags/$TAG^{commit}")',
+        '          if [ "$now" != "$JUDGED" ]; then',
+        '            echo "::error title=The tag moved::$TAG now names ${now:0:7}, not ${JUDGED:0:7}, the commit the gate judged: nothing was deployed"',
+        '            exit 1',
+        '          fi',
       ),
     );
-    expect(job.indexOf('name: Refuse unless every check on the tag is green')).toBeLessThan(
-      job.indexOf('name: Record the commit the gate judged'),
-    );
+    const job = jobs()['deploy-prod'] ?? '';
+    expect(job.indexOf('name: Refuse a tag moved since the gate')).toBeGreaterThan(job.indexOf('name: Name the release'));
+    expect(job.indexOf('name: Refuse a tag moved since the gate')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
   it('names the release from the input; a pull request tags develop locally, as no tag exists', () => {
@@ -143,13 +156,7 @@ describe('deploy-prod.yml', () => {
 
   it("checks out with the run's read-only token and keeps no credential, so nothing it installs or builds can write", () => {
     expect(jobs()['deploy-prod']).toContain(
-      lines(
-        '      - uses: actions/checkout@<sha>',
-        '        with:',
-        '          token: ${{ github.token }}',
-        '          persist-credentials: false',
-        '          fetch-depth: 0',
-      ),
+      lines('          token: ${{ github.token }}', '          persist-credentials: false', '          fetch-depth: 0'),
     );
   });
 
@@ -187,30 +194,8 @@ describe('deploy-prod.yml', () => {
     expect(job.indexOf('name: Build the change logs')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
-  it('deploys the commit the gate judged, only from develop; a real run checks it out before Node is chosen, a pull request rehearses its own code', () => {
-    const job = jobs()['deploy-prod'] ?? '';
-    expect(stepNamed('deploy-prod', 'Check out the release')).toBe(
-      lines(
-        '      - name: Check out the release',
-        "        if: ${{ github.event_name != 'pull_request' }}",
-        '        env:',
-        '          GATED: ${{ needs.gate.outputs.sha }}',
-        '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: |',
-        '          sha=$(git rev-parse "refs/tags/$TAG^{commit}")',
-        '          if [ -z "$GATED" ] || [ "$sha" != "$GATED" ]; then',
-        '            echo "::error title=Tag moved::$TAG is on $sha now, not on the commit the gate judged ($GATED)"',
-        '            exit 1',
-        '          fi',
-        '          if ! git merge-base --is-ancestor "$sha" origin/develop; then',
-        '            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"',
-        '            exit 1',
-        '          fi',
-        '          git checkout --detach "$sha"',
-      ),
-    );
-    expect(job.indexOf('name: Name the release')).toBeLessThan(job.indexOf('name: Check out the release'));
-    expect(job.indexOf('name: Check out the release')).toBeLessThan(job.indexOf('.github/node/Dockerfile'));
+  it('has no checkout step of its own: the checkout takes the judged commit', () => {
+    expect(jobs()['deploy-prod']).not.toContain('name: Check out the release');
   });
 
   it("chooses the exact Node from ShyTalk's one Dockerfile, in both jobs", () => {

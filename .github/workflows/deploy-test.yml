@@ -67,12 +67,13 @@ jobs:
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - name: Refuse a tag that is not on develop
+      # A Dependabot security release tags a main commit (docs/release-process.md step 10; shyden-labs/repo-template#279).
+      - name: Refuse a tag on neither develop nor main
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop; then
-            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"
+          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop && ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then
+            echo "::error title=Tag on neither develop nor main::$TAG is on a commit neither develop nor main holds: a release tags a develop commit, or a main one for a security release"
             exit 1
           fi
       # Refuses a tag that is not vX.Y.Z before anything deploys.
