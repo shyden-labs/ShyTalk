@@ -18,7 +18,10 @@ interface Bound {
   values: unknown[];
 }
 
-function world(options: { auditFails?: boolean; limited?: boolean; blocked?: string[]; blockCheckFails?: boolean } = {}) {
+function world(
+  options: { auditFails?: boolean; limited?: boolean; addressLimited?: boolean; blocked?: string[]; blockCheckFails?: boolean } = {},
+) {
+  const keys = { account: [] as string[], address: [] as string[] };
   const audits: Bound[] = [];
   const store: Record<string, Record<string, unknown>[]> = {
     user: [{ id: 'u-1', name: 'Member', email: 'm@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }],
@@ -40,7 +43,12 @@ function world(options: { auditFails?: boolean; limited?: boolean; blocked?: str
         return Promise.resolve([]);
       },
     },
-    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: options.limited !== true }) },
+    SIGN_IN_LIMIT: {
+      limit: ({ key }: { key: string }) => (keys.account.push(key), Promise.resolve({ success: options.limited !== true })),
+    },
+    SIGN_IN_ADDRESS_LIMIT: {
+      limit: ({ key }: { key: string }) => (keys.address.push(key), Promise.resolve({ success: options.addressLimited !== true })),
+    },
   } as unknown as SignInEnv;
   const auth = createAuth(env, {
     database: memoryAdapter(store),
@@ -51,7 +59,7 @@ function world(options: { auditFails?: boolean; limited?: boolean; blocked?: str
         ? Promise.reject(new Error('D1 is down'))
         : Promise.resolve(options.blocked?.includes(userId) === true),
   });
-  return { env, auth, store, audits };
+  return { env, auth, store, audits, keys };
 }
 
 const post = (path: string, body: unknown): Request =>
@@ -162,6 +170,23 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
     );
     expect(response.status).toBe(500);
     expect(w.store['session']).toHaveLength(0);
+  });
+
+  // #400: the try counts against the account on its address, and the address alone (Shyden 2026-11-29).
+  it('counts the try against the email on its address and against the address', async () => {
+    const w = world();
+    await handleCodeSignIn(post('sign-in/totp', { email: ' M@Example.test', code: '123456' }), w.env, w.auth, 'totp', () =>
+      Promise.resolve(null),
+    );
+    expect(w.keys).toEqual({ account: ['203.0.113.7|m@example.test'], address: ['203.0.113.7'] });
+  });
+
+  it('answers 429 when the address has spent its tries, though the account has room', async () => {
+    const w = world({ addressLimited: true });
+    const response = await handleCodeSignIn(post('sign-in/totp', { email: 'm@example.test', code: '123456' }), w.env, w.auth, 'totp', () =>
+      Promise.resolve(null),
+    );
+    expect(response.status).toBe(429);
   });
 
   it('answers 429 over the IP limit, before checking the code', async () => {

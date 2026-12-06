@@ -1,8 +1,9 @@
+import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 import { describe, it, expect } from 'vitest';
 import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { fillPage, roadmapLocale, MARKS } from '../../workers/web/src/roadmap/page.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
-import type { Milestone, Words } from '../../apps/web/src/roadmap/view.ts';
+import { barHtml, type Milestone, type Words } from '../../apps/web/src/roadmap/view.ts';
 
 /**
  * The roadmap page (shyden-labs/ShyTalk#321 AC3): the Worker answers `/roadmap` and `/{locale}/roadmap` with the built
@@ -25,6 +26,8 @@ const WORDS: Words = {
   mapLabel: "ShyTalk's road to launch drawn as a conversation of {count} speech bubbles",
   unnamed: 'Milestone {number}',
   updated: 'Last updated {date}, {time} {zone}',
+  launch: 'Expected launch: around {month}. This is an estimate and may change before release.',
+  launchUnknown: 'Expected launch: not estimated yet.',
 };
 
 const GROUNDWORK: Milestone = {
@@ -49,6 +52,7 @@ const WEBSITE: Milestone = {
 const SNAPSHOT = {
   milestones: [GROUNDWORK, WEBSITE],
   progress: ['By tickets: …', 'By effort: …'],
+  launch: '2027-04-17',
   version: 7,
   readAt: '2026-11-24T23:49:00.000Z',
   stale: false,
@@ -56,7 +60,7 @@ const SNAPSHOT = {
 };
 
 /** The built page's body, as Roadmap.astro writes it: each place the Worker fills, marked. */
-const BUILT = `<html><body><h1>The road to launch</h1><p>Intro.</p>${MARKS.map}${MARKS.bar}${MARKS.updated}${MARKS.snapshot}</body></html>`;
+const BUILT = `<html><body><h1>The road to launch</h1><p>Intro.</p>${MARKS.map}${MARKS.bar}${MARKS.updated}${MARKS.launch}${MARKS.snapshot}</body></html>`;
 
 describe('roadmapLocale', () => {
   it.each([
@@ -85,11 +89,16 @@ describe('fillPage', () => {
     expect(page).toContain('<div id="roadmap-panel" class="panel" hidden></div>');
   });
 
-  it('writes the one bar from every milestone’s stories, as a drawing and as words', () => {
+  it('writes the one bar from every milestone’s stories, as the page redraws it (#408)', () => {
     // 19 of 22 stories: 86%.
-    expect(page).toContain('<svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" role="img" aria-label="86 percent done">');
-    expect(page).toContain('<rect class="bar-done" width="86" height="4"');
-    expect(page).toContain('<p class="bar-words">86% of the work to launch is done</p>');
+    expect(page).toContain(barHtml(86, WORDS));
+    expect(page).toContain('<span class="bar-percent">86%</span>');
+  });
+
+  it('writes the estimated launch, said to be an estimate (#409)', () => {
+    expect(page).toContain(
+      '<p id="roadmap-launch" class="launch">Expected launch: around April 2027. This is an estimate and may change before release.</p>',
+    );
   });
 
   it('writes the read time in UTC, which the browser rewords in its own zone at once', () => {
@@ -100,7 +109,7 @@ describe('fillPage', () => {
 
   it('hands the browser the snapshot it drew, without the failing flag, and safe inside a script element', () => {
     const json = /<script type="application\/json" id="roadmap-snapshot">(.*?)<\/script>/s.exec(page)?.[1] ?? '';
-    expect(JSON.parse(json)).toEqual({ milestones: SNAPSHOT.milestones, version: 7, readAt: SNAPSHOT.readAt });
+    expect(JSON.parse(json)).toEqual({ milestones: SNAPSHOT.milestones, version: 7, readAt: SNAPSHOT.readAt, launch: SNAPSHOT.launch });
     const tricky = fillPage(BUILT, { ...SNAPSHOT, milestones: [{ ...GROUNDWORK, name: '</script><b>' }] }, 'en', WORDS, null);
     expect(tricky).not.toContain('</script><b>');
     expect(tricky).toContain('\\u003c/script>\\u003cb>');
@@ -134,7 +143,6 @@ function setup(answer: () => Response | Promise<Response> = () => Response.json(
   const env: WebEnv = {
     ENVIRONMENT_NAME: 'prod',
     DOOR_SECRET: 'the-door-secret',
-    SITE_PASSWORD: 'the-site-password',
     DB: db('prod'),
     ASSETS: {
       fetch: (request: Request) => {
@@ -168,6 +176,14 @@ describe('the roadmap page’s address', () => {
     expect(answer.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(asked).toEqual(['asset /roadmap', 'object /snapshot']);
     expect(await answer.text()).toContain('aria-label="Groundwork, done"');
+  });
+
+  it('draws the object’s estimated launch, and says it is not estimated when the object has none (#409)', async () => {
+    const shown = await (await handle(at('/roadmap'), setup().env)).text();
+    expect(shown).toMatch(/<p id="roadmap-launch" class="launch">[^<]*April 2027[^<]*<\/p>/u);
+    const { launch: _dropped, ...none } = SNAPSHOT;
+    const unknown = await (await handle(at('/roadmap'), setup(() => Response.json(none)).env)).text();
+    expect(unknown).toContain(`<p id="roadmap-launch" class="launch">${pageWords('en').launchUnknown}</p>`);
   });
 
   it('answers each language’s page from its own built page, in its own words', async () => {

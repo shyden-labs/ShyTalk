@@ -2,16 +2,15 @@
  * The site's Worker (plan 3 Task 1, shyden-labs/ShyTalk#51; design 4.17).
  * PROD answers shytalk.app; TEST and DEV are the workers.dev origins behind
  * their doors, so there every request needs the door secret
- * (packages/environment) and then the site password (shyden-labs/ShyTalk#262). `/api/*` goes to the API; everything else to the
+ * (packages/environment); DEV's door also checks the DEV pass before forwarding (shyden-labs/ShyTalk#314). `/api/*` goes to the API; everything else to the
  * built pages (Workers static assets, Astro's output). Every answer carries
  * the security headers. After the door, every request checks that `DB` names
  * this environment (plan 4 Task 2, shyden-labs/ShyTalk#75), PROD included, so
  * no Worker serves from another environment's database.
  */
-import { createMarkerGuard, requireDoorSecret, requireSitePassword, type D1Like } from '../../../packages/environment/index.ts';
+import { createMarkerGuard, requireDoorSecret, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
 import { handleAppApi, isAppApi } from './app/router.ts';
-import { boxAnsweredCookie, devPassGate } from './dev-pass-gate.ts';
 import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
@@ -59,10 +58,6 @@ export interface WebEnv extends HookEnv {
   ENVIRONMENT_NAME: 'prod' | 'test' | 'dev';
   /** The environment's door secret (a Wrangler secret, TEST and DEV only). */
   DOOR_SECRET?: string;
-  /** The site password the browser's box asks for (a Wrangler secret, TEST and DEV only; shyden-labs/ShyTalk#262). */
-  SITE_PASSWORD?: string;
-  /** The key the partner site signs dev passes with (a Wrangler secret, DEV only; shyden-labs/ShyTalk#263). */
-  DEV_PASS_SECRET?: string;
   /** Whether organic sign-ups are open: exactly `true`, set at deploy from the environment's GitHub variable (a var; shyden-labs/ShyTalk#314). */
   SIGNUPS_OPEN?: string;
   /** The secret ShyDesk signs punishment deliveries with (a Wrangler secret; shyden-labs/ShyTalk#310). */
@@ -85,6 +80,8 @@ export interface WebEnv extends HookEnv {
   APPLE_AUDIENCES?: string;
   /** Sign-in attempts per IP (wrangler.json `ratelimits`). */
   SIGN_IN_LIMIT?: RateLimit;
+  /** 60 sign-in tries a minute per address (shyden-labs/ShyTalk#400). */
+  SIGN_IN_ADDRESS_LIMIT?: RateLimit;
   /** Seals authenticator-app secrets (a Wrangler secret, shyden-labs/ShyTalk#134). */
   TOTP_KEY?: string;
   /** Closed-testing applications per IP (wrangler.json `ratelimits`); absent, the form answers 503. */
@@ -199,16 +196,6 @@ async function shydeskCallback(request: Request, env: WebEnv): Promise<Response>
   return handleShyDeskCallback(request, { ...env, DB: env.DB as unknown as ShyDeskCallbackEnv['DB'] });
 }
 
-/** Outside production, the DEV pass or the site password, whichever the visitor brings; null once one is given. */
-async function passRefusal(request: Request, env: WebEnv): Promise<Response | null> {
-  if (env.ENVIRONMENT_NAME === 'prod') return null;
-  const now = Math.floor(Date.now() / 1000);
-  const passed = await devPassGate(request, { ...env, DB: hasFullD1(env) ? env.DB : undefined }, now);
-  if (passed) return passed;
-  const pass = env.ENVIRONMENT_NAME === 'dev' ? { key: env.DEV_PASS_SECRET, now } : undefined;
-  return requireSitePassword(request, env.SITE_PASSWORD, `ShyTalk ${env.ENVIRONMENT_NAME}`, pass);
-}
-
 /** Everything behind the gates, once the database proves it is this environment's own. */
 async function served(request: Request, env: WebEnv): Promise<Response> {
   // A Worker deployed without its database cannot prove whose data it serves.
@@ -231,19 +218,11 @@ async function route(request: Request, env: WebEnv): Promise<Response> {
   const refused = env.ENVIRONMENT_NAME === 'prod' ? null : await requireDoorSecret(request, env.DOOR_SECRET);
   if (refused) return refused;
   const { pathname } = new URL(request.url);
-  // The webhook comes from GitHub, which has no password or DEV pass to give; its signature guards it (shyden-labs/ShyTalk#321).
+  // The webhook's signature guards it (shyden-labs/ShyTalk#321).
   if (pathname === HOOK_PATH) return handleGithubHook(request, env);
   if (pathname === SHYDESK_CALLBACK_PATH) return shydeskCallback(request, env);
-  const asked = await passRefusal(request, env);
-  if (asked) return asked;
   // Holding, nothing behind the page is reached, so no database is needed.
-  const answer = env.HOLDING === 'true' ? await holding(request, env) : await served(request, env);
-  const cookie = await boxAnsweredCookie(request, env, Math.floor(Date.now() / 1000));
-  // A WebSocket upgrade's 101 cannot be copied; the page that opened the socket was given the cookie already.
-  if (cookie === null || answer.status === 101) return answer;
-  const withCookie = new Response(answer.body, answer);
-  withCookie.headers.append('set-cookie', cookie);
-  return withCookie;
+  return env.HOLDING === 'true' ? holding(request, env) : served(request, env);
 }
 
 /** Routes the request and puts the security headers on whatever answers. */

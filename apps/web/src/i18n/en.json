@@ -145,7 +145,9 @@
   },
   "holding": {
     "building": "The ShyTalk app is being built now.",
-    "comingSoon": "Coming soon"
+    "comingSoon": "Coming soon",
+    "roadmapInvite": "Follow ShyTalk's road to launch, kept up to date as the work moves on.",
+    "roadmapLink": "See the roadmap"
   },
   "support": {
     "title": "Support",
@@ -164,7 +166,8 @@
     "title": "Roadmap",
     "heading": "The road to launch",
     "intro": "ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date.",
-    "launch": "Expected launch: shown once every milestone is planned.",
+    "launch": "Expected launch: around {month}. This is an estimate and may change before release.",
+    "launchUnknown": "Expected launch: not estimated yet.",
     "done": "Done",
     "started": "Under way, {percent}% done",
     "notStarted": "Not started yet",

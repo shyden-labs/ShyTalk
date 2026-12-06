@@ -11,7 +11,6 @@
 import { defineConfig } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import type { MailSource } from './fixture.ts';
-import { SITE_USER } from '../../packages/environment/index.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -19,10 +18,19 @@ const address = process.env.PHONE_BASE_URL ?? '';
 if (!address.startsWith('https://')) throw new Error('PHONE_BASE_URL must be the https address the phones test');
 if ((process.env.SMOKE_CDP_ENDPOINT ?? '') === '')
   throw new Error('SMOKE_CDP_ENDPOINT is unset: without the OnePlus the suite would run on this Mac');
-// DEV and TEST ask for their site password with Chrome's own box (shyden-labs/ShyTalk#262); the phone run reads it
-// from the Keychain. Production asks for none, so there it is empty and
-// never used.
-const password = process.env.SMOKE_SITE_PASSWORD ?? '';
+// DEV's door lets in only a DEV pass (shyden-labs/ShyTalk#314): the phone run mints a machine pass and Chrome starts
+// holding it as the door's own cookie, for the address's host alone. TEST and production have no DEV door.
+const devPass = process.env.SMOKE_DEV_PASS ?? '';
+const doorCookie = {
+  name: '__Host-devpass',
+  value: devPass,
+  domain: new URL(address).host,
+  path: '/',
+  expires: -1,
+  httpOnly: true,
+  secure: true,
+  sameSite: 'Lax' as const,
+};
 
 export default defineConfig<object, { mailSource: MailSource }>({
   testDir: '.',
@@ -43,7 +51,7 @@ export default defineConfig<object, { mailSource: MailSource }>({
     baseURL: address,
     viewport: null,
     mailSource: 'imap',
-    httpCredentials: { username: SITE_USER, password },
+    ...(devPass === '' ? {} : { storageState: { cookies: [doorCookie], origins: [] } }),
   },
   projects: [{ name: 'oneplus' }],
 });

@@ -146,6 +146,19 @@ jobs:
           rm -f /etc/apt/apt.conf.d/docker-clean
           mkdir -p /root/edge-debs/partial
           printf '%s\n' 'Dir::Cache::Archives "/root/edge-debs";' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/99-edge-cache
+      # security.ubuntu.com hung for 60 s a try on three runs on 2026-11-29 and stalled the Edge install; the Azure mirror
+      # the other Ubuntu lists already use carries the same security pocket (shyden-labs/ShyTalk#567). apt still reads
+      # the current security lists, now from that mirror.
+      - name: Read the Ubuntu security lists from the Azure mirror
+        if: steps.classify.outputs.scope != 'docs-only'
+        run: |
+          lists=$(grep -rl 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
+          if [ -z "$lists" ]; then
+            echo "::error::no apt list names security.ubuntu.com; read the image's lists and update this step (shyden-labs/ShyTalk#567)"
+            exit 1
+          fi
+          sed -i -E 's#[a-z]+://security\.ubuntu\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g' $lists
+          ! grep -rq 'security.ubuntu.com' /etc/apt/sources.list /etc/apt/sources.list.d
       # The run id never matches, so the prefix restores the newest download.
       - name: Restore the Edge download
         if: steps.classify.outputs.scope != 'docs-only'
@@ -196,17 +209,15 @@ jobs:
         run: |
           SMOKE_DOOR_SECRET=$(openssl rand -hex 32)
           export SMOKE_DOOR_SECRET
-          SMOKE_SITE_PASSWORD=$(openssl rand -hex 32)
-          export SMOKE_SITE_PASSWORD
           npm run test:smoke
       # One suite, run unchanged on every target (shyden-labs/ShyTalk#109): the package's one-suite prints
       # each browser's total and fails on any difference, skip, unlisted run or untagged group-only test.
       # Both steps run after a red smoke too, so the totals always print.
       # The shared package's checks (shyden-labs/ShyTalk#239) need the tests listed per browser; listing
-      # starts no server, but the config refuses to load without its two values, so placeholders are given.
+      # starts no server, but the config refuses to load without its door secret, so a placeholder is given.
       - name: List the tests each browser should run
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
-        run: SMOKE_DOOR_SECRET=list SMOKE_SITE_PASSWORD=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json
+        run: SMOKE_DOOR_SECRET=list node_modules/.bin/playwright test -c tests/smoke --list --reporter=json > test-results/smoke-list.json
       - name: One-suite checks over the desktop browsers
         if: ${{ !cancelled() && steps.classify.outputs.scope != 'docs-only' }}
         run: node_modules/.bin/one-suite --group desktop=chromium,firefox,webkit,msedge --list test-results/smoke-list.json --report test-results/smoke-report.json --assertions test-results/smoke-assertions.json

@@ -6,6 +6,7 @@
  * Playwright suite's exactly (tests/unit/phone-smoke-names.test.ts), and each
  * case checks what its Playwright twin checks.
  */
+import { BRAND_LOOK, type SiteLook } from '../support/site-look.ts';
 import assert from 'node:assert/strict';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -23,7 +24,6 @@ import { FULL_NAME_WIDTH, nextLocale, wantedLive, type MenuLive } from '../suppo
 import { MILESTONES, boardDelivery, linePattern, stateEndings, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
 import { smokeShydeskSecret, smokeWebhookSecret } from '../smoke/targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
-import { SITE_USER } from '../../packages/environment/index.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
@@ -60,6 +60,8 @@ export interface SafariPage {
   type(selector: string, text: string): Promise<void>;
   /** Waits for `selector` to hold exactly `text`, failing at a ceiling and naming what it found. */
   waitForText(selector: string, text: string): Promise<void>;
+  /** Waits for the current document to finish loading (`readyState` complete), failing at a ceiling and naming its state. */
+  waitForLoad(): Promise<void>;
   /** The page at `path` as a link preview reads it, by the smoke's own in-page check (shyden-labs/ShyTalk#198). */
   previewFacts(path: string): Promise<PreviewFacts>;
   /** The roadmap page as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#321). */
@@ -70,6 +72,8 @@ export interface SafariPage {
   appearance(style: 'light' | 'dark'): Promise<void>;
   /** The roadmap's drawing as the smoke reads it, by an in-page check (shyden-labs/ShyTalk#364). */
   roadmapDrawing(): Promise<RoadmapDrawing>;
+  /** The page's background and brand font, read by the shared in-page reader (shyden-labs/ShyTalk#410). */
+  siteLook(): Promise<SiteLook>;
 }
 
 export interface IphoneCase {
@@ -90,6 +94,8 @@ const LANGUAGES = [
 const HOLDING_LINES = [
   ['p.badge', 'holding.comingSoon'],
   ['p.tagline', 'site.tagline'],
+  // The invitation to the roadmap (shyden-labs/ShyTalk#407).
+  ['p.roadmap-invite', 'holding.roadmapInvite'],
 ] as const;
 
 /** Playwright's `getByRole('navigation')` and `getByRole('heading', { level: 1 })`, as CSS. */
@@ -199,7 +205,7 @@ const VIEWPORT = 'width=device-width, initial-scale=1, interactive-widget=resize
 function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
   return [
     counted(
-      `${lang}: the home page answers 200 in ${lang}, shows its heading and no roadmap button, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
+      `${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`,
       async (page, check) => {
         // Each goto starts the console afresh, so the refusals are gathered before each, and checked once at the end,
         // as Playwright checks the whole test's once.
@@ -225,10 +231,13 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
             check.equal(await page.text(H1), t(locale, 'home.heading'));
           },
           async () => {
-            check.ok((await page.visibleLinks(t(locale, 'home.apply'))) > 0, 'no visible apply link');
+            check.equal(await page.links(t(locale, 'home.apply')), 0);
           },
           async () => {
-            check.equal(await page.links(t(locale, 'home.roadmap')), 0);
+            check.equal(await page.links(t(locale, 'menu.closedTesting')), 0);
+          },
+          async () => {
+            check.equal(await page.attribute('main a[data-roadmap]', 'href'), localePath(locale, '/roadmap'));
           },
           async () => {
             check.deepEqual(await page.axeViolations(), []);
@@ -301,6 +310,8 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           check.ok(await page.isVisible(selector), `no visible ${selector}`);
           check.equal(await page.text(selector), t(locale, key), selector);
         }
+        check.ok((await page.visibleLinks(t(locale, 'holding.roadmapLink'))) > 0, 'no visible roadmap link');
+        check.equal(await page.attribute('a.roadmap-link', 'href'), localePath(locale, '/roadmap'));
         check.deepEqual(
           await page.rows('ul.hellos > li', ['lang']),
           HELLOS.map(({ lang: helloLang, word }) => [helloLang, word]),
@@ -320,6 +331,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         check.deepEqual(narrow, wantedLive(locale, narrow.width, false), "the menu at a phone's width");
         // A tap's navigation keeps the console's refusals since the last goto, so this reads the picked page's too.
         await menuPicks(page, check, locale, `/${nextLocale(locale)}/`);
+        // The invitation leads to the roadmap by a real tap (shyden-labs/ShyTalk#407).
+        await page.goto(`${prefix}/holding`);
+        await page.tap('a.roadmap-link');
+        check.ok((await page.url()).endsWith(localePath(locale, '/roadmap')), 'the roadmap link did not open the roadmap');
         check.deepEqual(await page.cspRefusals(), []);
       },
     ),
@@ -403,6 +418,39 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         await softly(checks);
       },
     ),
+    // One look on every page (shyden-labs/ShyTalk#410): the iPhone's own appearance setting, as a visitor sets it. One
+    // test per page, as on CI (every page in one test outgrew CI's 30 s test timeout).
+    ...sitePages(PAGE_FILES, locale).map((file) => {
+      const path = pageUrl('', pagePath(file));
+      return counted(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async (page, check) => {
+        const checks: (() => Promise<void>)[] = [];
+        for (const style of ['light', 'dark'] as const) {
+          await page.appearance(style);
+          await page.goto(path);
+          // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it lands.
+          if (path.endsWith('/account/')) {
+            await page.waitForText(H1, t(locale, 'account.signInTitle'));
+            // The sign-in heading is in the document before its stylesheet applies (shyden-labs/ShyTalk#574).
+            await page.waitForLoad();
+          }
+          const look = await page.siteLook();
+          const violations = await page.axeViolations();
+          checks.push(
+            () => {
+              check.deepEqual(look, BRAND_LOOK, `${path} ${style}: the brand look`);
+              return Promise.resolve();
+            },
+            () => {
+              check.deepEqual(violations, [], `${path} ${style}: axe`);
+              return Promise.resolve();
+            },
+          );
+        }
+        // The iPhone is left as a visitor first finds it.
+        await page.appearance('light');
+        await softly(checks);
+      });
+    }),
     counted(
       `${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`,
       async (page, check) => {
@@ -434,6 +482,19 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
           },
           async () => {
             check.match(await page.text('.bar-words'), linePattern(locale, 'roadmap.bar'));
+          },
+          // The estimated launch, said to be an estimate (shyden-labs/ShyTalk#409).
+          async () => {
+            check.match(await page.text('#roadmap-launch'), linePattern(locale, 'roadmap.launch'));
+          },
+          // The bar reads as progress (shyden-labs/ShyTalk#408): valued at its words' percent, written inside it.
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.attribute('[role="progressbar"]', 'aria-valuenow'), percent);
+          },
+          async () => {
+            const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+            check.equal(await page.text('[role="progressbar"] .bar-percent'), `${percent}%`);
           },
           async () => {
             check.equal(await page.text('#roadmap-updated'), updatedLine(facts?.readAt ?? '', pageWords(locale), locale, facts?.zone));
@@ -732,16 +793,20 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     // A ShyDesk suspension blocks the member (tests/smoke/site.spec.ts, #343 AC2): the app's sign-in names the member,
     // ShyDesk's signed delivery suspends them, and the sign-in page then says so and links the appeal page.
     const base = process.env.PHONE_BASE_URL;
-    const gate = `Basic ${btoa(`${SITE_USER}:${sitePassword()}`)}`;
+    const door = doorPass();
     const viaApp = await fetch(new URL('/api/app/sign-in/recovery-code', base), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: gate },
+      headers: { 'content-type': 'application/json', ...door },
       body: JSON.stringify({ email: address, code: appCode }),
     });
     check.equal(viaApp.status, 200);
     const { userId } = (await viaApp.json()) as { userId: string };
     const suspension = suspensionDelivery(smokeShydeskSecret(), userId, Math.floor(Date.now() / 1000));
-    const delivered = await fetch(new URL('/api/shydesk/callback', base), { method: 'POST', ...suspension });
+    const delivered = await fetch(new URL('/api/shydesk/callback', base), {
+      method: 'POST',
+      ...suspension,
+      headers: { ...suspension.headers, ...door },
+    });
     check.equal(delivered.status, 200);
     await page.goto('/sign-in');
     await page.tap('#use-recovery-code');
@@ -759,11 +824,15 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
   },
 );
 
-/** DEV's site password, given to the phone run as SMOKE_SITE_PASSWORD; failing by name when none is given. */
-function sitePassword(): string {
-  const given = process.env.SMOKE_SITE_PASSWORD ?? '';
-  if (given === '') throw new Error("SMOKE_SITE_PASSWORD is unset: the app sign-in cannot pass DEV's password");
-  return given;
+/**
+ * The header DEV's door lets a machine in with: the run's machine pass, given as SMOKE_DEV_PASS (shyden-labs/ShyTalk#314);
+ * failing by name when DEV has none. TEST and production have no DEV door, so they get no header.
+ */
+function doorPass(): Record<string, string> {
+  if (process.env.SITE_ENVIRONMENT !== 'dev') return {};
+  const given = process.env.SMOKE_DEV_PASS ?? '';
+  if (given === '') throw new Error("SMOKE_DEV_PASS is unset: the app sign-in cannot pass DEV's door");
+  return { 'x-dev-pass': given };
 }
 
 const NOTICE = '#recovery-pending';

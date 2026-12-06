@@ -6,6 +6,7 @@
  * its `safariConsole` log. The session needs `appium:showSafariNetworkLog` and
  * `appium:showSafariConsoleLog`.
  */
+import { SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { SafariPage } from './iphone-cases.ts';
@@ -273,6 +274,9 @@ export function safariPage(
     async appearance(style) {
       await run('mobile: setAppearance', { style });
     },
+    async siteLook() {
+      return (await run(`return (${SITE_LOOK})();`)) as SiteLook;
+    },
     async roadmapDrawing() {
       return (await run(`return (${ROADMAP_DRAWING})();`)) as RoadmapDrawing;
     },
@@ -334,6 +338,16 @@ export function safariPage(
         await wait(TEXT_LOOK_MS);
       }
       throw new Error(`${selector} held ${JSON.stringify(seen)}, not ${JSON.stringify(text)}, after ${String(TEXT_CEILING_MS)} ms`);
+    },
+    // A page's heading can be in the document before its stylesheet applies (shyden-labs/ShyTalk#574): its look is read after load.
+    async waitForLoad() {
+      let seen: unknown = null;
+      for (let waited = 0; waited <= TEXT_CEILING_MS; waited += TEXT_LOOK_MS) {
+        seen = await run('return document.readyState;');
+        if (seen === 'complete') return;
+        await wait(TEXT_LOOK_MS);
+      }
+      throw new Error(`the document stayed ${JSON.stringify(seen)}, not "complete", after ${String(TEXT_CEILING_MS)} ms`);
     },
   };
 }

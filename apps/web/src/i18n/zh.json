@@ -145,7 +145,9 @@
   },
   "holding": {
     "building": "ShyTalk 应用正在开发中。",
-    "comingSoon": "即将推出"
+    "comingSoon": "即将推出",
+    "roadmapInvite": "关注 ShyTalk 的通往发布之路，随着工作进展持续更新。",
+    "roadmapLink": "查看路线图"
   },
   "support": {
     "title": "帮助与支持",
@@ -164,7 +166,8 @@
     "title": "路线图",
     "heading": "通往发布之路",
     "intro": "ShyTalk 的发布之路，画成一段对话。点按对话气泡，即可查看这一部分会带来什么。本页面会自动更新。",
-    "launch": "预计发布时间：待每个里程碑都规划好后显示。",
+    "launch": "预计发布：约{month}。这只是估计，发布前可能会有变动。",
+    "launchUnknown": "预计发布：尚未估算。",
     "done": "已完成",
     "started": "进行中，已完成 {percent}%",
     "notStarted": "尚未开始",

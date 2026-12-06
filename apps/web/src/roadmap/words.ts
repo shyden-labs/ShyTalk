@@ -25,6 +25,8 @@ const WORD_KEYS = [
   'mapLabel',
   'unnamed',
   'updated',
+  'launch',
+  'launchUnknown',
 ] as const satisfies readonly (keyof Words)[];
 
 /** The page's own lines in `locale`. */

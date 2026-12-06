@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | Đã đăng nhập. Số mã khôi phục còn lại: {count}. | Logged in. Remaining recovery codes: {count} . |
 | holding.building | The ShyTalk app is being built now. | Ứng dụng ShyTalk đang được xây dựng. | The ShyTalk app is currently under development. |
 | holding.comingSoon | Coming soon | Sắp ra mắt | Coming soon |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | Theo dõi chặng đường đến ngày ra mắt của ShyTalk, luôn được cập nhật theo tiến độ công việc. | Follow ShyTalk's journey to launch, staying updated on its progress. |
+| holding.roadmapLink | See the roadmap | Xem lộ trình phát triển | View the development roadmap. |
 | language.label | Language | Ngôn ngữ | Language |
 | language.beta | beta translation | bản dịch beta | beta translation |
 | support.title | Support | Hỗ trợ | Support |
@@ -144,7 +146,8 @@
 | roadmap.title | Roadmap | Lộ trình phát triển | Development roadmap |
 | roadmap.heading | The road to launch | Chặng đường đến ngày ra mắt | The road to launch |
 | roadmap.intro | ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date. | Chặng đường đến ngày ra mắt của ShyTalk, được vẽ như một cuộc trò chuyện. Nhấn vào một bong bóng lời thoại để xem phần đó mang lại điều gì. Trang này tự cập nhật. | The journey to ShyTalk's launch is depicted as a conversation. Tap a speech bubble to see what that section offers. This page updates automatically. |
-| roadmap.launch | Expected launch: shown once every milestone is planned. | Dự kiến ra mắt: sẽ hiển thị khi mọi cột mốc đều đã được lên kế hoạch. | Expected release: will be displayed once all milestones have been planned. |
+| roadmap.launch | Expected launch: around {month}. This is an estimate and may change before release. | Dự kiến ra mắt: khoảng {month}. Đây chỉ là ước tính và có thể thay đổi trước khi phát hành. | Expected release date: approximately {month} . This is just an estimate and may change before release. |
+| roadmap.launchUnknown | Expected launch: not estimated yet. | Dự kiến ra mắt: chưa có ước tính. | Expected release date: no estimate available. |
 | roadmap.done | Done | Đã xong | Done |
 | roadmap.started | Under way, {percent}% done | Đang thực hiện, đã xong {percent}% | In progress, completed {percent} % |
 | roadmap.notStarted | Not started yet | Chưa bắt đầu | Not yet started |

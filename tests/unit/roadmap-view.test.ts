@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   SPOTS,
+  barHtml,
   buttonsHtml,
   escapeHtml,
   isNewer,
+  launchLine,
   lineHtml,
   mapSvg,
   overallPercent,
@@ -39,6 +41,8 @@ const WORDS: Words = {
   mapLabel: "ShyTalk's road to launch drawn as a conversation of {count} speech bubbles",
   unnamed: 'Milestone {number}',
   updated: 'Last updated {date}, {time} {zone}',
+  launch: 'Expected launch: around {month}. This is an estimate and may change before release.',
+  launchUnknown: 'Expected launch: not estimated yet. It appears once work has a measured pace.',
 };
 
 const milestone = (over: Partial<Milestone> = {}): Milestone => ({
@@ -481,5 +485,58 @@ describe('the faint hellos keep clear', () => {
 
   it('draws a faint hello at its first clear spot, rounded as it is drawn', () => {
     expect(faintText('hello', () => 0.5, [])).toBe('<text class="faint" x="500" y="225" font-size="14" text-anchor="middle">hello</text>');
+  });
+});
+
+// The estimated launch (shyden-labs/ShyTalk#409, Shyden 2026-11-29): a month and year, said to be an estimate.
+describe('launchLine', () => {
+  it('names the month and year of the estimated launch in the page language, said to be an estimate', () => {
+    expect(launchLine('2027-04-17', WORDS, 'en')).toBe(
+      'Expected launch: around April 2027. This is an estimate and may change before release.',
+    );
+  });
+
+  it("names the month in the visitor's language", () => {
+    expect(launchLine('2027-04-17', { ...WORDS, launch: '{month}' }, 'id')).toBe('April 2027');
+    expect(launchLine('2027-01-02', { ...WORDS, launch: '{month}' }, 'zh')).toBe('2027年1月');
+  });
+
+  it('reads the date in UTC, so the last day of a month never slips into the next', () => {
+    expect(launchLine('2027-04-30', { ...WORDS, launch: '{month}' }, 'en')).toBe('April 2027');
+  });
+
+  it('says it is not estimated yet when there is no date', () => {
+    expect(launchLine(null, WORDS, 'en')).toBe(WORDS.launchUnknown);
+  });
+});
+
+// Shyden 2026-11-29 (shyden-labs/ShyTalk#408): the bar reads as progress, its percent inside it, in the brand's colours.
+describe('barHtml', () => {
+  it('is a progress bar with its values and its name', () => {
+    expect(barHtml(47, WORDS)).toContain(
+      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="47" aria-label="47 percent done">',
+    );
+  });
+
+  it('writes its percent inside the bar', () => {
+    expect(barHtml(47, WORDS)).toMatch(/<div class="bar"[^>]*>.*<span class="bar-percent">47%<\/span><\/div>/);
+  });
+
+  it("fills to its percent with the hellos' amber, pink, lilac and teal, never a grey between them", () => {
+    const bar = barHtml(47, WORDS);
+    expect(bar).toContain('<rect class="bar-done" width="47" height="10" fill="url(#bar-fill)"/>');
+    expect(bar).toContain(
+      '<stop offset="0" stop-color="#ffb020"/><stop offset="0.35" stop-color="#ff5c8a"/><stop offset="0.7" stop-color="#a78bfa"/><stop offset="1" stop-color="#20c4b0"/>',
+    );
+  });
+
+  it('keeps its percent between 0 and 100', () => {
+    expect(barHtml(-3, WORDS)).toContain('aria-valuenow="0"');
+    expect(barHtml(140, WORDS)).toContain('aria-valuenow="100"');
+    expect(barHtml(140, WORDS)).toContain('<span class="bar-percent">100%</span>');
+  });
+
+  it('says it in words under the bar', () => {
+    expect(barHtml(47, WORDS)).toMatch(/<\/div><p class="bar-words">47% of the work to launch is done<\/p>$/);
   });
 });

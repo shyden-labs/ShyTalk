@@ -132,6 +132,8 @@
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | Berhasil masuk. Sisa kode pemulihan: {count}. | Signed in successfully. Remaining recovery codes: {count} . |
 | holding.building | The ShyTalk app is being built now. | Aplikasi ShyTalk sedang dibangun saat ini. | The ShyTalk app is currently under construction. |
 | holding.comingSoon | Coming soon | Segera hadir | Coming soon |
+| holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | Ikuti jalan ShyTalk menuju peluncuran, selalu diperbarui seiring pekerjaan berjalan. | Follow ShyTalk's path to launch, always updated as work progresses. |
+| holding.roadmapLink | See the roadmap | Lihat peta jalan | View the road map |
 | language.label | Language | Bahasa | Language |
 | language.beta | beta translation | terjemahan beta | beta translation |
 | support.title | Support | Bantuan | Help |
@@ -144,7 +146,8 @@
 | roadmap.title | Roadmap | Peta jalan | Roadmap |
 | roadmap.heading | The road to launch | Jalan menuju peluncuran | Road to launch |
 | roadmap.intro | ShyTalk's road to launch, drawn as a conversation. Press a speech bubble to see what that part brings. The page keeps itself up to date. | Jalan ShyTalk menuju peluncuran, digambarkan sebagai sebuah percakapan. Tekan gelembung percakapan untuk melihat apa yang dibawa bagian itu. Halaman ini memperbarui dirinya sendiri. | ShyTalk's road to launch is depicted as a conversation. Tap the conversation bubble to see what that section brings. This page updates itself. |
-| roadmap.launch | Expected launch: shown once every milestone is planned. | Perkiraan peluncuran: ditampilkan setelah semua tahap direncanakan. | Estimated launch: displayed after all stages are planned. |
+| roadmap.launch | Expected launch: around {month}. This is an estimate and may change before release. | Perkiraan peluncuran: sekitar {month}. Ini hanya perkiraan dan dapat berubah sebelum rilis. | Estimated launch: around {month} . This is only an estimate and may change prior to release. |
+| roadmap.launchUnknown | Expected launch: not estimated yet. | Perkiraan peluncuran: belum diperkirakan. | Estimated launch: not yet estimated. |
 | roadmap.done | Done | Selesai | Finished |
 | roadmap.started | Under way, {percent}% done | Sedang berjalan, {percent}% selesai | In progress, {percent} % complete |
 | roadmap.notStarted | Not started yet | Belum dimulai | Not started yet |
