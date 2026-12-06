@@ -100,20 +100,25 @@ describe('deploy-test.yml', () => {
   });
 
   // TEST is deployed exactly as production is (global CLAUDE.md, "identical to prod, its own database"): the same
-  // checks and steps as deploy-release.yml's, with the target fixed to test.
+  // checks and steps as deploy-prod.yml's (shyden-labs/ShyTalk#597), with the target fixed to test.
   const releaseStep = (name: string) => {
     const release = jobsOf(
-      withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-release.yml', 'utf8')))),
+      withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-prod.yml', 'utf8')))),
     );
-    return (stepsOf(release['deploy-release'] ?? '').find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
+    return (stepsOf(release['deploy-prod'] ?? '').find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
   };
   const runOf = (step: string) => step.slice(step.indexOf('        run: |'));
 
   it('checks every secret the release reads before anything installs, except on a rehearsal', () => {
+    const testSecrets = (JSON.parse(readFileSync('.github/release-secrets.json', 'utf8')) as Record<string, string[]>)['test'] ?? [];
     expect(stepNamed('deploy-test', 'Every secret this release reads is set')).toBe(
-      releaseStep('Every secret this release reads is set').replace(
-        'RELEASE_ENVIRONMENT: ${{ github.ref == refs/heads/main && production || test }}',
-        'RELEASE_ENVIRONMENT: test',
+      lines(
+        '      - name: Every secret this release reads is set',
+        "        if: ${{ github.event_name != 'pull_request' }}",
+        '        env:',
+        '          RELEASE_ENVIRONMENT: test',
+        ...testSecrets.map((name) => `          ${name}: \${{ secrets.${name} }}`),
+        '        run: node scripts/check-release-secrets.ts',
       ),
     );
     const job = jobs()['deploy-test'] ?? '';
@@ -122,7 +127,7 @@ describe('deploy-test.yml', () => {
 
   it('deploys to test with the very script production deploys with, after the change logs; a rehearsal only bundles', () => {
     const step = stepNamed('deploy-test', 'Deploy to test');
-    expect(runOf(step)).toBe(runOf(releaseStep('Deploy the website')));
+    expect(runOf(step)).toBe(runOf(releaseStep('Deploy to production')));
     expect(step).toContain(
       lines(
         '        id: deploy',

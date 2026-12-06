@@ -134,7 +134,12 @@ describe('deploy-dev', () => {
   // shyden-labs/ShyTalk#314: DEV's door checks the DEV pass and TEST is open, so no workflow puts a site password
   // or the old partner pass key anywhere.
   it('no workflow puts SITE_PASSWORD or DEV_PASS_SECRET', () => {
-    for (const file of ['.github/workflows/ci.yml', '.github/workflows/deploy-dev.yml', '.github/workflows/deploy-release.yml']) {
+    for (const file of [
+      '.github/workflows/ci.yml',
+      '.github/workflows/deploy-dev.yml',
+      '.github/workflows/deploy-test.yml',
+      '.github/workflows/deploy-prod.yml',
+    ]) {
       const text = readFileSync(file, 'utf8');
       expect(text, file).not.toContain('SITE_PASSWORD');
       expect(text, file).not.toContain('DEV_PASS_SECRET');

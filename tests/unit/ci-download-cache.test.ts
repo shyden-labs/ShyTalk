@@ -16,12 +16,11 @@ const MAY_CACHE = ['ci.yml:build-and-test', 'ci.yml:coverage', 'ci.yml:web-e2e-b
 
 /** Jobs holding a secret, an environment or a write permission: they download fresh. */
 const DOWNLOADS_FRESH = [
-  'check-release-cut.yml:judge-release-cut',
   'ci.yml:sonarcloud',
   'deploy-dev.yml:deploy-dev',
   'deploy-dev.yml:smoke-dev',
-  'deploy-doors.yml:deploy-doors',
-  'deploy-release.yml:deploy-release',
+  'deploy-prod.yml:gate',
+  'deploy-prod.yml:deploy-prod',
   'deploy-test.yml:deploy-test',
   'deploy-test.yml:pre-release',
   'dev-tail.yml:dev-tail',
