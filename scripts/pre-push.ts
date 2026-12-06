@@ -56,13 +56,16 @@ export function parseUpdates(stdin: string): Update[] {
 }
 
 /**
- * The commits an update pushes, oldest first: those after the remote's tip,
- * or, for a new branch, every one that no branch of the remote holds. A
+ * The commits an update pushes that the remote has never seen, oldest first:
+ * those after the remote's tip that no branch of the remote holds, or, for a
+ * new branch, every one no branch of the remote holds. A commit already on a
+ * remote branch was checked when it was pushed (shyden-labs/ShyTalk#634). A
  * deleted branch pushes none.
  */
 export function commitsToCheck(update: Update, remote: string, git: (args: string[]) => string): string[] {
   if (update.localSha === ZERO) return [];
-  const range = update.remoteSha === ZERO ? [update.localSha, '--not', `--remotes=${remote}`] : [`${update.remoteSha}..${update.localSha}`];
+  const tip = update.remoteSha === ZERO ? [] : [update.remoteSha];
+  const range = [update.localSha, '--not', ...tip, `--remotes=${remote}`];
   return git(['rev-list', '--reverse', ...range])
     .split('\n')
     .filter((sha) => sha !== '');
