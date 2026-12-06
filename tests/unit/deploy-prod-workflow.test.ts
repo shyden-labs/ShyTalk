@@ -305,3 +305,52 @@ describe('release-checks.json', () => {
     });
   });
 });
+
+// shyden-labs/ShyTalk#587 AC2, from shyden-labs/repo-template#244: the smoke after the PROD deploy runs inside the
+// deploy job, after everything production deploys and before main moves, so a failed smoke fails the run and main
+// stays where it was; a second job in production would ask for approval again.
+describe('the smoke after the production deploy', () => {
+  const REHEARSING = "(github.event_name == 'pull_request' || inputs.rehearsal)";
+
+  it('runs between the last deploy step and moving main', () => {
+    const names = stepsOf(jobs()['deploy-prod'] ?? '')
+      .map((step) => /name: (.*)\n/.exec(step)?.[1])
+      .filter((name) => name !== undefined);
+    expect(names.slice(names.indexOf('Deploy to production'))).toEqual(
+      lines(
+        'Deploy to production',
+        'Put the Oracle mail secrets',
+        'Deploy both doors with their secrets',
+        'Serve the rehearsal site',
+        'Check production is healthy',
+        "Act as the project's App",
+        'Move main and mark the release latest',
+      ).split('\n'),
+    );
+  });
+
+  it('checks the address the deploy wrote, or the rehearsal site when rehearsing', () => {
+    expect(stepNamed('deploy-prod', 'Check production is healthy')).toBe(
+      lines(
+        '      - name: Check production is healthy',
+        '        timeout-minutes: 15',
+        '        env:',
+        '          NODE_VERSION: ${{ steps.node.outputs.version }}',
+        `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}`,
+        '        run: |',
+        '          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \\',
+        "            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'",
+      ),
+    );
+    expect(stepNamed('deploy-prod', 'Serve the rehearsal site')).toContain(lines(`        if: \${{ ${REHEARSING} }}`));
+  });
+
+  // Shyden 2026-12-06 (shyden-labs/repo-template#244): the packages the smoke downloads run only in a throwaway
+  // container that reads the checkout and cannot change it, so nothing they leave behind meets the App token.
+  it('runs every package the smoke downloads in a throwaway container, never on the runner', () => {
+    const job = jobs()['deploy-prod'] ?? '';
+    expect(job).not.toContain('playwright install --with-deps --only-shell chromium\n');
+    expect(job.split('docker run --rm').length - 1).toBe(1);
+  });
+});

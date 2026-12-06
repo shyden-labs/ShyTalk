@@ -244,6 +244,8 @@ jobs:
             fi
             printf '%s' "$DOOR_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put DOOR_SECRET --env test || { echo "::error title=deploy-$TARGET failed::the test door secret was not set"; exit 1; }
           fi
+          # The address this deploy serves, for the smoke after it (shyden-labs/ShyTalk#587).
+          echo "address=$([ "$TARGET" = prod ] && echo https://shytalk.app || echo "https://$TARGET.shytalk.app")" >> "$GITHUB_OUTPUT"
           # Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07): last,
           # every open app hears the newest UI version. Each deploy makes a
           # fresh announce secret, puts it in the Worker and calls the Worker
@@ -294,6 +296,29 @@ jobs:
           printf '%s' "$DOOR_SECRET_TEST" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put DOOR_SECRET --env test || { echo "::error title=deploy-prod failed::the test door secret was not set"; exit 1; }
           "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env dev || { echo "::error title=deploy-prod failed::the dev door did not deploy"; exit 1; }
           printf '%s' "$DOOR_SECRET_DEV" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put DOOR_SECRET --env dev || { echo "::error title=deploy-prod failed::the dev door secret was not set"; exit 1; }
+      # The after-deploy smoke (shyden-labs/ShyTalk#587, from shyden-labs/repo-template#244), here rather than in a job
+      # of its own, so it runs before main moves without asking for approval again: a failed smoke fails the run and
+      # main stays where it was. A rehearsal checks the fixture site (smoke.yml).
+      - name: Serve the rehearsal site
+        if: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) }}
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
+          if ! timeout 10 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/; do sleep 0.2; done'; then
+            echo "::error title=Rehearsal site did not start::python3 http.server gave no answer on 127.0.0.1:8080 within 10 s; its log:"
+            cat "$RUNNER_TEMP/rehearsal-site.log"
+            exit 1
+          fi
+      # Every package the smoke downloads runs in a throwaway container that reads the checkout and cannot change it,
+      # so nothing it leaves behind outlives this step or meets the App token.
+      - name: Check production is healthy
+        timeout-minutes: 15
+        env:
+          NODE_VERSION: ${{ steps.node.outputs.version }}
+          SMOKE_ADDRESS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}
+          SMOKE_CHECKS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+        run: |
+          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \
+            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'
       # main takes a fast-forward from the App alone (shyden-labs/repo-template#232).
       - name: Act as the project's App
         id: app
