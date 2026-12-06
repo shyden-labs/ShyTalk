@@ -30,8 +30,9 @@ jobs:
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # The whole history, so a push to develop is judged commit by commit and a branch's ancestry can be read.
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
       - id: node
         run: |
@@ -42,6 +43,37 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: 'npm'
+      # develop takes squashed tickets, and one kind of merge commit alone: main merged back in
+      # (shyden-labs/repo-template#236). A push is judged as it lands; a wrong merge fails here by name.
+      - name: Refuse a merge commit that does not bring in main
+        if: ${{ github.event_name == 'push' }}
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node scripts/develop-history.ts "$BEFORE" "$AFTER"
+      # Every branch takes main in (shyden-labs/repo-template#236, Shyden 2026-12-06), and branch
+      # protection enforces it: build-and-test is a required check.
+      - name: The branch contains main
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor origin/main "$HEAD_SHA"; then
+            echo "::error title=The branch lacks main::Run git merge origin/main on this branch and push again; every branch takes main in (shyden-labs/repo-template#236)."
+            exit 1
+          fi
+      # With the release cut gone, main's only pull requests are Dependabot's security fixes (process
+      # step 10); everything else reaches main by a release (shyden-labs/repo-template#232).
+      - name: main takes Dependabot security fixes alone
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ "$AUTHOR" != "dependabot[bot]" ]; then
+            echo "::error title=Not a way into main::main takes pull requests from Dependabot alone; everything else reaches main by a release, a tag on develop that the App fast-forwards main to. This one is by $AUTHOR (shyden-labs/repo-template#232)."
+            exit 1
+          fi
       # The docs-only fast path (scripts/change-scope.ts): every job runs and
       # reports; a docs change skips everything but the install, audit and format check.
       - id: classify
