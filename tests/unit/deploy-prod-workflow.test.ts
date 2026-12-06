@@ -94,6 +94,23 @@ describe('deploy-prod.yml', () => {
     );
   });
 
+  it('hands the deploy the commit it judged, read from the tag in its own clone', () => {
+    const job = jobs().gate ?? '';
+    expect(yamlBlock(job, 'outputs', '    ')).toBe(lines('    outputs:', '      sha: ${{ steps.gated.outputs.sha }}'));
+    expect(stepNamed('gate', 'Record the commit the gate judged')).toBe(
+      lines(
+        '      - name: Record the commit the gate judged',
+        '        id: gated',
+        '        env:',
+        '          TAG: ${{ steps.tag.outputs.tag }}',
+        '        run: echo "sha=$(git rev-parse "refs/tags/$TAG^{commit}")" >> "$GITHUB_OUTPUT"',
+      ),
+    );
+    expect(job.indexOf('name: Refuse unless every check on the tag is green')).toBeLessThan(
+      job.indexOf('name: Record the commit the gate judged'),
+    );
+  });
+
   it('names the release from the input; a pull request tags develop locally, as no tag exists', () => {
     for (const job of ['gate', 'deploy-prod']) {
       expect(stepNamed(job, 'Name the release')).toBe(
@@ -124,7 +141,20 @@ describe('deploy-prod.yml', () => {
     expect(yamlBlock(job, 'permissions', '    ')).toBe(lines('    permissions:', '      contents: read', '      issues: read'));
   });
 
-  it("moves main with the project's App, whose key lives in production alone, never when rehearsing", () => {
+  it("checks out with the run's read-only token and keeps no credential, so nothing it installs or builds can write", () => {
+    expect(jobs()['deploy-prod']).toContain(
+      lines(
+        '      - uses: actions/checkout@<sha>',
+        '        with:',
+        '          token: ${{ github.token }}',
+        '          persist-credentials: false',
+        '          fetch-depth: 0',
+      ),
+    );
+  });
+
+  it("makes the project's App token only after everything else, never when rehearsing, for the step that moves main alone", () => {
+    const job = jobs()['deploy-prod'] ?? '';
     expect(stepNamed('deploy-prod', "Act as the project's App")).toBe(
       lines(
         "      - name: Act as the project's App",
@@ -138,9 +168,9 @@ describe('deploy-prod.yml', () => {
         '          permission-issues: write',
       ),
     );
-    expect(jobs()['deploy-prod']).toContain(
-      lines('          token: ${{ steps.app.outputs.token || github.token }}', '          fetch-depth: 0'),
-    );
+    const names = stepsOf(job).map((step) => /name: (.*)\n/.exec(step)?.[1]);
+    expect(names.slice(-2)).toEqual([withoutYamlQuotes("Act as the project's App"), 'Move main and mark the release latest']);
+    expect(job.split('steps.app.outputs.token').length - 1).toBe(1);
   });
 
   it('builds the change logs since the last live release before deploying', () => {
@@ -149,7 +179,7 @@ describe('deploy-prod.yml', () => {
       lines(
         '      - name: Build the change logs since the live release',
         '        env:',
-        '          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}',
+        '          GH_TOKEN: ${{ github.token }}',
         '          TAG: ${{ steps.tag.outputs.tag }}',
         '        run: node scripts/changelog.ts live "$TAG" live-notes.md',
       ),
@@ -157,15 +187,26 @@ describe('deploy-prod.yml', () => {
     expect(job.indexOf('name: Build the change logs')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
-  it('deploys the tagged commit: a real run checks the tag out before Node is chosen; a pull request rehearses its own code', () => {
+  it('deploys the commit the gate judged, only from develop; a real run checks it out before Node is chosen, a pull request rehearses its own code', () => {
     const job = jobs()['deploy-prod'] ?? '';
     expect(stepNamed('deploy-prod', 'Check out the release')).toBe(
       lines(
         '      - name: Check out the release',
         "        if: ${{ github.event_name != 'pull_request' }}",
         '        env:',
+        '          GATED: ${{ needs.gate.outputs.sha }}',
         '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: git checkout --detach "refs/tags/$TAG"',
+        '        run: |',
+        '          sha=$(git rev-parse "refs/tags/$TAG^{commit}")',
+        '          if [ -z "$GATED" ] || [ "$sha" != "$GATED" ]; then',
+        '            echo "::error title=Tag moved::$TAG is on $sha now, not on the commit the gate judged ($GATED)"',
+        '            exit 1',
+        '          fi',
+        '          if ! git merge-base --is-ancestor "$sha" origin/develop; then',
+        '            echo "::error title=Tag not on develop::$TAG is on a commit develop does not hold: a release tags a develop commit"',
+        '            exit 1',
+        '          fi',
+        '          git checkout --detach "$sha"',
       ),
     );
     expect(job.indexOf('name: Name the release')).toBeLessThan(job.indexOf('name: Check out the release'));
@@ -255,7 +296,9 @@ describe('deploy-prod.yml', () => {
         '          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}',
         `          REHEARSAL: ${REHEARSAL}`,
         '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: node scripts/promote.ts "$TAG" live-notes.md',
+        '        run: |',
+        '          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"',
+        '          node scripts/promote.ts "$TAG" live-notes.md',
       ),
     );
     expect(stepsOf(job).at(-1)?.trimEnd()).toBe(stepNamed('deploy-prod', 'Move main and mark the release latest'));
