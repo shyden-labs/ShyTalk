@@ -1,5 +1,7 @@
 # ShyTalk
 
+[![Shyden's coding progress](https://shyden-labs.github.io/hands-on/card.svg)](https://progress.shyden.co.uk)
+
 Learn languages and cultures by talking.
 
 Progress to launch: [ShyTalk: the road to launch](https://claude.ai/artifact/K58mvus5Tnn6e1D25KvLYT).
