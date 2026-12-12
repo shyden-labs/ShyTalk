@@ -1,2 +1,2 @@
-FROM node:26.13.1
+FROM node:26.15.0
 USER node
