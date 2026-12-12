@@ -58,7 +58,7 @@
     "@better-auth/utils": "0.5.1",
     "@simplewebauthn/browser": "14.0.0",
     "better-auth": "1.7.29",
-    "better-call": "1.4.6",
+    "better-call": "2.0.6",
     "jose": "6.2.19",
     "valibot": "1.5.0"
   }
