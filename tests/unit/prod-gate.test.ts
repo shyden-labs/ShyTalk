@@ -245,7 +245,7 @@ describe('main', () => {
     expect(await main(['v1.2.0'], ENV, d)).toBe(0);
     expect(calls.filter((call) => call[0] === 'sleep')).toEqual([['sleep', '30000']]);
     expect(lines).toEqual([
-      'Waiting for: build-and-test is in_progress (10 minutes left)',
+      'Waiting for: build-and-test is in_progress (30 minutes left)',
       `Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`,
     ]);
   });
@@ -253,7 +253,7 @@ describe('main', () => {
   it('waits for a required check not posted yet', async () => {
     const { d, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun], later: [GREEN_RUNS] });
     expect(await main(['v1.2.0'], ENV, d)).toBe(0);
-    expect(lines[0]).toBe('Waiting for: e2e-test is missing (10 minutes left)');
+    expect(lines[0]).toBe('Waiting for: e2e-test is missing (30 minutes left)');
   });
 
   it('fails at once on a red check, waiting for nothing else', async () => {
@@ -266,11 +266,11 @@ describe('main', () => {
     ]);
   });
 
-  it('fails naming what it still waited for after 10 minutes', async () => {
+  it('fails naming what it still waited for after 30 minutes, longer than CI’s longest path (shyden-labs/ShyTalk#662)', async () => {
     const { d, calls, lines } = deps({ runs: [GREEN_RUNS[0] as CheckRun] });
     expect(await main(['v1.2.0'], ENV, d)).toBe(1);
-    expect(calls.filter((call) => call[0] === 'sleep')).toHaveLength(20);
-    expect(lines.at(-1)).toBe('::error title=Not every check on the tag is green::e2e-test is missing, still, after waiting 10 minutes');
+    expect(calls.filter((call) => call[0] === 'sleep')).toHaveLength(60);
+    expect(lines.at(-1)).toBe('::error title=Not every check on the tag is green::e2e-test is missing, still, after waiting 30 minutes');
   });
 
   it('refuses to run without the repository', async () => {
