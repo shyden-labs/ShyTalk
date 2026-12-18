@@ -45,18 +45,24 @@ describe('package.json', () => {
 });
 
 describe('ci.yml', () => {
+  // During the switch to repo-template's CI every merge moves to main (shyden-labs/ShyTalk#638, repo-template
+  // docs/adopting.md, "A live web app's switch order" step 2), so CI judges pushes to either branch.
+  it('runs on every pull request and on every push to develop or main', () => {
+    expect(yamlBlock(ci, 'on')).toBe(['on:', '  pull_request:', '  push:', '    branches: [develop, main]'].join('\n'));
+  });
+
   // The docs-only fast path (scripts/change-scope.ts): the install, audit and format check always run, since
   // Prettier checks non-Markdown files under docs/; typecheck, lint and the unit suite are skipped for docs.
   it('runs the classifier, install, audit, typecheck, lint and format check as steps of build-and-test, before the unit suite', () => {
     expect(steps(yamlBlock(ci, 'build-and-test', '  '))).toEqual([
-      { name: 'The default branch is develop', run: '|', if: '' },
+      { name: 'The default branch is develop or main', run: '|', if: '' },
       { name: '', run: '', if: '' },
       { name: '', run: '|', if: '' },
       { name: '', run: '', if: '' },
       {
         name: 'Refuse a merge commit that does not bring in main',
         run: 'node scripts/develop-history.ts $BEFORE $AFTER',
-        if: '${{ github.event_name == push }}',
+        if: '${{ github.event_name == push && github.ref_name == develop }}',
       },
       { name: 'The branch contains main', run: '|', if: '${{ github.event_name == pull_request }}' },
       {

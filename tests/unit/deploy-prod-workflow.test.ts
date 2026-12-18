@@ -124,7 +124,9 @@ describe('deploy-prod.yml', () => {
     expect(job.indexOf('name: Refuse a tag moved since the gate')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
-  it('names the release from the input; a pull request tags develop locally, as no tag exists', () => {
+  // The pull request's own base, not develop by name, so the rehearsal still runs once develop is deleted
+  // (shyden-labs/ShyTalk#638).
+  it('names the release from the input; a pull request tags its base branch locally, as no tag exists', () => {
     for (const job of ['gate', 'deploy-prod']) {
       expect(stepNamed(job, 'Name the release')).toBe(
         lines(
@@ -132,10 +134,11 @@ describe('deploy-prod.yml', () => {
           '        id: tag',
           '        env:',
           "          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}",
+          '          BASE: ${{ github.base_ref }}',
           '          TAG: ${{ inputs.tag }}',
           '        run: |',
           '          if [ "$PULL_REQUEST" = true ]; then',
-          '            git tag -f v0.0.1 origin/develop',
+          '            git tag -f v0.0.1 "origin/$BASE"',
           '            TAG=v0.0.1',
           '          fi',
           '          echo "tag=$TAG" >> "$GITHUB_OUTPUT"',
