@@ -340,7 +340,7 @@ const setupNodeSteps = (file: string, source: string): { where: string; wrong: s
   });
 };
 
-/** The exact Node the Dockerfile pins, or what is wrong with it: `FROM node:26.<minor>.<patch>`, at or above 26.3.0, then `USER node`. */
+/** The exact Node the Dockerfile pins, or what is wrong with it: `FROM node:26.<minor>.<patch>`, at or above 26.15.0 (#650: a security release), then `USER node`. */
 const nodePin = (text: string): { version: string } | { wrong: string } => {
   const lines = text.split('\n');
   if (lines.at(-1) === '') lines.pop();
@@ -350,7 +350,7 @@ const nodePin = (text: string): { version: string } | { wrong: string } => {
   if (user !== 'USER node') return { wrong: `${user} is not USER node` };
   const pin = /^FROM node:26\.(\d+)\.(\d+)$/.exec(line);
   if (pin === null) return { wrong: `${line} is not FROM node:26.<minor>.<patch>` };
-  if (Number(pin[1]) < 3) return { wrong: `${line} is below 26.3.0` };
+  if (Number(pin[1]) < 15) return { wrong: `${line} is below 26.15.0` };
   return { version: `26.${pin[1] as string}.${pin[2] as string}` };
 };
 
@@ -491,7 +491,10 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
     ['another image', 'FROM nodejs:26.12.1\nUSER node\n', 'FROM nodejs:26.12.1 is not FROM node:26.<minor>.<patch>'],
     ['a suffixed tag', 'FROM node:26.12.1-alpine\nUSER node\n', 'FROM node:26.12.1-alpine is not FROM node:26.<minor>.<patch>'],
     ['another major', 'FROM node:27.0.0\nUSER node\n', 'FROM node:27.0.0 is not FROM node:26.<minor>.<patch>'],
-    ['a version below 26.3.0', 'FROM node:26.2.9\nUSER node\n', 'FROM node:26.2.9 is below 26.3.0'],
+    // #650: 26.15.0 is a Node security release (nodejs.org/dist/index.json, 2026-12-07), so nothing older is pinned.
+    ['the pin before the 26.15.0 security release', 'FROM node:26.13.1\nUSER node\n', 'FROM node:26.13.1 is below 26.15.0'],
+    ['the last release before 26.15.0', 'FROM node:26.14.0\nUSER node\n', 'FROM node:26.14.0 is below 26.15.0'],
+    ['a single-digit minor', 'FROM node:26.2.9\nUSER node\n', 'FROM node:26.2.9 is below 26.15.0'],
     ['two FROM lines', 'FROM node:26.12.1\nFROM node:26.13.0\nUSER node\n', 'holds 3 lines, not two'],
     ['no USER line', 'FROM node:26.12.1\n', 'holds 1 lines, not two'],
     ['a root user', 'FROM node:26.12.1\nUSER root\n', 'USER root is not USER node'],
@@ -501,7 +504,7 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
   });
 
   it('accepts a pin with no final newline', () => {
-    expect(nodePin('FROM node:26.3.0\nUSER node')).toEqual({ version: '26.3.0' });
+    expect(nodePin('FROM node:26.15.0\nUSER node')).toEqual({ version: '26.15.0' });
   });
 
   it('has Dependabot bump the Dockerfile within major 26, on develop', () => {
