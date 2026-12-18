@@ -68,10 +68,11 @@ jobs:
         id: tag
         env:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          BASE: ${{ github.base_ref }}
           TAG: ${{ inputs.tag }}
         run: |
           if [ "$PULL_REQUEST" = true ]; then
-            git tag -f v0.0.1 origin/develop
+            git tag -f v0.0.1 "origin/$BASE"
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -107,10 +108,11 @@ jobs:
         id: tag
         env:
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+          BASE: ${{ github.base_ref }}
           TAG: ${{ inputs.tag }}
         run: |
           if [ "$PULL_REQUEST" = true ]; then
-            git tag -f v0.0.1 origin/develop
+            git tag -f v0.0.1 "origin/$BASE"
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"

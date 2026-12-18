@@ -14,7 +14,7 @@
 name: deploy-dev
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]
   pull_request:
   workflow_dispatch:
 
