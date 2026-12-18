@@ -575,12 +575,13 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
  * default branch only", and `target-branch` steers version updates alone. So
  * with `main` as the default branch every SECURITY fix opens against `main`,
  * outside the develop gate (shyden-labs/ShyTalk-legacy#2183 sat there for a month). The default
- * branch must be `develop`, and only CI can see the repository setting, so CI
+ * branch must be `develop`, or `main` once the project switches to repo-template's CI and every merge lands on
+ * `main` (shyden-labs/ShyTalk#638), and only CI can see the repository setting, so CI
  * checks it as its FIRST step: a wrong default fails within seconds, before
  * anything is installed (issue shyden-labs/repo-template#46).
  */
 describe('security fixes open against develop', () => {
-  const STEP = /^\s*- name:\s*The default branch is develop\s*$/;
+  const STEP = /^\s*- name:\s*The default branch is develop or main\s*$/;
   const ciLines = () => withoutYamlComments(readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8')).split('\n');
 
   /** Each such step's own lines: everything after its `- name:` indented deeper than it. */
@@ -606,12 +607,14 @@ describe('security fixes open against develop', () => {
     expect(defaultBranchSteps()).toHaveLength(1);
   });
 
-  it('the step reads the repository setting and fails unless it is develop', () => {
+  it('the step reads the repository setting and fails unless it is develop or main', () => {
     const steps = defaultBranchSteps();
     expect(steps, 'no default-branch step in ci.yml').toHaveLength(1);
     const block = steps.join('\n');
     expect(block).toMatch(/DEFAULT_BRANCH:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/);
-    expect(block).toMatch(/if \[ "\$DEFAULT_BRANCH" != "develop" \]; then[\s\S]*\bexit 1\b[\s\S]*\bfi\b/);
+    expect(block).toMatch(
+      /if \[ "\$DEFAULT_BRANCH" != "develop" \] && \[ "\$DEFAULT_BRANCH" != "main" \]; then[\s\S]*\bexit 1\b[\s\S]*\bfi\b/,
+    );
     // A skipped or tolerated step reports success: the check must run and must fail the job.
     expect(block).not.toMatch(/continue-on-error/);
     expect(block).not.toMatch(/^\s*if:/m);

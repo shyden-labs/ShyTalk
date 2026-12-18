@@ -61,11 +61,12 @@ jobs:
         id: tag
         env:
           REHEARSAL: ${{ github.event_name == 'pull_request' }}
+          BASE: ${{ github.base_ref }}
           TAG: ${{ github.ref_name }}
         run: |
           if [ "$REHEARSAL" = true ]; then
-            git tag -f v0.0.0 origin/develop~5
-            git tag -f v0.0.1 origin/develop
+            git tag -f v0.0.0 "origin/$BASE~5"
+            git tag -f v0.0.1 "origin/$BASE"
             TAG=v0.0.1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"

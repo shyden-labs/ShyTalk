@@ -51,18 +51,21 @@ describe('deploy-test.yml', () => {
     expect(job).toContain('        with:\n          fetch-depth: 0');
   });
 
-  it('rehearses on two local tags over develop, so the real lines run on a pull request', () => {
+  // The pull request's own base, not develop by name, so the rehearsal still runs once develop is deleted
+  // (shyden-labs/ShyTalk#638).
+  it('rehearses on two local tags over the pull request’s base, so the real lines run on a pull request', () => {
     expect(stepNamed('deploy-test', 'Name the release')).toBe(
       lines(
         '      - name: Name the release',
         '        id: tag',
         '        env:',
         '          REHEARSAL: ${{ github.event_name == pull_request }}',
+        '          BASE: ${{ github.base_ref }}',
         '          TAG: ${{ github.ref_name }}',
         '        run: |',
         '          if [ $REHEARSAL = true ]; then',
-        '            git tag -f v0.0.0 origin/develop~5',
-        '            git tag -f v0.0.1 origin/develop',
+        '            git tag -f v0.0.0 "origin/$BASE~5"',
+        '            git tag -f v0.0.1 "origin/$BASE"',
         '            TAG=v0.0.1',
         '          fi',
         '          echo "tag=$TAG" >> "$GITHUB_OUTPUT"',

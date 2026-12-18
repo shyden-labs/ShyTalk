@@ -140,13 +140,13 @@ describe('realDeps', () => {
 describe('ci.yml', () => {
   const ci = withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/ci.yml', 'utf8'))));
 
-  it('judges the commits every push to develop brings, in build-and-test, reading the whole history', () => {
+  it('judges the commits every push to develop brings, and no other branch’s, in build-and-test, reading the whole history', () => {
     const job = jobsOf(ci)['build-and-test'] ?? '';
     expect(job).toContain(
       withoutYamlQuotes(
         [
           '      - name: Refuse a merge commit that does not bring in main',
-          "        if: ${{ github.event_name == 'push' }}",
+          "        if: ${{ github.event_name == 'push' && github.ref_name == 'develop' }}",
           '        env:',
           '          BEFORE: ${{ github.event.before }}',
           '          AFTER: ${{ github.sha }}',
