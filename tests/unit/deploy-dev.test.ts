@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { withoutYamlComments, withoutYamlQuotes, yamlBlock as topLevel } from './source-text.ts';
 
 /**
- * A merge into `develop` deploys to dev by a workflow trigger (shyden-labs/repo-template#12; operator
+ * A merge into `main` deploys to dev by a workflow trigger (shyden-labs/repo-template#12; operator
  * 2026-10-14). Read from comment-stripped, quote-free text, so a comment
  * describing the trigger cannot stand in for it, and compared exactly, so a
  * widened trigger fails as surely as a missing one.
@@ -13,16 +13,14 @@ const WORKFLOW = '.github/workflows/deploy-dev.yml';
 const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
 
 describe('deploy-dev', () => {
-  // main joins develop while the project switches to repo-template's CI (shyden-labs/ShyTalk#638,
-  // repo-template docs/adopting.md, "A live web app's switch order" step 2): every merge lands on main from then on.
-  it('runs on every push to develop or main, on every pull request as a rehearsal, and otherwise only by hand', () => {
+  it('runs on every push to main, on every pull request as a rehearsal, and otherwise only by hand', () => {
     expect(topLevel(workflow(), 'on')).toBe(
-      ['on:', '  push:', '    branches: [develop, main]', '  pull_request:', '  workflow_dispatch:'].join('\n'),
+      ['on:', '  push:', '    branches: [main]', '  pull_request:', '  workflow_dispatch:'].join('\n'),
     );
   });
 
   // A newer pending run in a group cancels the older pending one, and a
-  // cancelled step reads as unrun (shyden-labs/repo-template#35), so a rehearsal never shares develop's group.
+  // cancelled step reads as unrun (shyden-labs/repo-template#35), so a rehearsal never shares main's group.
   it('queues a deploy behind the running one, and rehearses each pull request in its own group', () => {
     expect(topLevel(workflow(), 'concurrency')).toBe(
       [
@@ -33,7 +31,7 @@ describe('deploy-dev', () => {
     );
   });
 
-  // What keeps the credential out of a pull request is dev letting only develop
+  // What keeps the credential out of a pull request is dev letting only main
   // deploy (shyden-labs/repo-template#117); this line only picks an environment a pull request may use.
   it('deploys from the dev environment, and rehearses in dev-rehearsal, which holds no credential', () => {
     const jobs = topLevel(workflow(), 'jobs').split('\n');
@@ -48,7 +46,7 @@ describe('deploy-dev', () => {
     );
   });
 
-  // The template hosts nothing, so its own develop skips the deploy (shyden-labs/repo-template#43,
+  // The template hosts nothing, so its own main skips the deploy (shyden-labs/repo-template#43,
   // Shyden 2026-10-27), and a repository made from it, under any other name,
   // runs it. The template's pull requests still rehearse (shyden-labs/repo-template#121, Shyden
   // 2026-10-28), so the rehearsal is proved before a project copies it. One
@@ -137,7 +135,7 @@ describe('deploy-dev', () => {
   // or the old partner pass key anywhere.
   it('no workflow puts SITE_PASSWORD or DEV_PASS_SECRET', () => {
     for (const file of [
-      '.github/workflows/ci.yml',
+      '.github/workflows/web-e2e.yml',
       '.github/workflows/deploy-dev.yml',
       '.github/workflows/deploy-test.yml',
       '.github/workflows/deploy-prod.yml',

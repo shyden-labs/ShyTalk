@@ -48,7 +48,8 @@ export function storyLine(body: string): string | undefined {
 
 const versionOf = (tag: string): number[] => tag.slice(1).split('.').map(Number);
 
-function compareVersions(a: string, b: string): number {
+/** Below zero when release tag `a` is older than `b`, zero when they are the same. */
+export function compareVersions(a: string, b: string): number {
   const y = versionOf(b);
   // Both are release tags, so each has three parts.
   return (
@@ -127,7 +128,8 @@ export async function main(args: string[], deps: Deps = realDeps()): Promise<num
 
 const OPTIONS: ExecFileSyncOptionsWithStringEncoding = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] };
 
-function latestLiveTag(): string | undefined {
+/** The release GitHub marks latest, or none before the first. */
+export function latestLiveTag(): string | undefined {
   try {
     return execFileSync(commandPath('gh'), ['release', 'view', '--json', 'tagName', '--jq', '.tagName'], OPTIONS).trim();
   } catch (error) {

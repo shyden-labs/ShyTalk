@@ -1,9 +1,9 @@
 # Static checks: typecheck, lint, format
 
 Every code file is typechecked, linted and format-checked (issue shyden-labs/repo-template#61). A
-finding fails the build: CI's required `build-and-test` job runs each one as a
-named step, after the install (`scripts/npm-ci.ts`) and before the unit suite, and `.githooks/pre-push`
-runs the same three before every push.
+finding fails the build: CI's required `checks / verify` job, repo-template's
+`checks.yml`, runs each one as a named step before the unit suite. The
+pre-commit hook formats and lints the staged files.
 
 | Command | What it runs |
 | --- | --- |
@@ -11,8 +11,9 @@ runs the same three before every push.
 | `npm run lint` | ESLint with no warnings allowed |
 | `npm run format:check` | Prettier's check; `npm run format` rewrites |
 
-`npm install` (or `npm ci`) installs the hook: the `prepare` script points
-git's `core.hooksPath` at `.githooks`. The hook runs no test suite: run
+`npm install` (or `npm ci`) installs the hook: the `prepare` script runs
+husky, which points git at `.husky/`, and lint-staged runs on the staged files
+alone. Nothing runs on push, and the hook runs no test suite: run
 `npm run test:unit` by hand before each push, and leave every other suite to CI.
 
 ## Settings, and why
@@ -48,6 +49,6 @@ comment saying what it is.
 No exemption exists: a disable comment, or a rule loosened in
 `eslint.config.js`, needs the operator's ruling first.
 
-`tests/unit/static-checks.test.ts` pins the scripts, the CI steps, the hook and
+`tests/unit/static-checks.test.ts` pins the scripts, the hook and
 these settings; `tests/unit/lint-config.test.ts` pins the lint config's own
 choices.

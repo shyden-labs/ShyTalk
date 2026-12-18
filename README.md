@@ -37,7 +37,7 @@ npm run lint             # ESLint, no warnings allowed
 npm run format:check     # Prettier
 ```
 
-Work happens on one branch per ticket from `develop`, squash-merged once CI is green; a release is a `vX.Y.Z` tag on `develop`, which deploys TEST, and production deploys that tag after every check is green and Shyden approves (`docs/release-process.md`). Tickets live on the [ShyTalk Stories board](https://github.com/orgs/shyden-labs/projects/5) (`docs/project-board.md`).
+Work happens on one branch per ticket from `main`, squash-merged once CI is green; a release is a `vX.Y.Z` tag on `main`, which deploys TEST, and production deploys that tag after every check is green and Shyden approves (`docs/release-process.md`). Tickets live on the [ShyTalk Stories board](https://github.com/orgs/shyden-labs/projects/5) (`docs/project-board.md`).
 
 ## After each deploy
 

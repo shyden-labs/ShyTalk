@@ -104,15 +104,15 @@ describe('no workflow approves an install script past allowScripts', () => {
       'ISSUE_TEMPLATE/config.yml',
       'ISSUE_TEMPLATE/story.yml',
       'dependabot.yml',
-      'workflows/ci.yml',
       'workflows/deploy-dev.yml',
       'workflows/deploy-prod.yml',
       'workflows/deploy-test.yml',
       'workflows/dev-tail.yml',
       'workflows/door-count-trigger.yml',
       'workflows/door-count.yml',
+      'workflows/pull-request.yml',
       'workflows/smoke.yml',
-      'workflows/sonarcloud.yml',
+      'workflows/web-e2e.yml',
     ]);
   });
 

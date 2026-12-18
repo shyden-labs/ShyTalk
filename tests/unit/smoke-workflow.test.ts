@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { parsePlan, type Plan } from '../../scripts/smoke.ts';
-import { withoutPinnedShas, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
+import { withoutActionVersions, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
 import { jobsOf } from './workflow-honesty.ts';
 
 /**
@@ -13,7 +13,7 @@ import { jobsOf } from './workflow-honesty.ts';
  */
 
 const WORKFLOWS = '.github/workflows';
-const read = (file: string) => withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync(`${WORKFLOWS}/${file}`, 'utf8'))));
+const read = (file: string) => withoutYamlQuotes(withoutYamlComments(withoutActionVersions(readFileSync(`${WORKFLOWS}/${file}`, 'utf8'))));
 const smokeJob = () => jobsOf(read('smoke.yml')).smoke ?? '';
 /** A job's steps, each as its own text. */
 const stepsOf = (job: string): string[] => job.split(/^(?= {6}- )/m).slice(1);
@@ -63,9 +63,9 @@ describe('smoke.yml', () => {
 
   it('runs its steps in order: Node, the pass, the install, the browser, the rehearsal site, the checks', () => {
     expect(steps().map((step) => step.split('\n')[0]?.trim())).toEqual([
-      '- uses: actions/checkout@<sha>',
+      '- uses: actions/checkout@<version>',
       '- id: node',
-      '- uses: actions/setup-node@<sha>',
+      '- uses: actions/setup-node@<version>',
       '- name: Mint the DEV pass',
       '- name: Install',
       '- name: Install the browser',
@@ -181,7 +181,7 @@ describe('deploy-dev.yml', () => {
         '    needs: deploy-dev',
         '    permissions:',
         '      contents: read',
-        '    uses: ./.github/workflows/smoke.yml',
+        '    uses: $/.github/workflows/smoke.yml',
         '    with:',
         '      environment: ${{ github.event_name == pull_request && dev-rehearsal || dev }}',
         '      address: ${{ needs.deploy-dev.outputs.address }}',

@@ -5,28 +5,12 @@ import { withoutYamlComments, withoutYamlQuotes } from './source-text.ts';
 import { leaks, parseGroups } from './dependabot-groups.ts';
 
 /**
- * The CI supply chain is pinned, and something keeps it current.
+ * Dependabot keeps what CI runs current, and CI runs one exact Node on one exact runner. The commits behind the
+ * actions are pinned by GitHub's lockfile, .github/workflows/actions.lock, and checked by repo-template's
+ * workflow-lint on every pull request (shyden-labs/ShyTalk#638).
  *
- * Two failure modes, and they pull in opposite directions:
- *
- * 1. A MUTABLE TAG is not a version. `actions/checkout@v4` resolves to
- *    whatever the tag points at today, and a tag can be repointed by anyone
- *    who can push to that repo. A compromised or coerced maintainer moves the
- *    tag and every workflow in this repo runs their code, with our secrets,
- *    on the next push. Pinning to a full commit SHA is the only form of this
- *    reference that cannot be changed underneath us.
- *
- * 2. A PIN THAT NOBODY BUMPS rots. shyden.co.uk sat three majors behind on
- *    both of its actions with no mechanism to notice. So the SHA is only half
- *    the control — Dependabot is the other half, and the version comment
- *    beside each SHA is what makes a bump reviewable by a human instead of an
- *    opaque hex swap.
- *
- * SOURCE TEXT, not YAML parsing: no YAML parser is available here and none is
- * worth adding ("no new npm dependencies"), matching pipeline-wiring.test.ts.
- *
- * Each check is a function over text, run on this repo's files and on planted
- * text that breaks it, so every check is seen to fail as well as pass.
+ * Source text, not YAML parsing. Each check is a function over text, run on this repo's files and on planted text
+ * that breaks it, so every check is seen to fail as well as pass.
  */
 
 const WORKFLOWS = '.github/workflows';
@@ -54,12 +38,6 @@ const externalUses = (): Use[] =>
   readdirSync(WORKFLOWS)
     .filter((f) => /\.ya?ml$/.test(f))
     .flatMap((file) => usesIn(file, readFileSync(join(WORKFLOWS, file), 'utf8')));
-
-const unpinned = (uses: Use[]) =>
-  uses.filter(({ text }) => !/@[0-9a-f]{40}(?=\s|$)/.test(text)).map(({ where, text }) => `${where} ${text}`);
-
-const unlabelled = (uses: Use[]) =>
-  uses.filter(({ text }) => !/@[0-9a-f]{40}\s+#\s*v\d/.test(text)).map(({ where, text }) => `${where} ${text}`);
 
 /**
  * The config with its YAML comments removed. ASSERT ON THIS, never on the
@@ -98,70 +76,6 @@ const ungroupedSubPaths = (uses: Use[], config: string) =>
 const count = (text: string, pattern: RegExp) => text.split(pattern).length - 1;
 
 const SHA = 'a'.repeat(40);
-
-/**
- * Each action pinned at more than one SHA across the workflows: a bump that
- * reached one file and missed another. Named with every SHA and where it is.
- */
-const splitPins = (uses: Use[]) => {
-  const pins = new Map<string, Map<string, string[]>>();
-  for (const { where, text } of uses) {
-    const pin = /uses:\s*([^@\s]+)@([0-9a-f]{40})(?![0-9a-f])/.exec(text);
-    if (pin === null) continue;
-    const [, action, sha] = pin as unknown as [string, string, string];
-    const shas = pins.get(action) ?? new Map<string, string[]>();
-    shas.set(sha, [...(shas.get(sha) ?? []), where]);
-    pins.set(action, shas);
-  }
-  return [...pins.entries()]
-    .filter(([, shas]) => shas.size > 1)
-    .map(([action, shas]) => `${action} at ${[...shas].map(([sha, at]) => `${sha.slice(0, 7)} (${at.join(', ')})`).join(' and ')}`);
-};
-
-describe('the CI supply chain is pinned', () => {
-  it('pins each action at one SHA in every workflow, judged over every pinned use', () => {
-    const uses = externalUses();
-    expect({ pinned: uses.length, split: splitPins(uses) }).toEqual({ pinned: 34, split: [] });
-  });
-
-  it('names an action whose bump reached one workflow and missed another', () => {
-    const other = 'b'.repeat(40);
-    expect(
-      splitPins([
-        { where: 'ci.yml:3', text: `uses: actions/setup-node@${SHA} # v7.0.0` },
-        { where: 'logs.yml:9', text: `uses: actions/setup-node@${other} # v7.1.0` },
-        { where: 'ci.yml:4', text: `uses: actions/setup-node@${SHA} # v7.0.0` },
-        { where: 'ci.yml:5', text: 'uses: actions/checkout@v4' },
-      ]),
-    ).toEqual(['actions/setup-node at aaaaaaa (ci.yml:3, ci.yml:4) and bbbbbbb (logs.yml:9)']);
-  });
-
-  it('there is something to check', () => {
-    expect(externalUses().length).toBeGreaterThan(0);
-  });
-
-  it('reads the uses: lines of a workflow, leaving out local actions', () => {
-    expect(usesIn('ci.yml', `steps:\n  - uses: actions/checkout@${SHA}\n  - uses: ./.github/actions/x\n`)).toEqual([
-      { where: 'ci.yml:2', text: `- uses: actions/checkout@${SHA}` },
-    ]);
-  });
-
-  it('every third-party action is pinned to a full commit SHA', () => {
-    expect(unpinned(externalUses()), 'a mutable tag can be repointed under us').toEqual([]);
-  });
-
-  it('names an action pinned to a tag', () => {
-    expect(unpinned([{ where: 'ci.yml:3', text: 'uses: actions/checkout@v4' }])).toEqual(['ci.yml:3 uses: actions/checkout@v4']);
-  });
-
-  it('every pinned action names the version its SHA resolves to', () => {
-    expect(unlabelled(externalUses()), 'a bare SHA bump is unreviewable by a human').toEqual([]);
-  });
-
-  it('names a SHA with no version comment', () => {
-    expect(unlabelled([{ where: 'ci.yml:3', text: `uses: actions/checkout@${SHA}` }])).toEqual([`ci.yml:3 uses: actions/checkout@${SHA}`]);
-  });
-});
 
 describe('Dependabot keeps the pins from rotting', () => {
   /**
@@ -208,7 +122,7 @@ describe('Dependabot keeps the pins from rotting', () => {
     }).toEqual({
       judged: [
         ['npm', ['vitest', 'patch-updates']],
-        ['github-actions', ['actions-subpaths', 'patch-updates']],
+        ['github-actions', ['template', 'actions-subpaths', 'patch-updates']],
         ['docker', []],
       ],
       leaks: [],
@@ -239,16 +153,16 @@ describe('Dependabot keeps the pins from rotting', () => {
     expect(declared, 'pinned, so a new release never reaches this project').toMatch(/^>=\d+\.\d+\.\d+$/);
   });
 
-  it('opens every PR against develop, never straight at main', () => {
-    const config = configBody();
-    const ecosystems = count(config, /package-ecosystem:/);
+  it('names no target branch, so every pull request goes to the default branch, main', () => {
+    expect(configBody()).not.toMatch(/target-branch:/);
+  });
 
-    expect(ecosystems, 'no ecosystems declared').toBeGreaterThan(0);
-    expect(
-      count(config, /target-branch:\s*["']?develop["']?/),
-      'an ecosystem defaults to the default branch, bypassing the develop gate',
-    ).toBe(ecosystems);
-    expect(config).not.toMatch(/target-branch:\s*["']?main["']?/);
+  // Global rule 2026-11-29: a known new version is taken now, so the 7-day wait is for other people's releases.
+  it("waits 7 days before another publisher's release, and never before one of Shyden Labs'", () => {
+    const config = withoutYamlQuotes(configBody());
+    expect(count(config, /^ {4}cooldown:\n {6}default-days: 7$/m)).toBe(count(config, /package-ecosystem:/));
+    expect(config).toContain('      exclude:\n        - @shyden-labs/*\n');
+    expect(config).toContain('      exclude:\n        - shyden-labs/*\n');
   });
 });
 
@@ -257,7 +171,7 @@ describe('Dependabot keeps the pins from rotting', () => {
  * sets Node 26.3+, and every project runs the same versions as the rest).
  *
  * `ubuntu-latest` and a bare major Node are floating pins: the image or the Node under CI changes on
- * GitHub's schedule, not ours. Node is now `.github/node/Dockerfile` alone. Each
+ * GitHub's schedule, not ours. Node is now `docker/node/Dockerfile` alone. Each
  * reader is an allow-list of the one value written, so every other spelling
  * (a list, an expression, a block of labels, another case) fails, naming it.
  */
@@ -293,14 +207,14 @@ const workflow = (file: string) => readFileSync(join(WORKFLOWS, file), 'utf8');
 
 /**
  * The read step every Node setup follows (shyden-labs/repo-template#143): it takes the exact version
- * from the one file Dependabot bumps, `.github/node/Dockerfile`, and fails the
+ * from the one file Dependabot bumps, `docker/node/Dockerfile`, and fails the
  * job when that file holds no exact `FROM node:x.y.z` line, so setup-node
  * never gets an empty version and falls back to the runner's own Node.
  */
 const READ_STEP = [
   '- id: node',
   '  run: |',
-  "    version=$(sed -nE 's/^FROM node:([0-9]+\\.[0-9]+\\.[0-9]+)$/\\1/p' .github/node/Dockerfile)",
+  "    version=$(sed -nE 's/^FROM node:([0-9]+\\.[0-9]+\\.[0-9]+)$/\\1/p' docker/node/Dockerfile)",
   '    test -n "$version"',
   '    echo "version=$version" >> "$GITHUB_OUTPUT"',
 ];
@@ -357,7 +271,7 @@ const nodePin = (text: string): { version: string } | { wrong: string } => {
 describe('the template runs one Node and one runner, pinned exactly', () => {
   it(`every job runs on ${RUNNER}, judged over every runs-on read`, () => {
     const runners = workflowFiles().flatMap((f) => runnersIn(f, workflow(f)));
-    expect({ read: runners.length, floating: floating(runners) }).toEqual({ read: 15, floating: [] });
+    expect({ read: runners.length, floating: floating(runners) }).toEqual({ read: 11, floating: [] });
   });
 
   const job = (runsOn: string) => ['jobs:', '  build:', `    runs-on:${runsOn}`, '    steps:', '      - run: true', ''].join('\n');
@@ -388,7 +302,7 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
 
   it("every setup-node step takes the read step's version and follows it, judged over every step read", () => {
     const steps = workflowFiles().flatMap((f) => setupNodeSteps(f, workflow(f)));
-    expect({ read: steps.length, wrong: steps.filter(({ wrong }) => wrong.length > 0) }).toEqual({ read: 13, wrong: [] });
+    expect({ read: steps.length, wrong: steps.filter(({ wrong }) => wrong.length > 0) }).toEqual({ read: 9, wrong: [] });
   });
 
   const steps = (...lines: string[]) => ['    steps:', ...lines, ''].join('\n');
@@ -473,7 +387,7 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
 
   // No version is written here: a second copy would turn every Dependabot pull request red until edited by hand (reference-supply-chain.md, 2026-10-30).
   it('reads an exact Node 26 from the one file Dependabot bumps, whatever patch Dependabot moved it to', () => {
-    const pin = nodePin(readFileSync('.github/node/Dockerfile', 'utf8'));
+    const pin = nodePin(readFileSync('docker/node/Dockerfile', 'utf8'));
     // A refused file prints `wrong: <its reason>` here, with no branch left unrun on a valid file.
     expect(
       Object.entries(pin)
@@ -507,14 +421,15 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
     expect(nodePin('FROM node:26.15.0\nUSER node')).toEqual({ version: '26.15.0' });
   });
 
-  it('has Dependabot bump the Dockerfile within major 26, on develop', () => {
+  it('has Dependabot bump the Dockerfile within major 26', () => {
     expect(configBody()).toContain(
       [
         "  - package-ecosystem: 'docker'",
-        "    directory: '/.github/node'",
-        "    target-branch: 'develop'",
+        "    directory: '/docker/node'",
         '    schedule:',
         "      interval: 'weekly'",
+        '    cooldown:',
+        '      default-days: 7',
         '    ignore:',
         "      - dependency-name: 'node'",
         '        update-types:',
@@ -567,60 +482,5 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
       ['esbuild', 'fsevents', 'workerd'],
       ['esbuild', 'fsevents', 'workerd'],
     ]);
-  });
-});
-
-/**
- * GitHub: "Dependabot raises pull requests for security updates against the
- * default branch only", and `target-branch` steers version updates alone. So
- * with `main` as the default branch every SECURITY fix opens against `main`,
- * outside the develop gate (shyden-labs/ShyTalk-legacy#2183 sat there for a month). The default
- * branch must be `develop`, or `main` once the project switches to repo-template's CI and every merge lands on
- * `main` (shyden-labs/ShyTalk#638), and only CI can see the repository setting, so CI
- * checks it as its FIRST step: a wrong default fails within seconds, before
- * anything is installed (issue shyden-labs/repo-template#46).
- */
-describe('security fixes open against develop', () => {
-  const STEP = /^\s*- name:\s*The default branch is develop or main\s*$/;
-  const ciLines = () => withoutYamlComments(readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8')).split('\n');
-
-  /** Each such step's own lines: everything after its `- name:` indented deeper than it. */
-  const defaultBranchSteps = () => {
-    const lines = ciLines();
-    return lines.flatMap((line, at) => {
-      if (!STEP.test(line)) return [];
-      const indent = line.search(/\S/);
-      // The blank sentinel ends a step that is the file's last.
-      const rest = [...lines.slice(at + 1), ''];
-      return [
-        rest
-          .slice(
-            0,
-            rest.findIndex((next) => next.search(/\S/) <= indent),
-          )
-          .join('\n'),
-      ];
-    });
-  };
-
-  it('CI has exactly one step checking the default branch', () => {
-    expect(defaultBranchSteps()).toHaveLength(1);
-  });
-
-  it('the step reads the repository setting and fails unless it is develop or main', () => {
-    const steps = defaultBranchSteps();
-    expect(steps, 'no default-branch step in ci.yml').toHaveLength(1);
-    const block = steps.join('\n');
-    expect(block).toMatch(/DEFAULT_BRANCH:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/);
-    expect(block).toMatch(
-      /if \[ "\$DEFAULT_BRANCH" != "develop" \] && \[ "\$DEFAULT_BRANCH" != "main" \]; then[\s\S]*\bexit 1\b[\s\S]*\bfi\b/,
-    );
-    // A skipped or tolerated step reports success: the check must run and must fail the job.
-    expect(block).not.toMatch(/continue-on-error/);
-    expect(block).not.toMatch(/^\s*if:/m);
-  });
-
-  it('the check runs before anything else in the job', () => {
-    expect(ciLines().find((line) => /^\s*- (name|uses|run):/.test(line))).toMatch(STEP);
   });
 });

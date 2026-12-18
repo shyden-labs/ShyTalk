@@ -10,14 +10,15 @@
     "test:unit": "vitest run --config vitest.unit.config.ts",
     "test:coverage": "vitest run --config vitest.unit.config.ts --coverage.enabled",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tests/end-to-end && tsc --noEmit -p apps/web/scripts",
+    "build": "SITE_ENVIRONMENT=dev npm run build:web",
     "build:web": "astro build --root apps/web",
     "test:e2e": "playwright test -c tests/end-to-end",
     "test:phones": "node tests/phones/phone-e2e.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:integration": "WRANGLER_SEND_METRICS=false vitest run --config vitest.integration.config.ts",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "prepare": "git config core.hooksPath .githooks"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -32,7 +33,9 @@
     "@vitest/coverage-v8": "5.1.2",
     "astro": "7.4.14",
     "eslint": "10.16.0",
+    "husky": "9.1.7",
     "imapflow": "2.12.2",
+    "lint-staged": "17.7.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
@@ -62,5 +65,9 @@
     "better-call": "1.4.9",
     "jose": "6.3.1",
     "valibot": "1.6.0"
+  },
+  "lint-staged": {
+    "*": "prettier --write --ignore-unknown",
+    "*.{ts,mts,cts,js,mjs,cjs}": "eslint --max-warnings 0"
   }
 }
