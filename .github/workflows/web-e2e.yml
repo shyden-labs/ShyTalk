@@ -53,7 +53,16 @@ jobs:
           version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Playwright's image has no Node 26 in the runner's tool folder, so setup-node would download it every time; one slow
+      # download used up a job's whole limit (shyden-labs/ShyTalk#667). setup-node takes the restored copy.
+      - name: Keep Node in the cache
+        uses: actions/cache@v6.1.0
+        timeout-minutes: 3
+        with:
+          path: /__t/node
+          key: node-tool-${{ steps.node.outputs.version }}-x64
       - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: 'npm'
@@ -170,6 +179,7 @@ jobs:
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7.2.0
+        timeout-minutes: 5
         with:
           node-version: ${{ steps.node.outputs.version }}
           cache: 'npm'

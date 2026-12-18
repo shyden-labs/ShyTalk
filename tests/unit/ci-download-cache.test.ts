@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { withoutYamlComments } from './source-text.ts';
+import { withoutActionVersions, withoutYamlComments } from './source-text.ts';
 
 /**
  * CI caches every download, and still takes a newer version (global rule 2026-11-26; shyden-labs/ShyTalk#375). A cache
@@ -92,6 +92,28 @@ describe('CI download caching (shyden-labs/ShyTalk#375)', () => {
 
   it.each(DOWNLOADS_FRESH)('%s restores nothing from the cache', (job) => {
     expect(text(job)).not.toMatch(/actions\/cache(?:\/restore)?@|cache:\s*'?npm'?/);
+  });
+
+  // shyden-labs/ShyTalk#667: Playwright's image has no Node 26 in the runner's tool folder, and one slow download of it
+  // used up a browser job's whole time.
+  it('a browser job keeps Node in the cache under its exact version, restored before setup-node looks for it', () => {
+    const job = withoutActionVersions(text('web-e2e.yml:web-e2e-browser'));
+    const cache = job.indexOf(
+      [
+        '      - name: Keep Node in the cache',
+        '        uses: actions/cache@<version>',
+        '        timeout-minutes: 3',
+        '        with:',
+        '          path: /__t/node',
+        '          key: node-tool-${{ steps.node.outputs.version }}-x64',
+      ].join('\n'),
+    );
+    expect(cache).toBeGreaterThan(job.indexOf('- id: node'));
+    expect(job.indexOf('uses: actions/setup-node@')).toBeGreaterThan(cache);
+  });
+
+  it.each(['web-e2e.yml:web-e2e-browser', 'web-e2e.yml:web-e2e'])('%s stops a stalled Node set-up at 5 minutes, by its step', (job) => {
+    expect(text(job)).toMatch(/ {6}- uses: actions\/setup-node@\S+\n {8}timeout-minutes: 5\n/);
   });
 
   it('web-e2e restores Edge and its OS packages by prefix, and saves them under the installed version', () => {

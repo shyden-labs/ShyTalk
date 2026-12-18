@@ -144,6 +144,8 @@ describe('web-e2e.yml', () => {
       // As root, git refuses the runner user's checkout until it is marked safe (shyden-labs/ShyTalk#239).
       { name: '', run: 'git config --global --add safe.directory $GITHUB_WORKSPACE', if: '' },
       { name: '', run: '|', if: '' },
+      // Node from the cache, so a slow download of it cannot use up the job (shyden-labs/ShyTalk#667).
+      { name: 'Keep Node in the cache', run: '', if: '' },
       { name: '', run: '', if: '' },
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
       // Edge and its OS packages come from the cache, and the install names its last download if it stalls
