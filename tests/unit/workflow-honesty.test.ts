@@ -85,15 +85,16 @@ describe('sonarcloud.yml', () => {
   });
 
   // Issue #240: a pull request's analysis counts only the files it changed, so the verdict is
-  // handed the pull request's file list to judge whether no source lines means no scan.
-  it("hands the verdict the pull request's changed files", () => {
+  // handed the pull request's file list to judge whether no source lines means no scan. A deleted file
+  // has no source left to measure, so the list leaves deletions out (shyden-labs/ShyTalk#661).
+  it("hands the verdict the pull request's changed files, deletions left out", () => {
     expect(read('sonarcloud.yml')).toContain(
       [
         '          SONAR_PULL_REQUEST: ${{ github.event.pull_request.number }}',
         '          BASE_REF: ${{ github.base_ref }}',
         '        run: |',
         '          if [ -n "$SONAR_PULL_REQUEST" ]; then',
-        '            git diff --name-only "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed-files.txt"',
+        '            git diff --name-only --diff-filter=d "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/changed-files.txt"',
         '            export SONAR_CHANGED_FILES="$RUNNER_TEMP/changed-files.txt"',
         '          fi',
         '          node scripts/sonar-verdict.ts .scannerwork/report-task.txt',
