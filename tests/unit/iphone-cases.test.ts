@@ -316,7 +316,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Two more (shyden-labs/ShyTalk#408): the progress bar's value and its percent inside; one more (#409): the
   // estimated launch line; counted, to be confirmed on CI.
   // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
-  'the roadmap page shows the board at once': { en: 33, id: 33, th: 33, vi: 33, 'zh-Hans': 33 },
+  'the roadmap page shows the board at once': { en: 37, id: 37, th: 37, vi: 37, 'zh-Hans': 37 },
 };
 
 describe('the iPhone cases', () => {
@@ -1620,6 +1620,24 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     ).rejects.toThrow('none');
   });
 
+  // #408 AC3: in each appearance the percent written in the bar is in sight and is the words' own.
+  it.each(roadmap.flatMap(([lang, c]) => (['light', 'dark'] as const).map((style) => [lang, style, c] as const)))(
+    '%s roadmap: fails when the bar hides its percent, or shows another, in the %s appearance alone',
+    async (lang, style, c) => {
+      const percentIn = '[role="progressbar"] .bar-percent';
+      const hides = safari(lang);
+      const seen = hides.isVisible.bind(hides);
+      hides.isVisible = (selector) =>
+        selector === percentIn && hides.appearances.at(-1) === style ? Promise.resolve(false) : seen(selector);
+      await expect(c.run(hides)).rejects.toThrow(`${style}: the bar's percent is out of sight`);
+      const differs = safari(lang);
+      const shown = differs.text.bind(differs);
+      differs.text = (selector) =>
+        selector === percentIn && differs.appearances.at(-1) === style ? Promise.resolve('3%') : shown(selector);
+      await expect(c.run(differs)).rejects.toThrow(`${style}: the bar's percent`);
+    },
+  );
+
   it.each(roadmap)('%s roadmap: fails when the read time is not worded in the phone’s own zone', async (lang, c) => {
     const locale = LOCALE[lang] ?? 'en';
     const page = safari(lang, { roadmapFacts: () => Promise.resolve(roadmapFacts(locale, { zone: 'UTC' })) });
@@ -1683,8 +1701,8 @@ describe('the iPhone copy of the roadmap page (shyden-labs/ShyTalk#321 AC3)', ()
     const error = await c.run(page, check).catch((caught: unknown) => caught);
     expect(String(error)).toContain('refused');
     expect(String(error)).toContain('label: 1');
-    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409); 33 with its look (#586).
-    expect(check.count).toBe(33);
+    // 29 since the progress bar's two checks (#408) and the estimated launch line (#409); 33 with its look (#586); 37 with the bar in each mode (#408).
+    expect(check.count).toBe(37);
   });
 });
 
