@@ -130,7 +130,7 @@ describe('fillPage', () => {
   });
 
   it('words the milestones in the page’s language', () => {
-    expect(fillPage(BUILT, SNAPSHOT as never, 'id', WORDS, { Groundwork: 'Fondasi' })).toContain('aria-label="Fondasi, done"');
+    expect(fillPage(BUILT, SNAPSHOT, 'id', WORDS, { Groundwork: 'Fondasi' })).toContain('aria-label="Fondasi, done"');
   });
 });
 
