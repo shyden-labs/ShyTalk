@@ -162,10 +162,9 @@ export async function main(
   };
   const problems = await settle(read());
   const timedOut = problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem));
+  const waited = timedOut ? `, still, after waiting ${String(WAIT_MS / 60_000)} minutes` : '';
   for (const problem of problems) {
-    deps.log(
-      `::error title=Not every check on the tag is green::${problem}${timedOut ? `, still, after waiting ${String(WAIT_MS / 60_000)} minutes` : ''}`,
-    );
+    deps.log(`::error title=Not every check on the tag is green::${problem}${waited}`);
   }
   if (problems.length > 0) return 1;
   // The deploy checks out exactly this commit, and refuses if the tag has moved since.
