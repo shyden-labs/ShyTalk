@@ -226,6 +226,11 @@ export function safariPage(
       await call('DELETE', `${at}/cookie`);
       await run('localStorage.clear(); sessionStorage.clear(); return true;');
     },
+    // The run's last step on Safari: on the site's own address, so only its cookies and stored values go
+    // (shyden-labs/ShyTalk#395). The same clearing as a fresh start.
+    async clearSite() {
+      await this.freshStart();
+    },
     async cspRefusals() {
       const texts = (await log('safariConsole')).map((entry) => String(entry.text));
       refusals.push(...texts.filter((text) => /Content Security Policy/i.test(text)));

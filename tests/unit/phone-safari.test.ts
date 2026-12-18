@@ -69,6 +69,19 @@ describe('safariPage: freshStart', () => {
   });
 });
 
+describe('safariPage: clearSite', () => {
+  it('opens the site, then deletes its cookies and clears both storages, the run’s last step on Safari (shyden-labs/ShyTalk#395)', async () => {
+    const fake = appium({ safariNetwork: [[], [network(`${BASE}/?phone-e2e=${VISIT}`, 200)]] });
+    await safariPage(fake.call, 's1', BASE, undefined, () => 'v1').clearSite();
+    const after = fake.calls.slice(2).map(([method, path, body]) => [method, path, body]);
+    expect(after[0]).toEqual(['POST', '/session/s1/url', { url: `${BASE}/?phone-e2e=v1` }]);
+    expect(after.slice(-2)).toEqual([
+      ['DELETE', '/session/s1/cookie', undefined],
+      ['POST', '/session/s1/execute/sync', { script: 'localStorage.clear(); sessionStorage.clear(); return true;', args: [] }],
+    ]);
+  });
+});
+
 describe('safariPage: goto', () => {
   it('drains both logs, opens the address on the target, and answers the document’s status', async () => {
     const fake = appium({

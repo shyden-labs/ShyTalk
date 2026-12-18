@@ -33,6 +33,8 @@ export interface SafariPage {
   goto(path: string): Promise<number>;
   /** Leaves no cookie or stored value from an earlier case, as each Playwright test starts with a fresh context. */
   freshStart(): Promise<void>;
+  /** Removes the test site's own cookies and stored values from Safari, the run's last step (shyden-labs/ShyTalk#395). */
+  clearSite(): Promise<void>;
   /** Every Content Security Policy refusal the console logged since the last `goto`. */
   cspRefusals(): Promise<string[]>;
   attribute(selector: string, name: string): Promise<string | null>;

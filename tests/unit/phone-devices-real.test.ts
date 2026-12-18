@@ -166,6 +166,211 @@ describe('the real phone steps', () => {
     ]);
   });
 
+  /** A message the clean-up sends to Chrome's DevTools browser socket. */
+  interface Sent {
+    id: number;
+    method: string;
+    params?: Record<string, unknown>;
+    sessionId?: string;
+  }
+
+  const TABS = [
+    { targetId: 'w1', type: 'service_worker', url: 'https://other.example/sw.js' },
+    { targetId: 't1', type: 'page', url: 'about:blank' },
+  ];
+
+  /** What Chrome 158 on the OnePlus answers, measured 2026-11-28 (shyden-labs/ShyTalk#396): a tab list, a session, then {}. */
+  function chrome(message: Sent): unknown[] {
+    if (message.method === 'Target.getTargets') return [{ id: message.id, result: { targetInfos: TABS } }];
+    if (message.method === 'Target.attachToTarget') return [{ id: message.id, result: { sessionId: 's1' } }];
+    return [{ id: message.id, result: {} }];
+  }
+
+  /** A stood-in DevTools browser socket: `reply` answers each message sent, or nothing; `fail` makes it error. */
+  function devtools(reply: (message: Sent) => unknown[], fail = false) {
+    answer = () => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:9333/devtools/browser/b1' });
+    const sockets: { url: string; sent: Sent[] }[] = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class extends EventTarget {
+        sent: Sent[] = [];
+        close = vi.fn();
+        readonly url: string;
+        constructor(url: string) {
+          super();
+          this.url = url;
+          sockets.push(this);
+          queueMicrotask(() => this.dispatchEvent(new Event(fail ? 'error' : 'open')));
+        }
+        send(text: string) {
+          const message = JSON.parse(text) as Sent;
+          this.sent.push(message);
+          for (const data of reply(message))
+            queueMicrotask(() => this.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(data) })));
+        }
+      },
+    );
+    return sockets;
+  }
+
+  it('clear only the test site’s data from a Chrome tab’s own DevTools session, then drop Chrome’s debug-app flag (shyden-labs/ShyTalk#396)', async () => {
+    printed = { adb: '' };
+    const sockets = devtools(chrome);
+    await realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example');
+    expect(requests.map(({ url }) => url)).toEqual(['http://127.0.0.1:9333/json/version']);
+    expect(sockets.map(({ url, sent }) => [url, sent])).toEqual([
+      [
+        'ws://127.0.0.1:9333/devtools/browser/b1',
+        [
+          { id: 1, method: 'Target.getTargets' },
+          { id: 2, method: 'Target.attachToTarget', params: { targetId: 't1', flatten: true } },
+          { id: 3, method: 'Storage.clearDataForOrigin', params: { origin: 'https://site.example', storageTypes: 'all' }, sessionId: 's1' },
+          { id: 4, method: 'Target.detachFromTarget', params: { sessionId: 's1' } },
+        ],
+      ],
+    ]);
+    expect(sockets[0]?.sent).toHaveLength(4);
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('name DevTools’ refusal to clear the site, and still drop the debug-app flag (shyden-labs/ShyTalk#395)', async () => {
+    printed = { adb: '' };
+    devtools((message) =>
+      message.method === 'Storage.clearDataForOrigin' ? [{ id: message.id, error: { message: 'Not allowed' } }] : chrome(message),
+    );
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).rejects.toThrow(
+      'Chrome did not clear https://site.example: Not allowed',
+    );
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('name a tab DevTools will not attach to, and still drop the debug-app flag (shyden-labs/ShyTalk#396)', async () => {
+    printed = { adb: '' };
+    devtools((message) =>
+      message.method === 'Target.attachToTarget'
+        ? [{ id: message.id, error: { message: 'No target with given id found' } }]
+        : chrome(message),
+    );
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).rejects.toThrow(
+      'Chrome did not clear https://site.example: No target with given id found',
+    );
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('name a Chrome with no open tab to clear from, and still drop the debug-app flag (shyden-labs/ShyTalk#396)', async () => {
+    printed = { adb: '' };
+    const sockets = devtools((message) =>
+      message.method === 'Target.getTargets' ? [{ id: message.id, result: { targetInfos: [TABS[0]] } }] : chrome(message),
+    );
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).rejects.toThrow(
+      'Chrome has no open tab to clear https://site.example from',
+    );
+    expect(sockets[0]?.sent.map(({ method }) => method)).toEqual(['Target.getTargets']);
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('name a DevTools answer it cannot read at once, rather than wait out the 10 s, and still drop the debug-app flag (shyden-labs/ShyTalk#396)', async () => {
+    printed = { adb: '' };
+    devtools((message) => (message.method === 'Target.getTargets' ? [{ id: message.id }] : chrome(message)));
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).rejects.toThrow(
+      'Chrome did not clear https://site.example: TypeError',
+    );
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('pass over a DevTools message that is not the answer, and wait for the answer (shyden-labs/ShyTalk#395)', async () => {
+    printed = { adb: '' };
+    devtools((message) => [
+      { id: message.id + 100, error: { message: 'an answer to another call' } },
+      { method: 'Target.attachedToTarget' },
+      ...chrome(message),
+    ]);
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).resolves.toBeUndefined();
+  });
+
+  it('give up on DevTools after 10 s with no answer, naming the site, and still drop the debug-app flag (shyden-labs/ShyTalk#395)', async () => {
+    vi.useFakeTimers();
+    printed = { adb: '' };
+    devtools(() => []);
+    const clearing = realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example');
+    const settled = expect(clearing).rejects.toThrow('Chrome did not clear https://site.example within 10 s');
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settled;
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('name a DevTools socket that fails, and still drop the debug-app flag (shyden-labs/ShyTalk#395)', async () => {
+    printed = { adb: '' };
+    devtools(() => [], true);
+    await expect(realDeps().cleanOneplus('http://127.0.0.1:9333', 'https://site.example')).rejects.toThrow(
+      "Chrome's DevTools socket failed while clearing https://site.example",
+    );
+    expect(ran).toEqual([['adb', 'shell', 'am', 'clear-debug-app']]);
+  });
+
+  it('tell whether this Mac’s WebDriverAgent is on the iPhone, from devicectl’s app list (shyden-labs/ShyTalk#395)', async () => {
+    printed = { xcrun: '' };
+    vi.mocked(readFile).mockResolvedValueOnce(
+      JSON.stringify({
+        result: { apps: [{ bundleIdentifier: 'com.shyden.WebDriverAgentRunner.xctrunner' }, { bundleIdentifier: 'com.apple.x' }] },
+      }),
+    );
+    vi.mocked(readFile).mockResolvedValueOnce(JSON.stringify({ result: { apps: [{ bundleIdentifier: 'com.apple.x' }] } }));
+    const deps = realDeps();
+    expect(await deps.wdaInstalled('U1')).toBe(true);
+    expect(await deps.wdaInstalled('U1')).toBe(false);
+    expect(ran[0]).toEqual([
+      'xcrun',
+      'devicectl',
+      'device',
+      'info',
+      'apps',
+      '--device',
+      'U1',
+      '--json-output',
+      'test-results/devicectl-apps.json',
+    ]);
+  });
+
+  it('uninstall each copy of this Mac’s WebDriverAgent from the iPhone, and nothing else (shyden-labs/ShyTalk#395)', async () => {
+    printed = { xcrun: '' };
+    vi.mocked(readFile).mockResolvedValueOnce(
+      JSON.stringify({
+        result: {
+          apps: [
+            { bundleIdentifier: 'com.shyden.WebDriverAgentRunner.xctrunner' },
+            { bundleIdentifier: 'com.apple.mobilesafari' },
+            { bundleIdentifier: 'com.shyden.WebDriverAgentRunner' },
+          ],
+        },
+      }),
+    );
+    await realDeps().removeWda('U1');
+    expect(ran.slice(1)).toEqual([
+      ['xcrun', 'devicectl', 'device', 'uninstall', 'app', '--device', 'U1', 'com.shyden.WebDriverAgentRunner.xctrunner'],
+      ['xcrun', 'devicectl', 'device', 'uninstall', 'app', '--device', 'U1', 'com.shyden.WebDriverAgentRunner'],
+    ]);
+  });
+
+  it('on Ctrl-C run the clean-up, then end the run with 130; stop listening when asked (shyden-labs/ShyTalk#395)', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const before = process.listenerCount('SIGINT');
+    const cleanUp = vi.fn(() => Promise.resolve());
+    const stop = realDeps().onInterrupt(cleanUp);
+    expect(process.listenerCount('SIGINT')).toBe(before + 1);
+    process.emit('SIGINT');
+    await vi.waitFor(() => {
+      expect(exit).toHaveBeenCalledWith(130);
+    });
+    expect(cleanUp).toHaveBeenCalledTimes(1);
+    stop();
+    expect(process.listenerCount('SIGINT')).toBe(before);
+    // A run that ends by itself stops listening, so a later Ctrl-C cleans nothing twice.
+    const untouched = vi.fn(() => Promise.resolve());
+    realDeps().onInterrupt(untouched)();
+    expect(process.listenerCount('SIGINT')).toBe(before);
+  });
+
   it('find the one iPhone on a cable through devicectl’s JSON file', async () => {
     printed = { xcrun: '' };
     vi.mocked(readFile).mockResolvedValue(

@@ -35,6 +35,92 @@ export function oneplusCounts(text: string): Record<string, number> {
 }
 
 const DEVICES_FILE = 'test-results/devicectl-devices.json';
+const APPS_FILE = 'test-results/devicectl-apps.json';
+/** Every copy of this Mac's WebDriverAgent on the iPhone: Appium installs it as `<updatedWDABundleId>.xctrunner`. */
+/** How long Chrome's DevTools gets to clear the test site's data. */
+const CLEAR_SITE_MS = 10_000;
+const WDA_BUNDLE = /^com\.shyden\.WebDriverAgentRunner(\.|$)/;
+
+/** One DevTools answer: its call's id, and its result or error. */
+interface DevtoolsReply {
+  id?: number;
+  result?: Record<string, unknown>;
+  error?: { message: string };
+}
+
+/**
+ * Asks Chrome's DevTools to clear everything `origin` stored, and nothing else.
+ * Chrome 158 on the OnePlus refuses `Storage.clearDataForOrigin` on the browser
+ * socket (-32603) but accepts it on a tab's own session, so the call goes
+ * through an open tab, attached and then let go (measured 2026-11-28,
+ * shyden-labs/ShyTalk#396).
+ */
+async function clearOrigin(endpoint: string, origin: string): Promise<void> {
+  const version = (await (await fetch(`${endpoint}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const socket = new WebSocket(version.webSocketDebuggerUrl);
+  const waiting = new Map<number, (reply: DevtoolsReply) => void>();
+  let next = 0;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`Chrome did not clear ${origin} within ${String(CLEAR_SITE_MS / 1000)} s`));
+      }, CLEAR_SITE_MS);
+      const fail = (error: Error) => {
+        clearTimeout(timer);
+        reject(error);
+      };
+      /** Sends one call and settles with its result; a DevTools error ends the clean-up, naming it. */
+      const call = (method: string, params?: Record<string, unknown>, sessionId?: string) =>
+        new Promise<Record<string, unknown> | undefined>((answered) => {
+          next += 1;
+          waiting.set(next, (reply) => {
+            if (reply.error === undefined) answered(reply.result);
+            else fail(new Error(`Chrome did not clear ${origin}: ${reply.error.message}`));
+          });
+          socket.send(JSON.stringify({ id: next, method, ...(params && { params }), ...(sessionId && { sessionId }) }));
+        });
+      socket.addEventListener('error', () => {
+        fail(new Error(`Chrome's DevTools socket failed while clearing ${origin}`));
+      });
+      socket.addEventListener('message', (event) => {
+        const reply = JSON.parse(String((event as MessageEvent).data)) as DevtoolsReply;
+        // Only answers to this clean-up's calls count; events and other answers are passed over.
+        const settle = reply.id === undefined ? undefined : waiting.get(reply.id);
+        if (settle === undefined || reply.id === undefined) return;
+        waiting.delete(reply.id);
+        settle(reply);
+      });
+      socket.addEventListener('open', () => {
+        void (async () => {
+          const { targetInfos } = (await call('Target.getTargets')) as { targetInfos: { targetId: string; type: string }[] };
+          const tab = targetInfos.find(({ type }) => type === 'page');
+          if (tab === undefined) {
+            fail(new Error(`Chrome has no open tab to clear ${origin} from`));
+            return;
+          }
+          const { sessionId } = (await call('Target.attachToTarget', { targetId: tab.targetId, flatten: true })) as { sessionId: string };
+          await call('Storage.clearDataForOrigin', { origin, storageTypes: 'all' }, sessionId);
+          await call('Target.detachFromTarget', { sessionId });
+          clearTimeout(timer);
+          resolve();
+        })().catch((error: unknown) => {
+          // An answer shaped unlike Chrome's (no tab list, no session) fails at once, naming why.
+          fail(new Error(`Chrome did not clear ${origin}: ${String(error)}`));
+        });
+      });
+    });
+  } finally {
+    socket.close();
+  }
+}
+
+/** The bundle ids of this Mac's WebDriverAgent on the iPhone, from devicectl's app list. */
+async function wdaBundles(udid: string): Promise<string[]> {
+  await mkdir('test-results', { recursive: true });
+  await exec('xcrun', ['devicectl', 'device', 'info', 'apps', '--device', udid, '--json-output', APPS_FILE]);
+  const list = JSON.parse(await readFile(APPS_FILE, 'utf8')) as { result: { apps: { bundleIdentifier: string }[] } };
+  return list.result.apps.map(({ bundleIdentifier }) => bundleIdentifier).filter((id) => WDA_BUNDLE.test(id));
+}
 /** How long Appium gets to answer /status, and to exit once asked. */
 const APPIUM_START_MS = 60_000;
 const APPIUM_STOP_MS = 30_000;
@@ -204,6 +290,14 @@ export function realDeps(): PhoneDeps {
       await exec('adb', ['forward', `tcp:${String(DEVTOOLS_PORT)}`, 'localabstract:chrome_devtools_remote']);
       return `http://127.0.0.1:${String(DEVTOOLS_PORT)}`;
     },
+    async cleanOneplus(endpoint, origin) {
+      try {
+        await clearOrigin(endpoint, origin);
+      } finally {
+        // forward() made Chrome the persistent debug app; the phone goes back to having none.
+        await exec('adb', ['shell', 'am', 'clear-debug-app']);
+      }
+    },
     async unforward() {
       await exec('adb', ['forward', '--remove', `tcp:${String(DEVTOOLS_PORT)}`]);
     },
@@ -224,6 +318,13 @@ export function realDeps(): PhoneDeps {
       await mkdir('test-results', { recursive: true });
       await exec('xcrun', ['devicectl', 'list', 'devices', '--json-output', DEVICES_FILE]);
       return pickIphone(JSON.parse(await readFile(DEVICES_FILE, 'utf8')) as DeviceList);
+    },
+    async wdaInstalled(udid) {
+      return (await wdaBundles(udid)).length > 0;
+    },
+    async removeWda(udid) {
+      for (const bundle of await wdaBundles(udid))
+        await exec('xcrun', ['devicectl', 'device', 'uninstall', 'app', '--device', udid, bundle]);
     },
     async startAppium() {
       // The last run's WebDriverAgent listener may still hold the iPhone's port (#224).
@@ -275,6 +376,16 @@ export function realDeps(): PhoneDeps {
     cases: IPHONE_CASES,
     print: (line) => {
       console.log(line);
+    },
+    onInterrupt(cleanUp) {
+      // 130 is the shell's code for a run ended by Ctrl-C.
+      const handler = (): void => {
+        void cleanUp().finally(() => process.exit(130));
+      };
+      process.once('SIGINT', handler);
+      return () => {
+        process.off('SIGINT', handler);
+      };
     },
   };
 }

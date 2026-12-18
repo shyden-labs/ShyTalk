@@ -180,18 +180,25 @@ function deps(overrides: Partial<PhoneDeps> = {}): PhoneDeps & { steps: string[]
     devPass: (host: string) => (steps.push(`dev pass ${host}`), Promise.resolve(`pass-for-${host}`)),
     devSecret: (name: string) => (steps.push(`dev secret ${name}`), Promise.resolve(`${name}-value`)),
     forward: step('forward', 'http://127.0.0.1:9333'),
+    cleanOneplus: step('clean oneplus'),
     unforward: step('unforward'),
     playwright: step('playwright', 0),
     readOneplusReport: () => (steps.push('read report'), Promise.resolve(oneplusReport(['a']))),
     readOneplusCounts: () => (steps.push('read counts'), Promise.resolve({ a: 2 })),
     iphoneUdid: step('udid', 'UDID-1'),
+    wdaInstalled: step('wda installed', false),
+    removeWda: step('remove wda'),
     startAppium: step('start appium'),
     openSession: step('open session', 's1'),
-    page: (_session: string, address: string) => (steps.push(`page ${address}`), page),
+    page: (_session: string, address: string) => (
+      steps.push(`page ${address}`),
+      { ...page, clearSite: () => (steps.push('clear site'), Promise.resolve()) }
+    ),
     closeSession: step('close session'),
     stopAppium: step('stop appium'),
     cases: [checking('a', 2)],
     print: (line: string) => void steps.push(`print ${line}`),
+    onInterrupt: () => (steps.push('on interrupt'), () => void steps.push('off interrupt')),
     ...overrides,
   };
 }
@@ -337,18 +344,24 @@ describe('runPhones', () => {
       `dev pass ${new URL(DEV_ORIGIN).host}`,
       'dev secret shytalk-dev-roadmap-webhook-secret',
       'dev secret shytalk-dev-shydesk-callback-secret',
+      'on interrupt',
       'forward',
       `playwright ${DEV_ORIGIN} http://127.0.0.1:9333`,
+      `clean oneplus http://127.0.0.1:9333 ${DEV_ORIGIN}`,
       'unforward',
       'read report',
       'read counts',
       'udid',
+      'wda installed UDID-1',
       'start appium',
       "print phone-e2e: Appium's full log: test-results/appium.log",
       'open session UDID-1',
       `page ${DEV_ORIGIN}`,
+      'clear site',
       'close session s1',
       'stop appium',
+      'remove wda UDID-1',
+      'off interrupt',
       'print iphone-air: a passed',
       'print oneplus: 1 tests, 0 skipped',
       'print iphone-air: 1 tests, 0 skipped',
@@ -393,8 +406,11 @@ describe('runPhones', () => {
       `dev pass ${new URL(DEV_ORIGIN).host}`,
       'dev secret shytalk-dev-roadmap-webhook-secret',
       'dev secret shytalk-dev-shydesk-callback-secret',
+      'on interrupt',
       'forward',
+      `clean oneplus http://127.0.0.1:9333 ${DEV_ORIGIN}`,
       'unforward',
+      'off interrupt',
       'print phone-e2e: npx not found',
     ]);
   });
@@ -406,9 +422,11 @@ describe('runPhones', () => {
       },
     });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps.slice(-3)).toEqual([
+    expect(d.steps.slice(-5)).toEqual([
       'close session s1',
       'stop appium',
+      'remove wda UDID-1',
+      'off interrupt',
       "print phone-e2e: Safari went away (Appium's full log: test-results/appium.log)",
     ]);
   });
@@ -416,8 +434,10 @@ describe('runPhones', () => {
   it('stops Appium when no session opens', async () => {
     const d = deps({ openSession: () => Promise.reject(new Error('WebDriverAgent did not start')) });
     await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
-    expect(d.steps.slice(-2)).toEqual([
+    expect(d.steps.slice(-4)).toEqual([
       'stop appium',
+      'remove wda UDID-1',
+      'off interrupt',
       "print phone-e2e: WebDriverAgent did not start (Appium's full log: test-results/appium.log)",
     ]);
     expect(d.steps.some((s) => s.startsWith('close session'))).toBe(false);
@@ -457,5 +477,117 @@ describe('runPhones', () => {
     await runPhones(DEV_ORIGIN, d);
     expect(d.steps.some((line) => line.includes(`no document for ${DEV_ORIGIN}`))).toBe(true);
     expect(d.steps.filter((line) => line.includes(`pass-for-${new URL(DEV_ORIGIN).host}`))).toEqual([]);
+  });
+});
+
+/**
+ * Every phone run leaves each phone as it found it, on pass, failure and Ctrl-C (shyden-labs/ShyTalk#395): the
+ * test site's own data in Chrome on the OnePlus and Safari on the iPhone, Chrome's debug-app flag, and a
+ * WebDriverAgent the run installed. Nothing the run did not make is removed.
+ */
+describe('runPhones: clean-up (shyden-labs/ShyTalk#395)', () => {
+  it('clears the site from Chrome before the forward goes, even when Playwright cannot run', async () => {
+    const d = deps({ playwright: () => Promise.reject(new Error('npx not found')) });
+    await expect(runPhones(TEST_ORIGIN, d)).resolves.toBe(1);
+    const clean = d.steps.indexOf(`clean oneplus http://127.0.0.1:9333 ${TEST_ORIGIN}`);
+    expect(clean).toBeGreaterThan(-1);
+    expect(clean).toBeLessThan(d.steps.indexOf('unforward'));
+  });
+
+  it('still removes the forward and fails naming why when clearing Chrome fails', async () => {
+    const d = deps({ cleanOneplus: () => Promise.reject(new Error('DevTools refused Storage.clearDataForOrigin')) });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
+    expect(d.steps).toContain('unforward');
+    expect(d.steps).toContain('print phone-e2e: clean-up: DevTools refused Storage.clearDataForOrigin');
+  });
+
+  it('clears the site from Safari before the session closes, when a case fails too', async () => {
+    const d = deps({ cases: [failing('a', 'no visible navigation')] });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
+    expect(d.steps.indexOf('clear site')).toBe(d.steps.indexOf('close session s1') - 1);
+  });
+
+  it('removes the WebDriverAgent it installed when no session opens', async () => {
+    const d = deps({ openSession: () => Promise.reject(new Error('WebDriverAgent did not start')) });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
+    expect(d.steps.indexOf('remove wda UDID-1')).toBe(d.steps.indexOf('stop appium') + 1);
+  });
+
+  it('removes the WebDriverAgent it installed when Appium cannot start', async () => {
+    const d = deps({ startAppium: () => Promise.reject(new Error('Appium exited 1 before it was ready')) });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
+    expect(d.steps).toContain('remove wda UDID-1');
+  });
+
+  it('keeps a WebDriverAgent that was on the iPhone before the run', async () => {
+    const d = deps({ wdaInstalled: () => Promise.resolve(true) });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(0);
+    expect(d.steps.some((s) => s.startsWith('remove wda'))).toBe(false);
+  });
+
+  it('on Ctrl-C during the OnePlus run, clears Chrome and removes the forward once, and again never', async () => {
+    let interrupt: (() => Promise<void>) | undefined;
+    let finish: (code: number) => void = () => undefined;
+    const d = deps({
+      onInterrupt: (handler) => ((interrupt = handler), () => undefined),
+      playwright: () => new Promise<number>((resolve) => (finish = resolve)),
+    });
+    const running = runPhones(DEV_ORIGIN, d);
+    await vi.waitFor(() => {
+      expect(interrupt).toBeDefined();
+      expect(d.steps).toContain('forward');
+    });
+    await interrupt?.();
+    expect(d.steps.slice(-2)).toEqual([`clean oneplus http://127.0.0.1:9333 ${DEV_ORIGIN}`, 'unforward']);
+    finish(130);
+    await running;
+    expect(d.steps.filter((s) => s.startsWith('clean oneplus'))).toHaveLength(1);
+    expect(d.steps.filter((s) => s === 'unforward')).toHaveLength(1);
+  });
+
+  it('on Ctrl-C during the iPhone cases, clears Safari, closes the session, stops Appium and removes WebDriverAgent, in that order', async () => {
+    let interrupt: (() => Promise<void>) | undefined;
+    let finish: () => void = () => undefined;
+    const d = deps({
+      onInterrupt: (handler) => ((interrupt = handler), () => undefined),
+      cases: [{ title: 'a', run: () => new Promise<void>((resolve) => (finish = resolve)) }],
+    });
+    const running = runPhones(DEV_ORIGIN, d);
+    await vi.waitFor(() => {
+      expect(d.steps).toContain(`page ${DEV_ORIGIN}`);
+    });
+    await interrupt?.();
+    expect(d.steps.slice(-4)).toEqual(['clear site', 'close session s1', 'stop appium', 'remove wda UDID-1']);
+    finish();
+    await running;
+    expect(d.steps.filter((s) => s === 'close session s1')).toHaveLength(1);
+    expect(d.steps.filter((s) => s.startsWith('remove wda'))).toHaveLength(1);
+  });
+
+  it('names a clean-up step that fails with something other than an Error (shyden-labs/ShyTalk#395)', async () => {
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the point: a step rejecting with a bare string
+    const d = deps({ removeWda: () => Promise.reject('devicectl went away') });
+    await expect(runPhones(DEV_ORIGIN, d)).resolves.toBe(1);
+    expect(d.steps).toContain('print phone-e2e: clean-up: devicectl went away');
+  });
+
+  it('undoes each step once when Ctrl-C comes while the run is already cleaning up (shyden-labs/ShyTalk#395)', async () => {
+    let interrupt: (() => Promise<void>) | undefined;
+    let cleared: () => void = () => undefined;
+    const d = deps({
+      onInterrupt: (handler) => ((interrupt = handler), () => undefined),
+      playwright: () => Promise.reject(new Error('npx not found')),
+      cleanOneplus: () => (d.steps.push('clean oneplus'), new Promise<void>((resolve) => (cleared = resolve))),
+    });
+    const running = runPhones(DEV_ORIGIN, d);
+    await vi.waitFor(() => {
+      expect(d.steps).toContain('clean oneplus');
+    });
+    const interrupted = interrupt?.();
+    cleared();
+    await interrupted;
+    await running;
+    expect(d.steps.filter((s) => s === 'unforward')).toHaveLength(1);
+    expect(d.steps.filter((s) => s === 'clean oneplus')).toHaveLength(1);
   });
 });

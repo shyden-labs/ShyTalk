@@ -41,6 +41,11 @@ export interface PhoneDeps {
   devSecret(service: string): Promise<string>;
   /** Forwards Chrome's DevTools socket on the OnePlus; answers the endpoint. */
   forward(): Promise<string>;
+  /**
+   * Clears what the run left in Chrome on the OnePlus: the test site's own data (`origin` alone, never another
+   * site's) and Chrome's debug-app flag (shyden-labs/ShyTalk#395).
+   */
+  cleanOneplus(endpoint: string, origin: string): Promise<void>;
   unforward(): Promise<void>;
   /** Runs the Playwright suite on the OnePlus; answers its exit code. */
   playwright(address: string, endpoint: string): Promise<number>;
@@ -48,6 +53,9 @@ export interface PhoneDeps {
   /** The checks each test ran on the OnePlus, from tests/end-to-end/assertion-counts.ts. */
   readOneplusCounts(): Promise<Record<string, number>>;
   iphoneUdid(): Promise<string>;
+  /** Whether this Mac's WebDriverAgent is on the iPhone before the run, so the run removes only one it installed. */
+  wdaInstalled(udid: string): Promise<boolean>;
+  removeWda(udid: string): Promise<void>;
   startAppium(): Promise<void>;
   openSession(udid: string): Promise<string>;
   page(session: string, address: string): SafariPage;
@@ -55,6 +63,47 @@ export interface PhoneDeps {
   stopAppium(): Promise<void>;
   cases: IphoneCase[];
   print(line: string): void;
+  /** Runs `cleanUp` on Ctrl-C, before the process ends; answers the function that stops listening. */
+  onInterrupt(cleanUp: () => Promise<void>): () => void;
+}
+
+/**
+ * What the run must undo, each step taken at most once and the latest first: by the run's own `finally` on pass and
+ * failure, or by Ctrl-C (shyden-labs/ShyTalk#395). A step that fails is printed and the rest still run.
+ */
+function cleanUps(print: (line: string) => void) {
+  type Step = { name: string; undo: () => Promise<void> };
+  const steps: Step[] = [];
+  const failed: string[] = [];
+  const take = async (step: Step): Promise<void> => {
+    // Ctrl-C and the run's own finally may reach the same step: the first takes it, the other finds it gone.
+    const at = steps.indexOf(step);
+    if (at === -1) return;
+    steps.splice(at, 1);
+    try {
+      await step.undo();
+    } catch (error) {
+      const line = `clean-up: ${error instanceof Error ? error.message : String(error)}`;
+      failed.push(line);
+      print(`phone-e2e: ${line}`);
+    }
+  };
+  return {
+    failed,
+    add(name: string, undo: () => Promise<void>): void {
+      steps.push({ name, undo });
+    },
+    /** Takes the steps from `name` on: the newest first, down to and including `name`. */
+    async upTo(name: string): Promise<void> {
+      const at = steps.findIndex((step) => step.name === name);
+      // Ctrl-C may already have taken it, and every step after it.
+      if (at === -1) return;
+      for (const step of steps.slice(at).reverse()) await take(step);
+    },
+    async all(): Promise<void> {
+      for (const step of [...steps].reverse()) await take(step);
+    },
+  };
 }
 
 export const PHONES = ['oneplus', 'iphone-air'] as const;
@@ -174,6 +223,11 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
   }
   const errors: string[] = [];
   let appiumStarted = false;
+  const origin = new URL(address).origin;
+  const undo = cleanUps((line) => {
+    d.print(line);
+  });
+  let stopListening = (): void => undefined;
   try {
     // Both phones' closed-testing journey reads its mail from the real test mailbox (shyden-labs/ShyTalk#150):
     // the OnePlus's Playwright inherits this environment, and the iPhone's cases run in this process.
@@ -183,30 +237,40 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     if (environment === 'dev') process.env.E2E_DEV_PASS = await d.devPass(new URL(address).host);
     // On DEV the phones sign a board delivery and a ShyDesk suspension with DEV's own secrets (shyden-labs/ShyTalk#379).
     if (environment === 'dev') await giveDevSecrets(d);
+    // From the first step that touches a phone, Ctrl-C undoes what the run has done so far.
+    const stop = d.onInterrupt(() => undo.all());
+    stopListening = () => {
+      stopListening = () => undefined;
+      stop();
+    };
     const endpoint = await d.forward();
+    undo.add('forward', () => d.unforward());
+    undo.add('chrome', () => d.cleanOneplus(endpoint, origin));
     let code: number;
     try {
       code = await d.playwright(address, endpoint);
     } finally {
-      await d.unforward();
+      await undo.upTo('forward');
     }
     if (code !== 0) errors.push(`Playwright exited ${String(code)} on the OnePlus`);
     const oneplus = await d.readOneplusReport();
     const oneplusCounts = await d.readOneplusCounts();
     const udid = await d.iphoneUdid();
-    await d.startAppium();
-    appiumStarted = true;
-    d.print(`phone-e2e: Appium's full log: ${APPIUM_LOG}`);
+    if (!(await d.wdaInstalled(udid))) undo.add('wda', () => d.removeWda(udid));
     let iphone: CaseResult[];
     try {
+      undo.add('appium', () => d.stopAppium());
+      await d.startAppium();
+      appiumStarted = true;
+      d.print(`phone-e2e: Appium's full log: ${APPIUM_LOG}`);
       const session = await d.openSession(udid);
-      try {
-        iphone = await runCases(d.cases, d.page(session, address));
-      } finally {
-        await d.closeSession(session);
-      }
+      undo.add('session', () => d.closeSession(session));
+      const safari = d.page(session, address);
+      undo.add('safari', () => safari.clearSite());
+      iphone = await runCases(d.cases, safari);
     } finally {
-      await d.stopAppium();
+      await undo.all();
+      stopListening();
     }
     for (const result of iphone)
       d.print(result.status === 'expected' ? `iphone-air: ${result.title} passed` : `iphone-air: ${result.title} FAILED: ${result.error}`);
@@ -216,9 +280,13 @@ export async function runPhones(address: string, d: PhoneDeps): Promise<number> 
     // The iPhone's reason is Appium's last word; its full log holds what led there.
     if (iphone.some(({ status }) => status !== 'expected')) errors.push(`the iPhone's failures in Appium's full log: ${APPIUM_LOG}`);
   } catch (error) {
+    await undo.all();
+    stopListening();
     d.print(`phone-e2e: ${(error as Error).message}${appiumStarted ? ` (Appium's full log: ${APPIUM_LOG})` : ''}`);
     return 1;
   }
+  stopListening();
+  errors.push(...undo.failed);
   for (const error of errors) d.print(`phone-e2e: ${error}`);
   return errors.length === 0 ? 0 : 1;
 }

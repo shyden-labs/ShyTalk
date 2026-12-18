@@ -146,6 +146,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       return Promise.resolve(path.endsWith('/no-such-page') ? 404 : 200);
     },
     freshStart: () => Promise.resolve(),
+    clearSite: () => Promise.resolve(),
     url: () => Promise.resolve(`${DEV}${picked?.path ?? visited.at(-1) ?? '/'}`),
     cspRefusals: () => Promise.resolve([]),
     attribute: (selector, name) =>
