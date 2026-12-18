@@ -44,8 +44,12 @@ export interface Deps {
   sleep(ms: number): Promise<void>;
 }
 
-/** A check still running, or not posted yet, may yet turn green: the gate waits this long for it. */
-const WAIT_MS = 10 * 60_000;
+/**
+ * A check still running, or not posted yet, may yet turn green: the gate waits this long for it. Longer than CI's
+ * longest path, a browser's web-e2e-browser job (15 minutes) then web-e2e (10), with time to queue
+ * (shyden-labs/ShyTalk#662).
+ */
+const WAIT_MS = 30 * 60_000;
 const POLL_MS = 30_000;
 const STILL_COMING = /is (missing|queued|in_progress|requested|waiting|pending)$/;
 
@@ -158,8 +162,9 @@ export async function main(
   };
   const problems = await settle(read());
   const timedOut = problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem));
+  const waited = timedOut ? `, still, after waiting ${String(WAIT_MS / 60_000)} minutes` : '';
   for (const problem of problems) {
-    deps.log(`::error title=Not every check on the tag is green::${problem}${timedOut ? ', still, after waiting 10 minutes' : ''}`);
+    deps.log(`::error title=Not every check on the tag is green::${problem}${waited}`);
   }
   if (problems.length > 0) return 1;
   // The deploy checks out exactly this commit, and refuses if the tag has moved since.
