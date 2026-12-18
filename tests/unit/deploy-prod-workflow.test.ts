@@ -357,3 +357,22 @@ describe('the smoke after the production deploy', () => {
     expect(job.split('docker run --rm').length - 1).toBe(1);
   });
 });
+
+// The gate waits for CI's checks, so its ceiling outlasts their longest path: a browser's end-to-end job, then the
+// job that merges their reports (shyden-labs/ShyTalk#662). Its own job outlasts the wait.
+describe('the gate outlasts the checks it waits for', () => {
+  const minutes = (workflow: string, job: string): number => {
+    const text = readFileSync(`.github/workflows/${workflow}`, 'utf8');
+    const start = text.indexOf(`\n  ${job}:\n`);
+    const match = /\n {4}timeout-minutes: (\d+)/.exec(text.slice(start));
+    return Number(match?.[1]);
+  };
+
+  it('waits longer than web-e2e-browser and web-e2e together', () => {
+    expect(minutes('ci.yml', 'web-e2e-browser') + minutes('ci.yml', 'web-e2e')).toBeLessThan(30);
+  });
+
+  it('gives the gate job more time than its 30-minute wait', () => {
+    expect(minutes('deploy-prod.yml', 'gate')).toBeGreaterThan(30);
+  });
+});
