@@ -827,9 +827,3 @@ shydesk-support {
   margin: 0;
   color: var(--muted);
 }
-
-@media (prefers-color-scheme: dark) {
-  .roadmap .bar-percent {
-    visibility: hidden;
-  }
-}
