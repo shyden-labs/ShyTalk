@@ -21,10 +21,10 @@
 
 ## Working here
 
-- One branch per ticket, named `<type>/<issue>-<slug>` (for example `feat/12-sign-in`), from a fresh `origin/develop`, squash-merged once CI is green.
+- One branch per ticket, named `<type>/<issue>-<slug>` (for example `feat/12-sign-in`), from a fresh `origin/main`, squash-merged once CI is green.
 - Commit and pull request texts cite issues as `Refs #N`.
 - This Mac runs unit tests, typecheck, lint and format only; every other suite runs in CI through a pull request.
-- A pull request changing only Markdown, or non-code files under `docs/`, takes CI's docs-only fast path: keep docs changes in their own one-commit pull request.
+- CI's checks are repo-template's, called at one release in `.github/workflows/pull-request.yml`; a pull request's title needs a Conventional Commits prefix and ends with `(Refs #N)`. After changing any workflow's `uses:`, run `gh actions-lock`.
 
 ## Board
 

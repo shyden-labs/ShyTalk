@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { withoutYamlComments } from './source-text.ts';
+import { withoutActionVersions, withoutYamlComments } from './source-text.ts';
 
 /**
  * CI caches every download, and still takes a newer version (global rule 2026-11-26; shyden-labs/ShyTalk#375). A cache
@@ -12,11 +12,10 @@ import { withoutYamlComments } from './source-text.ts';
 const WORKFLOWS = '.github/workflows';
 
 /** Jobs holding no secret and no write permission: they may restore downloads from the cache. */
-const MAY_CACHE = ['ci.yml:build-and-test', 'ci.yml:coverage', 'ci.yml:web-e2e-browser', 'ci.yml:web-e2e', 'ci.yml:integration'];
+const MAY_CACHE = ['web-e2e.yml:web-e2e-browser', 'web-e2e.yml:web-e2e'];
 
 /** Jobs holding a secret, an environment or a write permission: they download fresh. */
 const DOWNLOADS_FRESH = [
-  'ci.yml:sonarcloud',
   'deploy-dev.yml:deploy-dev',
   'deploy-dev.yml:smoke-dev',
   'deploy-prod.yml:gate',
@@ -27,8 +26,11 @@ const DOWNLOADS_FRESH = [
   'dev-tail.yml:dev-tail',
   'door-count-trigger.yml:dispatch',
   'door-count.yml:door-count',
+  'pull-request.yml:checks',
+  'pull-request.yml:dependabot-automerge',
+  'pull-request.yml:sonarcloud',
+  'pull-request.yml:workflow-lint',
   'smoke.yml:smoke',
-  'sonarcloud.yml:sonarcloud',
 ];
 
 /** Each job of each workflow, as `<file>:<job>`, with its comment-stripped text. */
@@ -92,17 +94,39 @@ describe('CI download caching (shyden-labs/ShyTalk#375)', () => {
     expect(text(job)).not.toMatch(/actions\/cache(?:\/restore)?@|cache:\s*'?npm'?/);
   });
 
+  // shyden-labs/ShyTalk#667: Playwright's image has no Node 26 in the runner's tool folder, and one slow download of it
+  // used up a browser job's whole time.
+  it('a browser job keeps Node in the cache under its exact version, restored before setup-node looks for it', () => {
+    const job = withoutActionVersions(text('web-e2e.yml:web-e2e-browser'));
+    const cache = job.indexOf(
+      [
+        '      - name: Keep Node in the cache',
+        '        uses: actions/cache@<version>',
+        '        timeout-minutes: 3',
+        '        with:',
+        '          path: /__t/node',
+        '          key: node-tool-${{ steps.node.outputs.version }}-x64',
+      ].join('\n'),
+    );
+    expect(cache).toBeGreaterThan(job.indexOf('- id: node'));
+    expect(job.indexOf('uses: actions/setup-node@')).toBeGreaterThan(cache);
+  });
+
+  it.each(['web-e2e.yml:web-e2e-browser', 'web-e2e.yml:web-e2e'])('%s stops a stalled Node set-up at 5 minutes, by its step', (job) => {
+    expect(text(job)).toMatch(/ {6}- uses: actions\/setup-node@\S+\n {8}timeout-minutes: 5\n/);
+  });
+
   it('web-e2e restores Edge and its OS packages by prefix, and saves them under the installed version', () => {
-    const e2e = text('ci.yml:web-e2e-browser');
-    expect(e2e).toMatch(/uses: actions\/cache\/restore@[0-9a-f]{40}/);
+    const e2e = text('web-e2e.yml:web-e2e-browser');
+    expect(e2e).toMatch(/uses: actions\/cache\/restore@v\d/);
     expect(e2e).toMatch(/restore-keys: msedge-debs-/);
-    expect(e2e).toMatch(/uses: actions\/cache\/save@[0-9a-f]{40}/);
+    expect(e2e).toMatch(/uses: actions\/cache\/save@v\d/);
     expect(e2e).toMatch(/key: msedge-debs-\$\{\{ steps\.edge\.outputs\.version \}\}/);
     expect(e2e).toMatch(/Dir::Cache::Archives/);
   });
 
   it('web-e2e installs Edge inside a timeout shorter than its step, naming the last download when it stalls', () => {
-    const e2e = text('ci.yml:web-e2e-browser');
+    const e2e = text('web-e2e.yml:web-e2e-browser');
     expect(e2e).toMatch(/timeout --kill-after=\d+ \d+ [^\n]*playwright install --with-deps msedge/);
     expect(e2e).toMatch(/stalled[^\n]*last download/);
   });

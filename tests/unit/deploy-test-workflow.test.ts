@@ -1,16 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { withoutPinnedShas, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
+import { withoutActionVersions, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
 import { jobsOf } from './workflow-honesty.ts';
 
 /**
  * A release tag deploys TEST (shyden-labs/ShyTalk#597 AC1, from shyden-labs/repo-template#234; Shyden 2026-11-29,
- * global CLAUDE.md "One release process, every project"): pushing a `vX.Y.Z` tag on a `develop` commit deploys TEST
+ * global CLAUDE.md "One release process, every project"): pushing a `vX.Y.Z` tag on a `main` commit deploys TEST
  * with no approval and makes a GitHub pre-release holding both change logs. Every pull request rehearses the deploy
  * job, as deploy-dev.yml does. Read from comment-stripped, quote-free text, so a comment cannot stand in for a line.
  */
 
-const read = () => withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-test.yml', 'utf8'))));
+const read = () => withoutYamlQuotes(withoutYamlComments(withoutActionVersions(readFileSync('.github/workflows/deploy-test.yml', 'utf8'))));
 const jobs = () => jobsOf(read());
 /** Expected text, read the same way: no quotes. */
 const lines = (...each: string[]) => withoutYamlQuotes(each.join('\n'));
@@ -48,7 +48,7 @@ describe('deploy-test.yml', () => {
     expect(job).toContain(['    permissions:', '      contents: read', '      issues: read'].join('\n'));
     expect(job).not.toMatch(/^ {4}if:/m);
     expect(job).toContain('    environment: ${{ github.event_name == pull_request && test-rehearsal || test }}');
-    expect(job).toContain('        with:\n          fetch-depth: 0');
+    expect(job).toContain('        with:\n          persist-credentials: false\n          fetch-depth: 0');
   });
 
   // The pull request's own base, not develop by name, so the rehearsal still runs once develop is deleted
@@ -74,15 +74,15 @@ describe('deploy-test.yml', () => {
   });
 
   // shyden-labs/repo-template#279: a Dependabot security release tags a main commit (process step 10).
-  it('refuses a tag on a commit neither develop nor main holds, naming it', () => {
-    expect(stepNamed('deploy-test', 'Refuse a tag on neither develop nor main')).toBe(
+  it('refuses a tag on a commit main does not hold, naming it', () => {
+    expect(stepNamed('deploy-test', 'Refuse a tag main does not hold')).toBe(
       lines(
-        '      - name: Refuse a tag on neither develop nor main',
+        '      - name: Refuse a tag main does not hold',
         '        env:',
         '          TAG: ${{ steps.tag.outputs.tag }}',
         '        run: |',
-        '          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/develop && ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then',
-        '            echo "::error title=Tag on neither develop nor main::$TAG is on a commit neither develop nor main holds: a release tags a develop commit, or a main one for a security release"',
+        '          if ! git merge-base --is-ancestor "$TAG^{commit}" origin/main; then',
+        '            echo "::error title=Not from main::$TAG is on a commit main does not hold: a release tags a commit on main"',
         '            exit 1',
         '          fi',
       ),
@@ -107,7 +107,7 @@ describe('deploy-test.yml', () => {
   // checks and steps as deploy-prod.yml's (shyden-labs/ShyTalk#597), with the target fixed to test.
   const releaseStep = (name: string) => {
     const release = jobsOf(
-      withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-prod.yml', 'utf8')))),
+      withoutYamlQuotes(withoutYamlComments(withoutActionVersions(readFileSync('.github/workflows/deploy-prod.yml', 'utf8')))),
     );
     return (stepsOf(release['deploy-prod'] ?? '').find((step) => step.includes(`name: ${name}\n`)) ?? '').trimEnd();
   };
@@ -154,7 +154,7 @@ describe('deploy-test.yml', () => {
     expect(stepNamed('deploy-test', 'Keep the change logs')).toBe(
       lines(
         '      - name: Keep the change logs',
-        '        uses: actions/upload-artifact@<sha>',
+        '        uses: actions/upload-artifact@<version>',
         '        with:',
         '          name: release-notes',
         '          path: release-notes.md',
@@ -201,7 +201,7 @@ describe('the smoke after the TEST deploy', () => {
         '    needs: deploy-test',
         '    permissions:',
         '      contents: read',
-        '    uses: ./.github/workflows/smoke.yml',
+        '    uses: $/.github/workflows/smoke.yml',
         '    with:',
         "      environment: ${{ github.event_name == 'pull_request' && 'test-rehearsal' || 'test' }}",
         '      address: ${{ needs.deploy-test.outputs.address }}',

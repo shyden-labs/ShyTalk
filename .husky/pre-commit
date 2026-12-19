@@ -1,0 +1,14 @@
+# Formats and lints the staged files only, before each commit (design, Local hooks; husky runs this with
+# sh). lint-staged puts the formatted files back in the commit. Tasks run one after another, so Prettier's
+# write is done before ESLint reads the same file. No test suite runs here: run the unit suite by hand
+# before each push; every suite runs in CI on the pull request.
+#
+# One hook's checks at a time (shyden-labs/repo-template#229, Shyden 2026-11-29): several sessions' checks
+# side by side froze Shyden's Mac, so the checks first wait their turn in the machine-wide queue,
+# ~/.claude/scripts/test-lock.zsh. A commit that already holds it (TEST_LOCK_HELD is set by the lock) goes
+# straight on; a machine without the queue runs the same checks at once. Nothing is skipped either way.
+lock="$HOME/.claude/scripts/test-lock.zsh"
+if [ -z "${TEST_LOCK_HELD:-}" ] && [ -f "$lock" ]; then
+  exec zsh -f -c 'source "$1" light "pre-commit ${PWD:t}" terminal || exit $?; exec npx lint-staged --concurrent false' zsh "$lock"
+fi
+exec npx lint-staged --concurrent false

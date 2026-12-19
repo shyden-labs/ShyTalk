@@ -1,9 +1,11 @@
 /**
  * The production deploy's gate (issue shyden-labs/repo-template#235; Shyden 2026-11-29, global
  * CLAUDE.md "One release process, every project"): the PROD deploy of a tag waits for Shyden's
- * approval only once EVERY check on the tag's commit is green. Each check `release-checks.json`
- * names must have passed there (a skipped check did not run), and no other check or status there
- * may be red or still running. Only the newest run of each check counts, so a re-run that passed
+ * approval only once EVERY check on the tag's commit is green. Each check the tag's own
+ * `release-checks.json` names must have passed there (a skipped check did not run), and no other
+ * check or status there may be red or still running. A squash merge is a new commit, so the checks
+ * a pull request ran stay on its head: the file's `pullRequest` names those, and each must have
+ * passed on the pull request the commit was merged from (shyden-labs/ShyTalk#638). Only the newest run of each check counts, so a re-run that passed
  * replaces one that failed. The production deploy's own jobs are left out: they run while it
  * judges, and an earlier attempt of them may have failed.
  *
@@ -12,7 +14,7 @@
  * Run by `.github/workflows/deploy-prod.yml`'s first job, before any environment is reached.
  */
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { isReleaseTag } from './changelog.ts';
 import { runIfEntry } from './cli.ts';
 import { commandPath } from './command-path.ts';
@@ -38,7 +40,8 @@ export interface Deps {
   output(name: string, value: string): void;
   checkRuns(repo: string, sha: string): CheckRun[];
   statuses(repo: string, sha: string): CommitStatus[];
-  readFile(file: string): string;
+  /** The head commit of the pull request `sha` was merged from, or undefined when there is none. */
+  mergedHead(repo: string, sha: string): string | undefined;
   log(line: string): void;
   now(): number;
   sleep(ms: number): Promise<void>;
@@ -52,9 +55,6 @@ export interface Deps {
 const WAIT_MS = 30 * 60_000;
 const POLL_MS = 30_000;
 const STILL_COMING = /is (missing|queued|in_progress|requested|waiting|pending)$/;
-
-/** The branches a release's commit may come from. */
-const RELEASE_BRANCHES = ['origin/develop', 'origin/main'];
 
 /** deploy-prod.yml's own jobs. */
 const OWN_JOBS = new Set(['gate', 'deploy-prod']);
@@ -96,19 +96,29 @@ export function judge(required: string[], runs: CheckRun[], statuses: CommitStat
   return [...problems, ...others.filter(({ state }) => !NOT_RED.has(state)).map(({ name, state }) => `${name} is ${state}`)];
 }
 
-const UNREADABLE = 'release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty';
+const UNREADABLE =
+  'release-checks.json must hold {"required": [...]}, and may hold "pullRequest": [...], naming each check a release needs, none empty';
+
+export interface Required {
+  /** Passed on the release's own commit. */
+  required: string[];
+  /** Passed on the pull request that commit was merged from. */
+  pullRequest: string[];
+}
+
+const isNames = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((name) => typeof name === 'string' && name !== '');
 
 /** The checks a release needs, or why the file is refused. */
-export function parseRequired(text: string): string[] | string {
+export function parseRequired(text: string): Required | string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
     return UNREADABLE;
   }
-  const required = (parsed as { required?: unknown } | null)?.required;
-  const valid = Array.isArray(required) && required.length > 0 && required.every((name) => typeof name === 'string' && name !== '');
-  return valid ? (required as string[]) : UNREADABLE;
+  const { required, pullRequest = [] } = (parsed ?? {}) as { required?: unknown; pullRequest?: unknown };
+  return isNames(required) && required.length > 0 && isNames(pullRequest) ? { required, pullRequest } : UNREADABLE;
 }
 
 const USAGE = 'GITHUB_REPOSITORY=<owner/repo> node scripts/prod-gate.ts <tag>';
@@ -137,22 +147,39 @@ export async function main(
     );
     return 1;
   }
-  const required = parseRequired(deps.readFile('release-checks.json'));
-  if (typeof required === 'string') {
-    deps.log(`::error title=Required checks unreadable::${required}`);
+  // The tag's own list, so an older release rolled back to is judged by the checks of its day.
+  const needs = parseRequired(deps.git(['show', `refs/tags/${tag}:release-checks.json`]));
+  if (typeof needs === 'string') {
+    deps.log(`::error title=Required checks unreadable::${needs}`);
     return 1;
   }
+  const { required, pullRequest } = needs;
   const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
-  // A release tags a develop commit, or a main one for a Dependabot security release (process
-  // step 10); any other commit never reaches production (shyden-labs/repo-template#279).
-  if (!RELEASE_BRANCHES.some((ref) => deps.holds(ref, sha))) {
+  // A release tags a commit on main, the one branch; any other never reaches production (shyden-labs/repo-template#279).
+  if (!deps.holds('origin/main', sha)) {
     deps.log(
-      `::error title=Not from develop or main::${tag} is on ${sha.slice(0, 7)}, which neither origin/develop nor origin/main holds: a release tags a develop commit, or a main one for a security release`,
+      `::error title=Not from main::${tag} is on ${sha.slice(0, 7)}, which origin/main does not hold: a release tags a commit on main`,
+    );
+    return 1;
+  }
+  const head = pullRequest.length > 0 ? deps.mergedHead(repo, sha) : undefined;
+  if (pullRequest.length > 0 && head === undefined) {
+    deps.log(
+      `::error title=No pull request::${sha.slice(0, 7)} came from no merged pull request, so ${pullRequest.join(', ')} never ran for it`,
     );
     return 1;
   }
   const deadline = deps.now() + WAIT_MS;
-  const read = () => judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha));
+  const readHead = (commit: string) =>
+    judge(
+      pullRequest,
+      deps.checkRuns(repo, commit).filter(({ name }) => pullRequest.includes(name)),
+      deps.statuses(repo, commit).filter(({ context }) => pullRequest.includes(context)),
+    );
+  const read = () => [
+    ...judge(required, deps.checkRuns(repo, sha), deps.statuses(repo, sha)),
+    ...(head === undefined ? [] : readHead(head)),
+  ];
   // Wait while every problem is a check that may still turn green; a red one fails at once.
   const settle = async (problems: string[]): Promise<string[]> => {
     if (!(problems.length > 0 && problems.every((problem) => STILL_COMING.test(problem)) && deps.now() < deadline)) return problems;
@@ -169,7 +196,7 @@ export async function main(
   if (problems.length > 0) return 1;
   // The deploy checks out exactly this commit, and refuses if the tag has moved since.
   deps.output('sha', sha);
-  deps.log(`Every check on ${tag} (${sha.slice(0, 7)}) is green: ${required.join(', ')}`);
+  deps.log(`Every check on ${tag} (${sha.slice(0, 7)}) is green: ${[...required, ...pullRequest].join(', ')}`);
   return 0;
 }
 
@@ -216,7 +243,16 @@ export function realDeps(): Deps {
       jsonLines<CommitStatus>(
         gh(['api', '--paginate', `repos/${repo}/commits/${sha}/statuses?per_page=100`, '--jq', '.[] | {id, context, state}']),
       ),
-    readFile: (file) => readFileSync(file, 'utf8'),
+    mergedHead: (repo, sha) =>
+      jsonLines<{ head: string }>(
+        gh([
+          'api',
+          '--paginate',
+          `repos/${repo}/commits/${sha}/pulls?per_page=100`,
+          '--jq',
+          `.[] | select(.merge_commit_sha == "${sha}" and .merged_at != null) | {head: .head.sha}`,
+        ]),
+      )[0]?.head,
     log: (line) => {
       console.log(line);
     },

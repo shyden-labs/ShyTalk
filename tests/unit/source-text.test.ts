@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   withoutCommentLines,
-  withoutPinnedShas,
+  withoutActionVersions,
   withoutTsComments,
   withoutYamlComments,
   yamlBlock,
@@ -96,22 +96,20 @@ describe('yamlLinesWithoutComments', () => {
  * so each behaviour a guard relies on is pinned here.
  */
 
-describe('withoutPinnedShas', () => {
-  const SHA = '820762786026740c76f36085b0efc47a31fe5020';
-
-  it('reads a full commit SHA after @ as <sha>, so a sound bump changes nothing a shape test sees', () => {
-    expect(withoutPinnedShas(`      - uses: actions/setup-node@${SHA} # v7.0.0\n      - uses: a/b@${SHA}`)).toBe(
-      '      - uses: actions/setup-node@<sha> # v7.0.0\n      - uses: a/b@<sha>',
+describe('withoutActionVersions', () => {
+  it('reads an exact version tag as <version>, so a sound bump changes nothing a shape test sees', () => {
+    expect(withoutActionVersions('      - uses: actions/setup-node@v7.0.0\n      - uses: a/b/c@v10.2.31')).toBe(
+      '      - uses: actions/setup-node@<version>\n      - uses: a/b/c@<version>',
     );
   });
 
   it.each([
-    ['a tag', '@v7'],
-    ['a short SHA', `@${SHA.slice(0, 39)}`],
-    ['a longer hex run', `@${SHA}0`],
-    ['upper-case hex', `@${SHA.toUpperCase()}`],
-  ])('leaves %s as it is, so it never passes as a pin', (_kind, ref) => {
-    expect(withoutPinnedShas(`uses: actions/checkout${ref}`)).toBe(`uses: actions/checkout${ref}`);
+    ['a major tag', '@v7'],
+    ['a minor tag', '@v7.1'],
+    ['a branch', '@main'],
+    ['a version with more after it', '@v7.0.0-beta'],
+  ])('leaves %s as it is, so it never passes as an exact version', (_kind, ref) => {
+    expect(withoutActionVersions(`uses: actions/checkout${ref}`)).toBe(`uses: actions/checkout${ref}`);
   });
 });
 

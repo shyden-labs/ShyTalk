@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { withoutPinnedShas, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
+import { withoutActionVersions, withoutYamlComments, withoutYamlQuotes, yamlBlock } from './source-text.ts';
 import { jobsOf } from './workflow-honesty.ts';
 
 /**
@@ -14,7 +14,7 @@ import { jobsOf } from './workflow-honesty.ts';
  * line.
  */
 
-const read = () => withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-prod.yml', 'utf8'))));
+const read = () => withoutYamlQuotes(withoutYamlComments(withoutActionVersions(readFileSync('.github/workflows/deploy-prod.yml', 'utf8'))));
 const jobs = () => jobsOf(read());
 /** Expected text, read the same way: no quotes. */
 const lines = (...each: string[]) => withoutYamlQuotes(each.join('\n'));
@@ -28,7 +28,7 @@ const runOf = (step: string) => step.slice(step.indexOf('        run: |'));
 const testStep = (name: string) =>
   (
     stepsOf(
-      jobsOf(withoutYamlQuotes(withoutYamlComments(withoutPinnedShas(readFileSync('.github/workflows/deploy-test.yml', 'utf8')))))[
+      jobsOf(withoutYamlQuotes(withoutYamlComments(withoutActionVersions(readFileSync('.github/workflows/deploy-test.yml', 'utf8')))))[
         'deploy-test'
       ] ?? '',
     ).find((step) => step.includes(`name: ${name}\n`)) ?? ''
@@ -49,7 +49,7 @@ describe('deploy-prod.yml', () => {
         '        required: true',
         '        type: string',
         '      rehearsal:',
-        '        description: Run every line without deploying, moving main or publishing',
+        '        description: Run every line without deploying or publishing',
         '        type: boolean',
         '        default: false',
         '  pull_request:',
@@ -79,7 +79,7 @@ describe('deploy-prod.yml', () => {
   it('gates with read rights alone, before any environment, naming each missing or red check', () => {
     const job = jobs().gate ?? '';
     expect(yamlBlock(job, 'permissions', '    ')).toBe(
-      lines('    permissions:', '      contents: read', '      checks: read', '      statuses: read'),
+      lines('    permissions:', '      contents: read', '      checks: read', '      statuses: read', '      pull-requests: read'),
     );
     expect(job).not.toContain('environment:');
     expect(stepNamed('gate', 'Refuse unless every check on the tag is green')).toBe(
@@ -100,7 +100,7 @@ describe('deploy-prod.yml', () => {
   it('hands the judged commit from the gate to the deploy, which checks out exactly that commit', () => {
     expect(yamlBlock(jobs().gate ?? '', 'outputs', '    ')).toBe(lines('    outputs:', '      sha: ${{ steps.gate.outputs.sha }}'));
     expect(jobs()['deploy-prod']).toContain(
-      lines('      - uses: actions/checkout@<sha>', '        with:', '          ref: ${{ needs.gate.outputs.sha }}'),
+      lines('      - uses: actions/checkout@<version>', '        with:', '          ref: ${{ needs.gate.outputs.sha }}'),
     );
   });
 
@@ -163,14 +163,14 @@ describe('deploy-prod.yml', () => {
     );
   });
 
-  it("makes the project's App token only after everything else, never when rehearsing, for the step that moves main alone", () => {
+  it("makes the project's App token only after everything else, never when rehearsing, for the step that publishes the release alone", () => {
     const job = jobs()['deploy-prod'] ?? '';
     expect(stepNamed('deploy-prod', "Act as the project's App")).toBe(
       lines(
         "      - name: Act as the project's App",
         '        id: app',
         `        if: \${{ !(github.event_name == 'pull_request' || inputs.rehearsal) }}`,
-        '        uses: actions/create-github-app-token@<sha>',
+        '        uses: actions/create-github-app-token@<version>',
         '        with:',
         '          client-id: ${{ vars.APP_CLIENT_ID }}',
         '          private-key: ${{ secrets.APP_PRIVATE_KEY }}',
@@ -179,7 +179,7 @@ describe('deploy-prod.yml', () => {
       ),
     );
     const names = stepsOf(job).map((step) => /name: (.*)\n/.exec(step)?.[1]);
-    expect(names.slice(-2)).toEqual([withoutYamlQuotes("Act as the project's App"), 'Move main and mark the release latest']);
+    expect(names.slice(-2)).toEqual([withoutYamlQuotes("Act as the project's App"), 'Mark the release latest']);
     expect(job.split('steps.app.outputs.token').length - 1).toBe(1);
   });
 
@@ -207,7 +207,7 @@ describe('deploy-prod.yml', () => {
         lines(
           '      - id: node',
           '        run: |',
-          "          version=$(sed -nE 's/^FROM node:([0-9]+\\.[0-9]+\\.[0-9]+)$/\\1/p' .github/node/Dockerfile)",
+          "          version=$(sed -nE 's/^FROM node:([0-9]+\\.[0-9]+\\.[0-9]+)$/\\1/p' docker/node/Dockerfile)",
           '          test -n "$version"',
           '          echo "version=$version" >> "$GITHUB_OUTPUT"',
         ),
@@ -275,47 +275,47 @@ describe('deploy-prod.yml', () => {
     expect(job.indexOf('name: Put the Oracle mail secrets')).toBeLessThan(job.indexOf('name: Deploy both doors with their secrets'));
   });
 
-  it('then moves main and marks the release latest, last', () => {
+  it('then marks the release latest, last', () => {
     const job = jobs()['deploy-prod'] ?? '';
-    expect(stepNamed('deploy-prod', 'Move main and mark the release latest')).toBe(
+    expect(stepNamed('deploy-prod', 'Mark the release latest')).toBe(
       lines(
-        '      - name: Move main and mark the release latest',
+        '      - name: Mark the release latest',
         '        env:',
         '          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}',
         `          REHEARSAL: ${REHEARSAL}`,
         '          TAG: ${{ steps.tag.outputs.tag }}',
-        '        run: |',
-        '          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf x-access-token:%s "$GH_TOKEN" | base64 -w0)"',
-        '          node scripts/promote.ts "$TAG" live-notes.md',
+        '        run: node scripts/promote.ts "$TAG" live-notes.md',
       ),
     );
-    expect(stepsOf(job).at(-1)?.trimEnd()).toBe(stepNamed('deploy-prod', 'Move main and mark the release latest'));
+    expect(stepsOf(job).at(-1)?.trimEnd()).toBe(stepNamed('deploy-prod', 'Mark the release latest'));
   });
 });
 
 describe('release-checks.json', () => {
-  it('names every check a ShyTalk release needs on its develop commit', () => {
+  it('names every check a release needs: on its own commit, and on the pull request it was merged from', () => {
     expect(JSON.parse(readFileSync('release-checks.json', 'utf8'))).toEqual({
-      required: [
-        'build-and-test',
-        'coverage',
-        'integration',
-        'web-e2e',
+      required: ['web-e2e', 'smoke-dev / smoke'],
+      // Each as GitHub names its check run; main's ruleset requires the same ones (shyden-labs/ShyTalk#638).
+      pullRequest: [
+        'checks / verify',
+        'checks / integration',
+        'checks / dependency-review',
+        'checks / pr-title',
         'sonarcloud / sonarcloud',
         'SonarCloud Code Analysis',
-        'smoke-dev / smoke',
+        'workflow-lint / workflow-lint',
       ],
     });
   });
 });
 
 // shyden-labs/ShyTalk#587 AC2, from shyden-labs/repo-template#244: the smoke after the PROD deploy runs inside the
-// deploy job, after everything production deploys and before main moves, so a failed smoke fails the run and main
-// stays where it was; a second job in production would ask for approval again.
+// deploy job, after everything production deploys and before the release is marked live, so a failed smoke fails
+// the run and the release is not marked; a second job in production would ask for approval again.
 describe('the smoke after the production deploy', () => {
   const REHEARSING = "(github.event_name == 'pull_request' || inputs.rehearsal)";
 
-  it('runs between the last deploy step and moving main', () => {
+  it('runs between the last deploy step and marking the release latest', () => {
     const names = stepsOf(jobs()['deploy-prod'] ?? '')
       .map((step) => /name: (.*)\n/.exec(step)?.[1])
       .filter((name) => name !== undefined);
@@ -327,7 +327,7 @@ describe('the smoke after the production deploy', () => {
         'Serve the rehearsal site',
         'Check production is healthy',
         "Act as the project's App",
-        'Move main and mark the release latest',
+        'Mark the release latest',
       ).split('\n'),
     );
   });
@@ -369,7 +369,7 @@ describe('the gate outlasts the checks it waits for', () => {
   };
 
   it('waits longer than web-e2e-browser and web-e2e together', () => {
-    expect(minutes('ci.yml', 'web-e2e-browser') + minutes('ci.yml', 'web-e2e')).toBeLessThan(30);
+    expect(minutes('web-e2e.yml', 'web-e2e-browser') + minutes('web-e2e.yml', 'web-e2e')).toBeLessThan(30);
   });
 
   it('gives the gate job more time than its 30-minute wait', () => {

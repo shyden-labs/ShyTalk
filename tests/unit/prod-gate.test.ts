@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { judge, parseRequired, main, realDeps, type CheckRun, type CommitStatus, type Deps } from '../../scripts/prod-gate.ts';
 
 /**
@@ -11,13 +11,12 @@ import { judge, parseRequired, main, realDeps, type CheckRun, type CommitStatus,
  */
 
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
-vi.mock('node:fs', () => ({ readFileSync: vi.fn(), appendFileSync: vi.fn() }));
+vi.mock('node:fs', () => ({ appendFileSync: vi.fn() }));
 vi.mock('../../scripts/command-path.ts', () => ({ commandPath: (name: string) => `/fixed/${name}` }));
 const run = vi.mocked(execFileSync);
 
 beforeEach(() => {
   run.mockReset();
-  vi.mocked(readFileSync).mockReset();
 });
 
 const SHA = 'f'.repeat(40);
@@ -89,9 +88,19 @@ describe('judge', () => {
   });
 });
 
+const UNREADABLE =
+  'release-checks.json must hold {"required": [...]}, and may hold "pullRequest": [...], naming each check a release needs, none empty';
+
 describe('parseRequired', () => {
   it('reads the required checks', () => {
-    expect(parseRequired(JSON.stringify({ required: REQUIRED }))).toEqual(REQUIRED);
+    expect(parseRequired(JSON.stringify({ required: REQUIRED }))).toEqual({ required: REQUIRED, pullRequest: [] });
+  });
+
+  it("reads the checks the commit's pull request must have passed", () => {
+    expect(parseRequired(JSON.stringify({ required: ['smoke'], pullRequest: ['checks / verify'] }))).toEqual({
+      required: ['smoke'],
+      pullRequest: ['checks / verify'],
+    });
   });
 
   it.each([
@@ -101,19 +110,25 @@ describe('parseRequired', () => {
     [JSON.stringify({ required: [] })],
     [JSON.stringify({ required: ['ci', ''] })],
     [JSON.stringify({ required: 'ci' })],
+    [JSON.stringify({ required: ['ci'], pullRequest: 'ci' })],
+    [JSON.stringify({ required: ['ci'], pullRequest: [''] })],
   ])('refuses %s', (text) => {
-    expect(parseRequired(text)).toBe('release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty');
+    expect(parseRequired(text)).toBe(UNREADABLE);
   });
 });
 
 /** `later` holds the check runs each later read returns, in turn; the last one stays. */
 function deps({
   required = REQUIRED,
+  pullRequest = undefined as string[] | undefined,
+  head = undefined as string | undefined,
+  headRuns = [] as CheckRun[],
+  headStatuses = [] as CommitStatus[],
   runs = GREEN_RUNS,
   later = [] as CheckRun[][],
   statuses = GREEN_STATUSES,
   rev = `${SHA}\n`,
-  heldBy = ['origin/develop'],
+  onMain = true,
 } = {}) {
   const calls: string[][] = [];
   const lines: string[] = [];
@@ -122,26 +137,27 @@ function deps({
   const d: Deps = {
     git: (args) => {
       calls.push(['git', ...args]);
-      return rev;
+      return args[0] === 'show' ? JSON.stringify({ required, pullRequest }) : rev;
     },
     holds: (ref, sha) => {
       calls.push(['holds', ref, sha]);
-      return heldBy.includes(ref);
+      return onMain;
     },
     output: (name, value) => {
       calls.push(['output', name, value]);
     },
     checkRuns: (repo, sha) => {
       calls.push(['check-runs', repo, sha]);
+      if (sha === head) return headRuns;
       return (reads.length > 1 ? reads.shift() : reads[0]) ?? [];
     },
     statuses: (repo, sha) => {
       calls.push(['statuses', repo, sha]);
-      return statuses;
+      return sha === head ? headStatuses : statuses;
     },
-    readFile: (file) => {
-      calls.push(['read', file]);
-      return JSON.stringify({ required });
+    mergedHead: (repo, sha) => {
+      calls.push(['merged-head', repo, sha]);
+      return head;
     },
     log: (line) => lines.push(line),
     now: () => clock,
@@ -161,9 +177,10 @@ describe('main', () => {
     const { d, calls, lines } = deps();
     expect(await main(['v1.2.0'], ENV, d)).toBe(0);
     expect(calls).toEqual([
-      ['read', 'release-checks.json'],
+      // The tag's own list, so an older release rolled back to is judged by the checks of its day (shyden-labs/ShyTalk#638).
+      ['git', 'show', 'refs/tags/v1.2.0:release-checks.json'],
       ['git', 'rev-parse', 'refs/tags/v1.2.0^{commit}'],
-      ['holds', 'origin/develop', SHA],
+      ['holds', 'origin/main', SHA],
       ['check-runs', 'shyden-labs/example', SHA],
       ['statuses', 'shyden-labs/example', SHA],
       // shyden-labs/repo-template#279: the deploy checks out exactly the commit judged here.
@@ -172,22 +189,15 @@ describe('main', () => {
     expect(lines).toEqual([`Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`]);
   });
 
-  // shyden-labs/repo-template#279 (found by ShyTalk's review): a release tags a develop commit, or a
-  // main one for a Dependabot security release (process step 10); any other commit is refused
-  // before a check is read.
-  it('refuses a tag on a commit neither develop nor main holds, naming it', async () => {
-    const { d, calls, lines } = deps({ heldBy: [] });
+  // shyden-labs/repo-template#279: a release tags a commit on main, the one branch (shyden-labs/ShyTalk#638); any
+  // other commit is refused before a check is read.
+  it('refuses a tag on a commit main does not hold, naming it', async () => {
+    const { d, calls, lines } = deps({ onMain: false });
     expect(await main(['v1.2.0'], ENV, d)).toBe(1);
     expect(calls.filter((call) => call[0] === 'check-runs' || call[0] === 'output')).toEqual([]);
     expect(lines).toEqual([
-      `::error title=Not from develop or main::v1.2.0 is on ${SHA.slice(0, 7)}, which neither origin/develop nor origin/main holds: a release tags a develop commit, or a main one for a security release`,
+      `::error title=Not from main::v1.2.0 is on ${SHA.slice(0, 7)}, which origin/main does not hold: a release tags a commit on main`,
     ]);
-  });
-
-  it('passes a tag on a commit main holds, as a security release from main is', async () => {
-    const { d, calls } = deps({ heldBy: ['origin/main'] });
-    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
-    expect(calls).toContainEqual(['holds', 'origin/main', SHA]);
   });
 
   it('fails naming each missing or red check, before any approval is asked', async () => {
@@ -203,9 +213,7 @@ describe('main', () => {
   it('refuses a release-checks.json it cannot read', async () => {
     const { d, lines } = deps({ required: [] });
     expect(await main(['v1.2.0'], ENV, d)).toBe(1);
-    expect(lines).toEqual([
-      '::error title=Required checks unreadable::release-checks.json must hold {"required": [...]}, naming each check a release needs, none empty',
-    ]);
+    expect(lines).toEqual([`::error title=Required checks unreadable::${UNREADABLE}`]);
   });
 
   it.each([[[]], [['v1.2.0', 'extra']]])('refuses the arguments %j', async (args) => {
@@ -273,6 +281,38 @@ describe('main', () => {
     expect(lines.at(-1)).toBe('::error title=Not every check on the tag is green::e2e-test is missing, still, after waiting 30 minutes');
   });
 
+  // A squash merge puts a new commit on main, and the pull request's checks stay on its head (shyden-labs/ShyTalk#638).
+  describe("the pull request's checks", () => {
+    const HEAD = 'a'.repeat(40);
+    const pullRequest = ['checks / verify', 'sonar'];
+    const headStatuses = [posted(21, 'sonar', 'success')];
+
+    it('passes when the pull request the commit came from passed each one', async () => {
+      const { d, calls, lines } = deps({ pullRequest, head: HEAD, headRuns: [check(20, 'checks / verify', 'success')], headStatuses });
+      expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+      expect(calls).toContainEqual(['merged-head', 'shyden-labs/example', SHA]);
+      expect(calls).toContainEqual(['check-runs', 'shyden-labs/example', HEAD]);
+      expect(lines).toEqual([
+        `Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices, checks / verify, sonar`,
+      ]);
+    });
+
+    it('fails naming each one that did not pass, and judges no other check of the pull request', async () => {
+      const headRuns = [check(20, 'checks / verify', 'failure'), check(22, 'rehearsal', 'failure')];
+      const { d, lines } = deps({ pullRequest, head: HEAD, headRuns, headStatuses });
+      expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+      expect(lines).toEqual(['::error title=Not every check on the tag is green::checks / verify is failure']);
+    });
+
+    it('fails when the commit came from no merged pull request', async () => {
+      const { d, lines } = deps({ pullRequest });
+      expect(await main(['v1.2.0'], ENV, d)).toBe(1);
+      expect(lines).toEqual([
+        `::error title=No pull request::${SHA.slice(0, 7)} came from no merged pull request, so checks / verify, sonar never ran for it`,
+      ]);
+    });
+  });
+
   it('refuses to run without the repository', async () => {
     const { d, lines } = deps();
     expect(await main(['v1.2.0'], {}, d)).toBe(1);
@@ -313,19 +353,19 @@ describe('realDeps', () => {
 
   it('reads a commit as held by a branch when git finds it an ancestor', () => {
     run.mockReturnValue('');
-    expect(realDeps().holds('origin/develop', SHA)).toBe(true);
-    expect(run).toHaveBeenCalledWith('/fixed/git', ['merge-base', '--is-ancestor', SHA, 'origin/develop'], expect.anything());
+    expect(realDeps().holds('origin/main', SHA)).toBe(true);
+    expect(run).toHaveBeenCalledWith('/fixed/git', ['merge-base', '--is-ancestor', SHA, 'origin/main'], expect.anything());
   });
 
   it('reads a commit as not held from git exiting 1, and lets any other failure through', () => {
     run.mockImplementationOnce(() => {
       throw Object.assign(new Error('Command failed'), { status: 1 });
     });
-    expect(realDeps().holds('origin/develop', SHA)).toBe(false);
+    expect(realDeps().holds('origin/main', SHA)).toBe(false);
     run.mockImplementationOnce(() => {
       throw Object.assign(new Error('fatal: bad object'), { status: 128 });
     });
-    expect(() => realDeps().holds('origin/develop', SHA)).toThrow('fatal: bad object');
+    expect(() => realDeps().holds('origin/main', SHA)).toThrow('fatal: bad object');
   });
 
   it("writes an output to the step's output file", () => {
@@ -343,10 +383,22 @@ describe('realDeps', () => {
     vi.unstubAllEnvs();
   });
 
-  it('reads a file as text', () => {
-    vi.mocked(readFileSync).mockReturnValue('text');
-    expect(realDeps().readFile('release-checks.json')).toBe('text');
-    expect(readFileSync).toHaveBeenCalledWith('release-checks.json', 'utf8');
+  it('reads the head of the pull request a commit was merged from, and none when there is none', () => {
+    run.mockReturnValue(`${JSON.stringify({ head: 'abc' })}\n`);
+    expect(realDeps().mergedHead('o/r', SHA)).toBe('abc');
+    expect(run).toHaveBeenCalledWith(
+      '/fixed/gh',
+      [
+        'api',
+        '--paginate',
+        `repos/o/r/commits/${SHA}/pulls?per_page=100`,
+        '--jq',
+        `.[] | select(.merge_commit_sha == "${SHA}" and .merged_at != null) | {head: .head.sha}`,
+      ],
+      OPTIONS,
+    );
+    run.mockReturnValue('');
+    expect(realDeps().mergedHead('o/r', SHA)).toBeUndefined();
   });
 
   it('prints a line', () => {
