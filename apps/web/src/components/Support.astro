@@ -29,7 +29,6 @@ const shydesk = shydeskOrigin(process.env.SITE_ENVIRONMENT, wrangler);
 <Base locale={locale} title={line(TITLES[view])}>
   <h1>{line(TITLES[view])}</h1>
   {intro !== undefined && <p data-line={intro}>{line(intro)}</p>}
-  <p data-line="englishForm">{line('englishForm')}</p>
   <noscript><p>{line('noScript')}</p></noscript>
   <shydesk-support
     product="shytalk"
