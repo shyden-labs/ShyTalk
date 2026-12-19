@@ -486,6 +486,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       expect.soft(drawing.covered, `${scheme}: covered`).toEqual([]);
       expect.soft(drawing.seeThrough, `${scheme}: see-through bubbles`).toEqual([]);
       expect.soft(drawing.lowContrast, `${scheme}: under 4.5:1`).toEqual([]);
+      // The bar's percent too, in sight and the words' own (shyden-labs/ShyTalk#408 AC3).
+      await expect.soft(bar.locator('.bar-percent'), `${scheme}: the bar's percent is out of sight`).toBeVisible();
+      await expect.soft(bar.locator('.bar-percent'), `${scheme}: the bar's percent`).toHaveText(`${percent}%`);
     }
     // A phone's width: set here where the browser can take one, measured as it stands on a phone.
     if ((await page.evaluate(() => window.innerWidth)) > PHONE_WIDTH) {

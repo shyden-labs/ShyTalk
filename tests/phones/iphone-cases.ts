@@ -604,6 +604,14 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
                 check.deepEqual(drawing?.lowContrast, [], `${scheme}: under 4.5:1`);
                 return Promise.resolve();
               },
+              // The bar's percent too, in sight and the words' own (shyden-labs/ShyTalk#408 AC3).
+              async () => {
+                check.ok(await page.isVisible('[role="progressbar"] .bar-percent'), `${scheme}: the bar's percent is out of sight`);
+              },
+              async () => {
+                const percent = /\d+/.exec(await page.text('.bar-words'))?.[0] ?? 'none';
+                check.equal(await page.text('[role="progressbar"] .bar-percent'), `${percent}%`, `${scheme}: the bar's percent`);
+              },
             ];
           }),
           async () => {
