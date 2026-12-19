@@ -366,11 +366,10 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
-    for (const line of ['intro', 'englishForm']) {
-      const statement = page.locator(`[data-line="${line}"]`);
-      await expect.soft(statement).toBeVisible();
-      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
-    }
+    // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
+    await expect.soft(page.locator('[data-line]')).toHaveCount(1);
+    await expect.soft(page.locator('[data-line="intro"]')).toBeVisible();
+    await expect.soft(page.locator('[data-line="intro"]')).toHaveText(t(locale, 'support.intro'));
     const piece = page.locator('shydesk-support');
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('view', 'contact');
@@ -597,6 +596,8 @@ test.describe('in a Thai browser', () => {
     const address = new URL(page.url());
     expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, TICKET_PATH)}#t=${E2E_TICKET_TOKEN}`);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.ticketTitle'));
+    // No line above the thread: none says the form is in English (shyden-labs/ShyTalk#668).
+    await expect.soft(page.locator('[data-line]')).toHaveCount(0);
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await menuKeepsToken(page, locale, TICKET_PATH, `#t=${E2E_TICKET_TOKEN}`, 'ticket');
@@ -622,11 +623,10 @@ test.describe('in a Thai browser', () => {
     const address = new URL(page.url());
     expect.soft(`${address.pathname}${address.hash}`).toBe(`${localePath(locale, APPEAL_PATH)}#appeal=${E2E_APPEAL_TOKEN}`);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.appealTitle'));
-    for (const line of ['appealIntro', 'englishForm']) {
-      const statement = page.locator(`[data-line="${line}"]`);
-      await expect.soft(statement).toBeVisible();
-      await expect.soft(statement).toHaveText(t(locale, `support.${line}`));
-    }
+    // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
+    await expect.soft(page.locator('[data-line]')).toHaveCount(1);
+    await expect.soft(page.locator('[data-line="appealIntro"]')).toBeVisible();
+    await expect.soft(page.locator('[data-line="appealIntro"]')).toHaveText(t(locale, 'support.appealIntro'));
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);

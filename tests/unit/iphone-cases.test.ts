@@ -252,6 +252,8 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
         selector === ROADMAP_BUTTON && onRoadmap()
           ? MILESTONES
           : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
+              // The support and appeal pages hold one line above the form, the ticket page none (shyden-labs/ShyTalk#668).
+              (selector === '[data-line]' && /\/(support|appeal)$/.test(visited.at(-1)?.split('#')[0] ?? '')) ||
               (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
               (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
             ? 1
@@ -283,7 +285,8 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
-  "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 16, id: 16, th: 16, vi: 16, 'zh-Hans': 16 },
+  // One fewer (shyden-labs/ShyTalk#668): one line above the form, not two; counted, to be confirmed on CI's e2e-totals.
+  "the support page shows its heading and lines, and embeds ShyDesk's contact piece": { en: 15, id: 15, th: 15, vi: 15, 'zh-Hans': 15 },
   // Four more (shyden-labs/ShyTalk#586): its look and axe in light and in dark.
   'an unknown page answers 404': { en: 8, id: 8, th: 8, vi: 8, 'zh-Hans': 8 },
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
@@ -1444,19 +1447,19 @@ describe('the ticket page (shyden-labs/ShyTalk#37 AC1)', () => {
     expect(IPHONE_CASES.filter(({ title }) => title.startsWith('the ticket page opens the ticket view'))).toHaveLength(1);
   });
 
-  it('passes on the site as it should be, running the 13 checks its twin runs on CI', async () => {
+  it('passes on the site as it should be, running the 14 checks its twin runs on CI', async () => {
     const page = safari('en');
     const check = countingCheck();
     await expect(ticket?.run(page, check)).resolves.toBeUndefined();
     expect(page.visited).toEqual([TOKEN_ADDRESS]);
-    expect(check.count).toBe(13);
+    expect(check.count).toBe(14);
   });
 
   it('reads a page language the site does not have as English, the language-free page staying where it is', async () => {
     const page = safari('fr');
     const check = countingCheck();
     await expect(ticket?.run(page, check)).resolves.toBeUndefined();
-    expect(check.count).toBe(13);
+    expect(check.count).toBe(14);
   });
 
   it('fails naming the address when the page loses the emailed token', async () => {
@@ -1519,19 +1522,19 @@ describe('the appeal page (shyden-labs/ShyTalk#310 AC4)', () => {
     expect(IPHONE_CASES.filter((c) => c.title.startsWith(title))).toHaveLength(1);
   });
 
-  it('passes on the site as it should be, running the 18 checks its twin runs on CI', async () => {
+  it('passes on the site as it should be, running the 17 checks its twin runs on CI', async () => {
     const page = safari('en');
     const check = countingCheck();
     await expect(appeal?.run(page, check)).resolves.toBeUndefined();
     expect(page.visited).toEqual([TOKEN_ADDRESS]);
-    expect(check.count).toBe(18);
+    expect(check.count).toBe(17);
   });
 
   it('reads a page language the site does not have as English, the language-free page staying where it is', async () => {
     const page = safari('fr');
     const check = countingCheck();
     await expect(appeal?.run(page, check)).resolves.toBeUndefined();
-    expect(check.count).toBe(18);
+    expect(check.count).toBe(17);
   });
 
   it('fails naming the address when the page loses the notice’s token', async () => {
@@ -1542,6 +1545,11 @@ describe('the appeal page (shyden-labs/ShyTalk#310 AC4)', () => {
   it('fails when the page shows one language but sits at another language’s address', async () => {
     const page = safari('th', { url: () => Promise.resolve(`${DEV}${TOKEN_ADDRESS}`) });
     await expect(appeal?.run(page)).rejects.toThrow(`/th${APPEAL_PATH}`);
+  });
+
+  it('fails when a second line stands above the form', async () => {
+    const page = safari('en', { count: (selector) => Promise.resolve(selector === '[data-line]' ? 2 : 1) });
+    await expect(appeal?.run(page)).rejects.toThrow('2 !== 1');
   });
 
   it('fails naming the line when an appeal line is not visible', async () => {
