@@ -220,11 +220,18 @@ const READ_STEP = [
 ];
 const TAKES_THE_READ = /^\s+node-version:\s*\$\{\{\s*steps\.node\.outputs\.version\s*\}\}\s*$/;
 
+/** The one step allowed between the read step and setup-node: it restores that exact Node's tool folder (shyden-labs/ShyTalk#667). */
+const isNodeCacheStep = (step: string[]) =>
+  step[0] === '- name: Keep Node in the cache' &&
+  /^ {2}uses: actions\/cache@\S+$/.test(step[1] ?? '') &&
+  step.includes('    path: /__t/node') &&
+  step.includes('    key: node-tool-${{ steps.node.outputs.version }}-x64');
+
 /**
  * Every `actions/setup-node` step in one workflow, named with what is wrong:
  * it must take `node-version` from the read step, read no version file, and
- * come right after the read step, written exactly, or that workflow runs a
- * Node of its own choosing. A step runs from its `- ` line to the next line
+ * come right after the read step, written exactly, or after the Node cache step
+ * that follows it, or that workflow runs a Node of its own choosing. A step runs from its `- ` line to the next line
  * indented no deeper, so a later step's key is never credited to it.
  */
 const setupNodeSteps = (file: string, source: string): { where: string; wrong: string[] }[] => {
@@ -239,12 +246,17 @@ const setupNodeSteps = (file: string, source: string): { where: string; wrong: s
     let end = start + 1;
     while (end < lines.length && (lines[end] as string).trim() !== '' && indent(lines[end] as string) > dash) end++;
     const step = lines.slice(start, end);
-    let before = start - 1;
-    while (before > 0 && !((raw[before] as string).trimStart().startsWith('- ') && indent(raw[before] as string) === dash)) before--;
-    const previous = raw
-      .slice(before, start)
-      .filter((l) => l.trim() !== '')
-      .map((l) => l.slice(dash));
+    const stepBefore = (at: number) => {
+      let from = at - 1;
+      while (from > 0 && !((raw[from] as string).trimStart().startsWith('- ') && indent(raw[from] as string) === dash)) from--;
+      const text = raw
+        .slice(Math.max(from, 0), at)
+        .filter((l) => l.trim() !== '')
+        .map((l) => l.slice(dash));
+      return { from, text };
+    };
+    const directly = stepBefore(start);
+    const previous = isNodeCacheStep(directly.text) ? stepBefore(directly.from).text : directly.text;
     const wrong = [
       ...(step.some((l) => TAKES_THE_READ.test(l)) ? [] : ["does not take the read step's version"]),
       ...(step.some((l) => /^\s+node-version-file:/.test(l)) ? ['reads a version file'] : []),
@@ -383,6 +395,31 @@ describe('the template runs one Node and one runner, pinned exactly', () => {
         ),
       ),
     ).toEqual([[]]);
+  });
+
+  // Playwright's image has no Node 26, so setup-node takes the copy this step restores (shyden-labs/ShyTalk#667).
+  const KEEP = [
+    '      - name: Keep Node in the cache',
+    '        uses: actions/cache@v6.1.0',
+    '        timeout-minutes: 3',
+    '        with:',
+    '          path: /__t/node',
+    '          key: node-tool-${{ steps.node.outputs.version }}-x64',
+  ];
+
+  it('accepts the Node cache step between the read step and setup-node', () => {
+    expect(wrongIn(steps(...READ, ...KEEP, ...SETUP))).toEqual([[]]);
+  });
+
+  it.each([
+    [
+      'whose key leaves the version out',
+      steps(...READ, ...KEEP.map((l) => l.replace('${{ steps.node.outputs.version }}', '26')), ...SETUP),
+    ],
+    ['that keeps another folder', steps(...READ, ...KEEP.map((l) => l.replace('/__t/node', '/usr/local')), ...SETUP)],
+    ['with no read step before it', steps(...KEEP, ...SETUP)],
+  ])('names a setup-node step after a Node cache step %s', (_, text) => {
+    expect(wrongIn(text)).toEqual([['does not follow the read step']]);
   });
 
   // No version is written here: a second copy would turn every Dependabot pull request red until edited by hand (reference-supply-chain.md, 2026-10-30).
