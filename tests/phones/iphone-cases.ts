@@ -425,11 +425,10 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         check.equal(await page.goto(localePath(locale, SUPPORT_PATH)), 200);
         check.equal(await page.attribute('html', 'lang'), lang);
         check.equal(await page.text(H1), t(locale, 'support.title'));
-        for (const line of ['intro', 'englishForm']) {
-          const selector = `[data-line="${line}"]`;
-          check.ok(await page.isVisible(selector), `${line} is not visible`);
-          check.equal(await page.text(selector), t(locale, `support.${line}`));
-        }
+        // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
+        check.equal(await page.count('[data-line]'), 1);
+        check.ok(await page.isVisible('[data-line="intro"]'), 'intro is not visible');
+        check.equal(await page.text('[data-line="intro"]'), t(locale, 'support.intro'));
         for (const [name, wanted] of [
           ['product', 'shytalk'],
           ['view', 'contact'],
@@ -685,6 +684,8 @@ const TICKET_PAGE: IphoneCase = counted(
     const address = new URL(await page.url());
     check.equal(`${address.pathname}${address.hash}`, `${localePath(locale, TICKET_PATH)}#t=${E2E_TICKET_TOKEN}`);
     check.equal(await page.text(H1), t(locale, 'support.ticketTitle'));
+    // No line above the thread: none says the form is in English (shyden-labs/ShyTalk#668).
+    check.equal(await page.count('[data-line]'), 0);
     check.equal(await page.attribute('shydesk-support', 'product'), 'shytalk');
     check.equal(await page.attribute('shydesk-support', 'lang'), locale);
     await menuKeepsToken(page, check, locale, TICKET_PATH, `#t=${E2E_TICKET_TOKEN}`, 'ticket');
@@ -707,11 +708,10 @@ const APPEAL_PAGE: IphoneCase = counted(
     const address = new URL(await page.url());
     check.equal(`${address.pathname}${address.hash}`, `${localePath(locale, APPEAL_PATH)}#appeal=${E2E_APPEAL_TOKEN}`);
     check.equal(await page.text(H1), t(locale, 'support.appealTitle'));
-    for (const line of ['appealIntro', 'englishForm']) {
-      const selector = `[data-line="${line}"]`;
-      check.ok(await page.isVisible(selector), `${line} is not visible`);
-      check.equal(await page.text(selector), t(locale, `support.${line}`));
-    }
+    // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
+    check.equal(await page.count('[data-line]'), 1);
+    check.ok(await page.isVisible('[data-line="appealIntro"]'), 'appealIntro is not visible');
+    check.equal(await page.text('[data-line="appealIntro"]'), t(locale, 'support.appealIntro'));
     check.equal(await page.attribute('shydesk-support', 'product'), 'shytalk');
     check.equal(await page.attribute('shydesk-support', 'lang'), locale);
     check.equal(await page.attribute('script[src$="/embed.js"]', 'src'), `${builtShydeskOrigin()}/embed.js`);
