@@ -795,61 +795,90 @@ async function firstStepByCode(page: SafariPage, check: Check, tag: string, addr
   return code;
 }
 
+interface Joined {
+  /** The authenticator's secret, as the member's app holds it. */
+  secret: Uint8Array;
+  /** The sign-up's mailed code: the newest mail until the next send. */
+  code: string;
+  savedCode: string;
+  appCode: string;
+  blockedCode: string;
+}
+
+/**
+ * Joining, in English (as tests/end-to-end/site.spec.ts's `joinWithAuthenticator`, shyden-labs/ShyTalk#133, #134):
+ * the code read from the mail the site sent, an authenticator set up from the key the page shows, the ten recovery
+ * codes shown once, then the account page.
+ */
+async function joinOnIphone(page: SafariPage, check: Check, tag: string, address: string): Promise<Joined> {
+  await page.goto('/sign-up');
+  // The form shows once the page has asked whether it is signed in (#213): 0 typed on both phones before this wait.
+  check.ok(await visibleWithin(page, '#email-address'), 'no visible sign-up form');
+  await page.type('#email-address', address);
+  await page.tap('#email-submit');
+  await check.waitForText(page, '#email-answer', t('en', 'account.sent'));
+  check.ok(await page.isVisible('#email-answer'), 'no visible answer');
+  const codeMail = await waitForAnyMail(tag, { password: envMailboxPassword() });
+  check.equal(codeMail.subject, t('en', 'email.codeSubject'));
+  await page.type('#email-code', codeIn(codeMail));
+  await page.tap('#code-submit');
+  await check.waitForText(page, '#email-answer', t('en', 'account.signUpConfirmed'));
+  check.equal(await page.isVisible('#email-address'), false, 'the address form stays after the code was accepted');
+
+  await page.tap('#setup-authenticator');
+  // As Playwright's toBeVisible() waits: the key shows once the page's setup fetch answers (1.1 s on the iPhone Air,
+  // 2026-11-14, shyden-labs/ShyTalk#190).
+  check.ok(await visibleWithin(page, '[data-testid="totp-secret"]'), 'no visible authenticator key');
+  const secret = base32(await page.text('[data-testid="totp-secret"]'));
+  await page.type('#totp-code', await totpAt(secret, 0));
+  await page.tap('#totp-confirm');
+  // The codes show once the confirm answers; their hidden heading already holds its text, so the wait is on the
+  // codes themselves, as Playwright's count on a locator waits (shyden-labs/ShyTalk#190). Not a check, so not counted.
+  const codes = await countWithin(page, CODES);
+  check.equal(codes, 10, `ten recovery codes, not ${String(codes)}`);
+  const savedCode = await page.text(CODES);
+  const shownCodes = (await page.rows(CODES, [])).map((row) => String(row.at(-1)));
+  check.match(savedCode, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  await page.tap('#codes-saved');
+
+  await check.waitForText(page, H1, t('en', 'account.accountTitle'));
+  // The account page fills in its methods after its heading shows: read '' on the iPhone Air (#190 run 8).
+  await check.waitForText(page, '[data-testid="method-authenticator"]', t('en', 'account.authenticatorOn'));
+  // The device list fills in after the methods: read 0 straight after On (#190 run 11); toHaveCount waits too.
+  const devices = await countWithin(page, DEVICES);
+  check.equal(devices, 1, `one signed-in device, not ${String(devices)}`);
+  const shown = shownCodes.map(String);
+  return { secret, code: codeIn(codeMail), savedCode, appCode: shown[1] ?? '', blockedCode: shown[2] ?? '' };
+}
+
+// Each journey below joins with its own address, as on CI: a sign-in mails a code too (#677), and one address may be
+// mailed 3 times in 15 minutes, so no journey mails one address more than that.
 const SIGN_UP_JOURNEY: IphoneCase = counted(
   'joining with the mailed code and an authenticator app, then signing back in with it',
   async (page, check) => {
     const tag = `iphone-air-${String(Date.now())}`;
     const address = plusAddress(tag);
-    await page.goto('/sign-up');
-    // The form shows once the page has asked whether it is signed in (#213): 0 typed on both phones before this wait.
-    check.ok(await visibleWithin(page, '#email-address'), 'no visible sign-up form');
-    await page.type('#email-address', address);
-    await page.tap('#email-submit');
-    await check.waitForText(page, '#email-answer', t('en', 'account.sent'));
-    check.ok(await page.isVisible('#email-answer'), 'no visible answer');
-    const codeMail = await waitForAnyMail(tag, { password: envMailboxPassword() });
-    check.equal(codeMail.subject, t('en', 'email.codeSubject'));
-    await page.type('#email-code', codeIn(codeMail));
-    await page.tap('#code-submit');
-    await check.waitForText(page, '#email-answer', t('en', 'account.signUpConfirmed'));
-    check.equal(await page.isVisible('#email-address'), false, 'the address form stays after the code was accepted');
-
-    await page.tap('#setup-authenticator');
-    // As Playwright's toBeVisible() waits: the key shows once the page's setup fetch answers (1.1 s on the iPhone Air,
-    // 2026-11-14, shyden-labs/ShyTalk#190).
-    check.ok(await visibleWithin(page, '[data-testid="totp-secret"]'), 'no visible authenticator key');
-    const secret = base32(await page.text('[data-testid="totp-secret"]'));
-    await page.type('#totp-code', await totpAt(secret, 0));
-    await page.tap('#totp-confirm');
-    // The codes show once the confirm answers; their hidden heading already holds its text, so the wait is on the
-    // codes themselves, as Playwright's count on a locator waits (shyden-labs/ShyTalk#190). Not a check, so not counted.
-    const codes = await countWithin(page, CODES);
-    check.equal(codes, 10, `ten recovery codes, not ${String(codes)}`);
-    const savedCode = await page.text(CODES);
-    const shownCodes = (await page.rows(CODES, [])).map((row) => String(row.at(-1)));
-    const appCode = String(shownCodes[1]);
-    const blockedCode = String(shownCodes[2]);
-    check.match(savedCode, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
-    await page.tap('#codes-saved');
-
-    await check.waitForText(page, H1, t('en', 'account.accountTitle'));
-    // The account page fills in its methods after its heading shows: read '' on the iPhone Air (#190 run 8).
-    await check.waitForText(page, '[data-testid="method-authenticator"]', t('en', 'account.authenticatorOn'));
-    // The device list fills in after the methods: read 0 straight after On (#190 run 11); toHaveCount waits too.
-    const devices = await countWithin(page, DEVICES);
-    check.equal(devices, 1, `one signed-in device, not ${String(devices)}`);
+    const joined = await joinOnIphone(page, check, tag, address);
     await page.tap('#sign-out');
     await page.waitForText(H1, t('en', 'account.signInTitle'));
-    let lastCode = await firstStepByCode(page, check, tag, address, codeIn(codeMail));
+    await firstStepByCode(page, check, tag, address, joined.code);
     // The member holds an authenticator and recovery codes, no passkey: only those are asked for (#677 AC2).
     check.ok(await visibleWithin(page, SECOND_STEP), 'no visible second step');
     check.equal(await page.isVisible('#passkey-sign-in'), false, 'a passkey is offered to a member holding none');
     check.ok(await page.isVisible('#use-recovery-code'), 'no recovery-code choice');
-    await page.type('#signin-code', await totpAt(secret, 1));
+    await page.type('#signin-code', await totpAt(joined.secret, 1));
     await page.tap('#signin-submit');
     await check.waitForText(page, H1, t('en', 'account.accountTitle'));
     check.equal(await page.isVisible(NOTICE), false, 'a recovery notice before any recovery started');
+  },
+);
 
+const RECOVERY_JOURNEY: IphoneCase = counted(
+  'a recovery started for an address shows once the member signs in with a saved recovery code, and is cancelled there',
+  async (page, check) => {
+    const tag = `iphone-air-${String(Date.now())}`;
+    const address = plusAddress(tag);
+    const joined = await joinOnIphone(page, check, tag, address);
     // Signed in, the sign-up and recovery pages say so and offer Sign out before anything else
     // (as tests/end-to-end/site.spec.ts does; shyden-labs/ShyTalk#213).
     // The line is in the page from the start, hidden: it shows once the page has asked whether it is signed in
@@ -878,8 +907,7 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
         'the recovery code mail',
         async () => {
           const code = codeIn(await waitForAnyMail(tag, { password: envMailboxPassword() }));
-          // The newest mail is the sign-in code now (#677): the recovery code must replace that one.
-          return code === lastCode ? null : code;
+          return code === joined.code ? null : code;
         },
         MAIL_CEILING_MS,
       ),
@@ -893,9 +921,9 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
 
     // Signing back in with a recovery code: the authenticator's next steps may not have come round yet.
     await page.goto('/sign-in');
-    lastCode = await firstStepByCode(page, check, tag, address, recoveryCode);
+    await firstStepByCode(page, check, tag, address, recoveryCode);
     await page.tap('#use-recovery-code');
-    await page.type('#signin-recovery-code', savedCode);
+    await page.type('#signin-recovery-code', joined.savedCode);
     await page.tap('#signin-recovery-submit');
     // A recovery code's sign-in says how many are left before going on: ten were made, one is now used.
     await check.waitForText(page, '#signin-answer', t('en', 'account.codesLeftAfterSignIn').replace('{count}', '9'));
@@ -905,7 +933,15 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     check.match(await page.text('#recovery-pending-text'), matching(t('en', 'account.recoveryPending'), '{startedAt}'));
     await page.tap('#recovery-cancel');
     await check.poll(() => waitFor('the recovery notice to hide', async () => ((await page.isVisible(NOTICE)) ? null : true)));
+  },
+);
 
+const SUSPENSION_JOURNEY: IphoneCase = counted(
+  'a ShyDesk suspension blocks the member, whose sign-in then says so and links the appeal page',
+  async (page, check) => {
+    const tag = `iphone-air-${String(Date.now())}`;
+    const address = plusAddress(tag);
+    const joined = await joinOnIphone(page, check, tag, address);
     // A ShyDesk suspension blocks the member (tests/end-to-end/site.spec.ts, #343 AC2): the app's sign-in names the member,
     // ShyDesk's signed delivery suspends them, and the sign-in page then says so and links the appeal page.
     const base = process.env.PHONE_BASE_URL;
@@ -919,16 +955,15 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
         "the app's sign-in code mail",
         async () => {
           const mailed = codeIn(await waitForAnyMail(tag, { password: envMailboxPassword() }));
-          return mailed === lastCode ? null : mailed;
+          return mailed === joined.code ? null : mailed;
         },
         MAIL_CEILING_MS,
       ),
     );
-    lastCode = appSignInCode;
     const firstStep = await asApp('/api/app/email/verify', { email: address, purpose: 'sign-in', code: appSignInCode });
     check.equal(firstStep.status, 200);
     const { secondStep } = (await firstStep.json()) as { secondStep: { challenge: string } };
-    const viaApp = await asApp('/api/app/sign-in/recovery-code', { challenge: secondStep.challenge, code: appCode });
+    const viaApp = await asApp('/api/app/sign-in/recovery-code', { challenge: secondStep.challenge, code: joined.appCode });
     check.equal(viaApp.status, 200);
     const { userId } = (await viaApp.json()) as { userId: string };
     const suspension = suspensionDelivery(e2eShydeskSecret(), userId, Math.floor(Date.now() / 1000));
@@ -939,9 +974,9 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
     });
     check.equal(delivered.status, 200);
     await page.goto('/sign-in');
-    await firstStepByCode(page, check, tag, address, lastCode);
+    await firstStepByCode(page, check, tag, address, appSignInCode);
     await page.tap('#use-recovery-code');
-    await page.type('#signin-recovery-code', blockedCode);
+    await page.type('#signin-recovery-code', joined.blockedCode);
     await page.tap('#signin-recovery-submit');
     await check.waitForText(page, '#signin-answer', t('en', 'account.memberBlocked'));
     // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
@@ -1101,6 +1136,8 @@ export const IPHONE_CASES: IphoneCase[] = [
   APPEAL_PAGE,
   JOURNEY,
   SIGN_UP_JOURNEY,
+  RECOVERY_JOURNEY,
+  SUSPENSION_JOURNEY,
   SKIP_JOURNEY,
   RECOVERY_PAGES,
 ];

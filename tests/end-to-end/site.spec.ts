@@ -700,17 +700,11 @@ async function firstStepByCode(page: Page, mailbox: Mailbox): Promise<void> {
 }
 
 /**
- * Joining, in English, once per browser (shyden-labs/ShyTalk#133, #134): the
- * real form with real typing; the code read from the mail the site sent; an
- * authenticator app set up from the key the page shows (its code computed as
- * the member's app would); the ten recovery codes shown once; the account page;
- * sign-out; signing back in with the app's next code; the sign-up and recovery
- * pages saying signed in (#213); and a recovery, seen after signing in with a
- * saved recovery code. The authenticator
- * path runs unchanged in every browser; passkeys are proven on the phones by
- * real touches (spec 2026-11-09, Proof).
+ * Joining, in English (shyden-labs/ShyTalk#133, #134): the real form with real typing; the code read from the mail the
+ * site sent; an authenticator app set up from the key the page shows (its code computed as the member's app would); the
+ * ten recovery codes shown once; then the account page. Answers the authenticator's secret and the recovery codes.
  */
-test('joining with the mailed code and an authenticator app, then signing back in with it', async ({ page, mailbox }) => {
+async function joinWithAuthenticator(page: Page, mailbox: Mailbox): Promise<{ secret: Uint8Array; codes: string[] }> {
   await page.goto('/sign-up', { waitUntil: 'load' });
   // The form shows once the page has asked whether it is signed in (#213): typing waits for it, as a person does.
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
@@ -737,17 +731,24 @@ test('joining with the mailed code and an authenticator app, then signing back i
   const codes = page.getByTestId('recovery-codes').getByRole('listitem');
   await expect(codes).toHaveCount(10);
   await expect(codes.first()).toHaveText(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
-  const savedCode = (await codes.first().textContent()) ?? '';
-  const appCode = (await codes.nth(1).textContent()) ?? '';
-  const blockedCode = (await codes.nth(2).textContent()) ?? '';
+  const saved = await codes.allTextContents();
   await page.getByRole('button', { name: t('en', 'account.codesSaved') }).click();
 
   await page.waitForURL('**/account/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
   await expect(page.getByTestId('method-authenticator')).toHaveText(t('en', 'account.authenticatorOn'));
   await expect(page.getByTestId('devices').getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
+  return { secret, codes: saved };
+}
 
+/**
+ * Each journey below joins with its own address: a sign-in mails a code too (#677), and one address may be mailed 3
+ * times in 15 minutes (LIMIT_15_MIN), so no journey mails one address more than that. The authenticator path runs
+ * unchanged in every browser; passkeys are proven on the phones by real touches (spec 2026-11-09, Proof).
+ */
+test('joining with the mailed code and an authenticator app, then signing back in with it', async ({ page, mailbox }) => {
+  const { secret } = await joinWithAuthenticator(page, mailbox);
+  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
   await page.waitForURL('**/sign-in/');
   await firstStepByCode(page, mailbox);
   // The member holds an authenticator and recovery codes, no passkey: only those are asked for, before any account page (#677 AC2).
@@ -758,9 +759,16 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await page.getByRole('button', { name: t('en', 'account.signInWithAuthenticator'), exact: true }).click();
   await page.waitForURL('**/account/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
-  const pending = page.getByTestId('recovery-pending');
-  await expect(pending).toBeHidden();
+  await expect(page.getByTestId('recovery-pending')).toBeHidden();
+});
 
+test('a recovery started for an address shows once the member signs in with a saved recovery code, and is cancelled there', async ({
+  page,
+  mailbox,
+}) => {
+  const { codes } = await joinWithAuthenticator(page, mailbox);
+  const answer = page.getByRole('status');
+  const pending = page.getByTestId('recovery-pending');
   // Signed in, the sign-up and recovery pages say so and offer Sign out before anything else (#213).
   const signedIn = page.getByTestId('signed-in');
   const emailField = page.getByLabel(t('en', 'account.emailLabel'));
@@ -777,14 +785,13 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(signedIn).toBeHidden();
 
   // A recovery started for this address shows on a signed-in device, which cancels it there (#133 AC3).
-  // The newest mail is the sign-in code now (#677): the recovery code must replace that one.
-  const signInCode = codeIn(await mailbox.anyMail());
+  const signUpCode = codeIn(await mailbox.anyMail());
   await emailField.pressSequentially(mailbox.address);
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(answer).toHaveText(t('en', 'account.sent'));
   // Each mail source answers only the newest mail: wait until the recovery code has replaced the sign-up one.
   // Real mail took 48 s on the phones (2026-11-13): poll as long as the mail reader waits (shyden-labs/ShyTalk#185).
-  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(signInCode);
+  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(signUpCode);
   await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
   await page.getByRole('button', { name: t('en', 'account.confirmCode') }).click();
   await expect(answer).toHaveText(filled(t('en', 'account.recoveryStarted'), '{completesAt}'));
@@ -793,7 +800,7 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await page.goto('/sign-in', { waitUntil: 'load' });
   await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(savedCode);
+  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(codes[0] ?? '');
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   // A recovery code's sign-in says how many are left before going on: ten were made, one is now used.
   await expect(answer).toHaveText(t('en', 'account.codesLeftAfterSignIn').replace('{count}', '9'));
@@ -807,11 +814,15 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(page.getByTestId('recovery-pending-text')).toHaveText(filled(t('en', 'account.recoveryPending'), '{startedAt}'));
   await page.getByRole('button', { name: t('en', 'account.cancelButton'), exact: true }).click();
   await expect(pending).toBeHidden();
+});
 
+test('a ShyDesk suspension blocks the member, whose sign-in then says so and links the appeal page', async ({ page, mailbox }) => {
+  const { codes } = await joinWithAuthenticator(page, mailbox);
+  const answer = page.getByRole('status');
   // A ShyDesk suspension blocks the member (#343 AC2): the app's sign-in names the member, ShyDesk's signed delivery
   // suspends them and ends their sessions, and the sign-in page then says the account is blocked and links the appeal page.
   // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
-  // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
+  // spends this member's own tries, not the connection's, so other journeys keep their own. No
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
   // The app's first step is an email code too, then the second step with its challenge (#677).
   const lastCode = codeIn(await mailbox.anyMail());
@@ -823,7 +834,7 @@ test('joining with the mailed code and an authenticator app, then signing back i
   expect(firstStep.status()).toBe(200);
   const { secondStep } = (await firstStep.json()) as { secondStep: { challenge: string } };
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
-    data: { challenge: secondStep.challenge, code: appCode },
+    data: { challenge: secondStep.challenge, code: codes[1] ?? '' },
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };
@@ -833,7 +844,7 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await page.goto('/sign-in', { waitUntil: 'load' });
   await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(blockedCode);
+  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(codes[2] ?? '');
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   await expect(answer).toHaveText(t('en', 'account.memberBlocked'));
   // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
