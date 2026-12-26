@@ -129,7 +129,9 @@ in React Native Firebase" no longer applies, because there is no Firebase.
    agree. Refusing means the app can't be used, and nothing is kept.
 2. **Sign in** with Google, Apple or an email code (decision 10). A passkey,
    authenticator code or recovery code is only ever a second step after one of
-   those, never a sign-in on its own (Shyden, 2026-12-26, #677). The app opens
+   those, never a sign-in on its own (Shyden, 2026-12-26, #677). The second
+   step is optional: offered at sign-up, never required (Shyden, 2026-12-26,
+   #677). A member who sets one up is asked for it at every sign-in. The app opens
    already signed in after the first time. **Accounts are created only in the
    app on a phone** (decision 60). The website only signs in existing accounts.
 3. **Genuine-phone check and age/country placement** (sections 4.3, 4.4).
