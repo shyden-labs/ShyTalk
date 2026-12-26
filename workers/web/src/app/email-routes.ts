@@ -8,6 +8,7 @@
  */
 import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
 import { LOCALES, localePath, t, type Locale } from '../../../../apps/web/src/i18n/t.ts';
+import { LEGAL_VERSION } from '../../../../apps/web/src/legal/legal.ts';
 import type { MailMessage, MailResult } from '../../../../packages/mail/index.ts';
 import type { AuthEnv } from '../auth/better-auth.ts';
 import { audit, auditIfChanged, type AuditDatabase } from '../audit.ts';
@@ -80,7 +81,8 @@ const CLAIM_SEND_SQL = `INSERT INTO email_send (address_hash, at) SELECT ?, ?
   AND (SELECT COUNT(*) FROM email_send WHERE address_hash = ? AND at >= ?) < ?`;
 const USER_SQL = 'SELECT id FROM "user" WHERE email = ?';
 const DROP_CODE_SQL = 'DELETE FROM email_code WHERE address_hash = ? AND purpose = ?';
-const STORE_CODE_SQL = 'INSERT INTO email_code (address_hash, purpose, code_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)';
+const STORE_CODE_SQL =
+  'INSERT INTO email_code (address_hash, purpose, code_hash, expires_at, created_at, terms_version, terms_locale, terms_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
 
 const methodNotAllowed = (): Response => new Response(null, { status: 405, headers: { allow: 'POST' } });
 const badRequest = (): Response => json(400, { error: 'bad_request' });
@@ -108,6 +110,18 @@ function startFrom(body: Record<string, unknown> | null): Start | null {
   const { purpose, locale = 'en' } = body;
   if (email === null || !PURPOSES.has(purpose) || !LOCALES.includes(locale as Locale)) return null;
   return { email, purpose: purpose as Purpose, locale: locale as Locale };
+}
+
+/**
+ * The terms a sign-up accepts (shyden-labs/ShyTalk#142): the version of the legal pages its page showed, which must be
+ * the current one; null for the purposes that accept nothing. A missing or malformed version is a bad request; another
+ * version (a page opened before a deploy) answers `terms_changed`, so the member reloads and reads the new text.
+ */
+function termsOf(body: Record<string, unknown>, purpose: Purpose): string | null | Response {
+  if (purpose !== 'sign-up') return null;
+  const { terms } = body;
+  if (typeof terms !== 'string' || terms === '') return badRequest();
+  return terms === LEGAL_VERSION ? terms : json(409, { error: 'terms_changed' });
 }
 
 const INTRO: Record<Purpose, string> = { 'sign-up': 'signUpIntro', recovery: 'recoveryIntro', 'sign-in': 'signInIntro' };
@@ -144,10 +158,13 @@ export async function handleEmailStart(request: Request, env: EmailEnv, deps: Em
   if (request.method !== 'POST') return methodNotAllowed();
   const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
   if (!success) return json(429, { error: 'slow_down' });
-  const start = startFrom(await objectBody(request));
-  if (start === null) return badRequest();
+  const body = await objectBody(request);
+  const start = startFrom(body);
+  if (body === null || start === null) return badRequest();
   // A closed sign-up is refused before anything is read or sent (shyden-labs/ShyTalk#314).
   if (start.purpose === 'sign-up' && !signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
+  const terms = termsOf(body, start.purpose);
+  if (terms instanceof Response) return terms;
 
   const { now } = deps;
   const started = now();
@@ -183,6 +200,9 @@ export async function handleEmailStart(request: Request, env: EmailEnv, deps: Em
         await codeHash(env.BETTER_AUTH_SECRET, hash, code),
         started + CODE_TTL_MS,
         started,
+        terms,
+        terms === null ? null : start.locale,
+        terms === null ? null : started,
       ),
     ]);
     message = codeMail(start, code);
@@ -195,7 +215,8 @@ export async function handleEmailStart(request: Request, env: EmailEnv, deps: Em
 
 const PUBLIC = 'public';
 
-const FIND_CODE_SQL = 'SELECT id, code_hash, expires_at, wrong_tries FROM email_code WHERE address_hash = ? AND purpose = ?';
+const FIND_CODE_SQL =
+  'SELECT id, code_hash, expires_at, wrong_tries, terms_version, terms_locale, terms_at FROM email_code WHERE address_hash = ? AND purpose = ?';
 const DROP_CODE_BY_ID_SQL = 'DELETE FROM email_code WHERE id = ?';
 /** Every attempt, right or wrong, reserves a try before the guess is compared: verifies at one moment cannot pass the limit together. */
 const RESERVE_TRY_SQL = 'UPDATE email_code SET wrong_tries = wrong_tries + 1 WHERE id = ? AND wrong_tries < ? AND expires_at >= ?';
@@ -203,6 +224,9 @@ const SPEND_WRONG_SQL = 'DELETE FROM email_code WHERE id = ? AND wrong_tries >= 
 /** Spends the code only if it is still the one read: two verifies with one code succeed once. */
 const SPEND_CODE_SQL = 'DELETE FROM email_code WHERE id = ? AND code_hash = ?';
 const STORE_TOKEN_SQL = 'INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, ?, ?, ?, ?)';
+/** A sign-up token holds the confirmed address and the terms its code carried (#142). */
+const STORE_SIGN_UP_TOKEN_SQL =
+  'INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at, terms_version, terms_locale, terms_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
 const SPEND_RECOVERY_TOKENS_SQL = "UPDATE one_time_token SET used_at = ? WHERE user_id = ? AND purpose = 'recovery' AND used_at IS NULL";
 const PENDING_SQL = "SELECT id, started_at, completes_at FROM account_recovery WHERE user_id = ? AND state = 'pending'";
 const LAPSE_SQL = "UPDATE account_recovery SET state = 'cancelled', ended_at = ? WHERE id = ? AND state = 'pending'";
@@ -228,6 +252,10 @@ interface LiveCode {
   code_hash: string;
   expires_at: number;
   wrong_tries: number;
+  /** A sign-up's accepted terms (shyden-labs/ShyTalk#142); null for other purposes and codes from before them. */
+  terms_version: string | null;
+  terms_locale: string | null;
+  terms_at: number | null;
 }
 
 interface Pending {
@@ -328,8 +356,22 @@ export async function handleEmailVerify(request: Request, env: EmailEnv, deps: E
   if (live === undefined || !(await spend(env, live, hash, verified.code, now))) return refused();
 
   if (verified.purpose === 'sign-up') {
+    // No member is made without proof of the terms they accepted (#142): a code from before they were asked is refused.
+    const { terms_version: version, terms_locale: locale, terms_at: at } = live;
+    if (version === null || locale === null || at === null) return refused();
     const signUpToken = deps.token();
-    await DB.batch([DB.prepare(STORE_TOKEN_SQL).bind(await tokenHash(signUpToken), 'sign-up', null, verified.email, now + SIGN_UP_TTL_MS)]);
+    await DB.batch([
+      DB.prepare(STORE_SIGN_UP_TOKEN_SQL).bind(
+        await tokenHash(signUpToken),
+        'sign-up',
+        null,
+        verified.email,
+        now + SIGN_UP_TTL_MS,
+        version,
+        locale,
+        at,
+      ),
+    ]);
     return json(200, { signUpToken });
   }
   const user = firstRow(answers[2]) as { id: string } | undefined;

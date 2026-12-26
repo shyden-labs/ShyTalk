@@ -25,6 +25,7 @@ export interface Finished {
   recoveryCodes?: string[];
 }
 
+const ACCEPT_TERMS_SQL = 'INSERT INTO terms_acceptance (user_id, version, locale, accepted_at) VALUES (?, ?, ?, ?)';
 const CREATE_USER_SQL = 'INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)';
 const SPEND_TOKEN_SQL =
   "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL";
@@ -113,12 +114,16 @@ export function memberStatements(
   now: number,
 ): unknown[] {
   const { DB } = env;
-  const actor = `user:${identity.userId}`;
+  const { userId, email, terms } = identity;
+  const actor = `user:${userId}`;
   const at = new Date(now).toISOString();
   return [
     // No name until the member chooses one: the address's local part often holds a real name.
-    DB.prepare(CREATE_USER_SQL).bind(identity.userId, '', identity.email, at, at),
+    DB.prepare(CREATE_USER_SQL).bind(userId, '', email, at, at),
     audit(env, { actor, action: 'user.create', subject: actor, detail: { via: 'email' } }),
+    // The proof of the terms the member accepted (shyden-labs/ShyTalk#142, UU 27/2022 Art. 24), kept with the member.
+    DB.prepare(ACCEPT_TERMS_SQL).bind(userId, terms.version, terms.locale, terms.at),
+    audit(env, { actor, action: 'terms.accept', subject: actor, detail: { version: terms.version, locale: terms.locale } }),
   ];
 }
 
