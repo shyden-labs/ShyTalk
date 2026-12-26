@@ -35,10 +35,14 @@ export interface SetupDeps {
 
 /** A sign-up token holds its confirmed address (and its member id once claimed); a recovery token, its member (#133). */
 type TokenRow = { expires_at: number; used_at: number | null } & (
-  { purpose: 'sign-up'; email: string; user_id: string | null } | { purpose: 'recovery'; email: null; user_id: string }
+  | { purpose: 'sign-up'; email: string; user_id: string | null }
+  | { purpose: 'recovery'; email: null; user_id: string }
+  | { purpose: 'second-step'; email: string; user_id: string }
 );
 
-const TOKEN_SQL = 'SELECT purpose, user_id, email, expires_at, used_at FROM one_time_token WHERE token_hash = ?';
+/** Only the two setup purposes: a second step's challenge sets up nothing (shyden-labs/ShyTalk#677). */
+const TOKEN_SQL =
+  "SELECT purpose, user_id, email, expires_at, used_at FROM one_time_token WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery')";
 /** Sets the member id only while none is set, so two setups at one moment name one member. */
 const CLAIM_SQL = 'UPDATE one_time_token SET user_id = ? WHERE token_hash = ? AND user_id IS NULL';
 const CLAIMED_SQL = 'SELECT user_id FROM one_time_token WHERE token_hash = ?';
@@ -88,6 +92,8 @@ export async function setupIdentityByHash(env: SetupEnv, hash: string, deps: Set
     return { kind: 'sign-up', userId, email: row.email, tokenHash: hash };
   }
 
+  // Fails closed: only a recovery token reaches a recovery, whatever else the table holds.
+  if (row.purpose !== 'recovery') return refused();
   const [pending] = await DB.batch([DB.prepare(RECOVERY_SQL).bind(row.user_id)]);
   const recovery = firstRow(pending) as { id: number; completes_at: number } | undefined;
   if (recovery === undefined) return refused();

@@ -50,6 +50,18 @@ const data = Object.fromEntries(messages.map((key) => [`data-${key.replace(/[A-Z
       <p>{line('chooseMethodIntro')}</p>
       <p><button id="setup-passkey" type="button">{line('setUpPasskey')}</button></p>
       <p><button id="setup-authenticator" type="button">{line('useAuthenticator')}</button></p>
+      {
+        purpose === 'sign-up' && (
+          <>
+            <p>{line('secondStepOffer')}</p>
+            <p>
+              <button id="skip-second-step" type="button">
+                {line('skipSecondStep')}
+              </button>
+            </p>
+          </>
+        )
+      }
     </section>
 
     <section id="authenticator-setup" hidden>
@@ -239,6 +251,15 @@ const data = Object.fromEntries(messages.map((key) => [`data-${key.replace(/[A-Z
       void call('totp/confirm', { code: field(totpForm, 'code'), token: setupToken() }).then(({ status, body }) => {
         if (status === 200) return showCodes(body);
         say(verifyMessage(status));
+      });
+    });
+
+    // A sign-up's second step is offered, never required (shyden-labs/ShyTalk#677): skipping finishes the account.
+    document.querySelector('#skip-second-step')?.addEventListener('click', () => {
+      void call('sign-up/finish', { signUpToken: setupToken() }).then(({ status }) => {
+        if (status !== 200) return say(verifyMessage(status));
+        sessionStorage.removeItem(SIGN_UP_KEY);
+        location.assign(root.dataset['account'] ?? '/');
       });
     });
 

@@ -74,11 +74,14 @@
     "codeLife": "此验证码只能使用一次，有效期 10 分钟。",
     "ignore": "如果这不是您本人操作，请忽略此邮件。没有验证码，什么都不会改变。",
     "existsSubject": "您的 ShyTalk 账户",
-    "existsBody": "有人请求使用此电子邮件地址加入 ShyTalk，但该地址已有账户。请使用通行密钥、身份验证器应用、Google 或 Apple 登录。",
+    "existsBody": "有人请求使用此电子邮件地址加入 ShyTalk，但该地址已有账户。请使用 Google、Apple 或发送到此地址的验证码登录。",
     "existsRecover": "如果所有登录方式都已丢失，请在此恢复账户：",
     "recoveryStartedSubject": "您的 ShyTalk 账户正在恢复中",
     "recoveryStartedBody": "您的 ShyTalk 账户恢复已经开始。从 {completesAt} 起，可以添加新的登录方式，其他所有设备都将退出登录。",
-    "recoveryCancel": "如果这不是您本人操作，请立即取消恢复："
+    "recoveryCancel": "如果这不是您本人操作，请立即取消恢复：",
+    "signInIntro": "使用此验证码登录 ShyTalk：",
+    "noAccountSubject": "您的 ShyTalk 登录请求",
+    "noAccountBody": "有人请求使用此电子邮件地址登录 ShyTalk，但该地址还没有账户。如需加入，请在此注册："
   },
   "account": {
     "signUpTitle": "加入 ShyTalk",
@@ -104,7 +107,7 @@
     "cancelled": "此账户目前没有正在进行的恢复。",
     "noScript": "此页面需要 JavaScript 才能正常使用。",
     "chooseMethodTitle": "选择登录方式",
-    "chooseMethodIntro": "通行密钥让您用这部手机的面容或指纹解锁登录。身份验证器应用每 30 秒显示一个新的 6 位数验证码。",
+    "chooseMethodIntro": "通行密钥通过这部手机的面容或指纹解锁确认是您本人。身份验证器应用每 30 秒显示一个新的 6 位数验证码。",
     "setUpPasskey": "设置通行密钥",
     "useAuthenticator": "改用身份验证器应用",
     "passkeyFailed": "无法设置通行密钥。请重试，或使用身份验证器应用。",
@@ -141,7 +144,12 @@
     "signInWithRecoveryCode": "使用恢复码登录",
     "signInRefused": "未成功。请检查地址和验证码，然后重试。",
     "memberBlocked": "此账号因管理员的审核决定已被停用，因此无法登录。",
-    "codesLeftAfterSignIn": "已登录。剩余恢复码：{count}。"
+    "codesLeftAfterSignIn": "已登录。剩余恢复码：{count}。",
+    "signInWithCode": "使用此验证码登录",
+    "secondStepTitle": "还差一步",
+    "secondStepIntro": "此账户设有第二步验证。请使用以下任一方式完成登录。",
+    "skipSecondStep": "暂时跳过",
+    "secondStepOffer": "添加通行密钥或身份验证器应用作为第二步验证，这样仅凭验证码无法打开此账户。您也可以稍后在账户页面添加。"
   },
   "holding": {
     "building": "ShyTalk 应用正在开发中。",

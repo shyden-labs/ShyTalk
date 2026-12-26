@@ -41,6 +41,10 @@ interface World {
   setLimited(limited: boolean): void;
   /** Members a blocking ShyDesk punishment holds (shyden-labs/ShyTalk#310). */
   blocked: Set<string>;
+  /** The second steps every member holds, as the methods query counts them (shyden-labs/ShyTalk#677). */
+  setHeld(held: { passkeys: number; totps: number; codes: number }): void;
+  /** Challenges stored, as their INSERT statements. */
+  challenges: Bound[];
 }
 
 function world(): World {
@@ -49,6 +53,8 @@ function world(): World {
   let auditFails = false;
   let failingActions: string[] = [];
   let overLimit = false;
+  let held = { passkeys: 0, totps: 0, codes: 0 };
+  const challenges: Bound[] = [];
   const blocked = new Set<string>();
   const store: Record<string, Record<string, unknown>[]> = { user: [], session: [], account: [], verification: [] };
   const env: SignInEnv = {
@@ -65,6 +71,13 @@ function world(): World {
         if (auditFails) return Promise.reject(new Error('D1 is down'));
         if (statements.some((statement) => failingActions.includes(String(statement.values[2]))))
           return Promise.reject(new Error('D1 is down'));
+        // The methods query and a challenge are no audit rows: each is answered or kept apart (shyden-labs/ShyTalk#677).
+        if (statements.some((statement) => statement.sql.includes('FROM recovery_code')))
+          return Promise.resolve([{ results: [held], meta: { changes: 0 } }]);
+        if (statements.some((statement) => statement.sql.includes('INTO one_time_token'))) {
+          challenges.push(...statements);
+          return Promise.resolve([{ results: [], meta: { changes: 1 } }]);
+        }
         for (const statement of statements) {
           if (statement.sql === END_SESSION_SQL)
             store['session'] = (store['session'] ?? []).filter((row) => row['id'] !== statement.values[0]);
@@ -105,6 +118,10 @@ function world(): World {
     setLimited: (value) => {
       overLimit = value;
     },
+    setHeld: (value) => {
+      held = value;
+    },
+    challenges,
   };
 }
 
@@ -344,6 +361,32 @@ describe('POST /api/app/sign-in/google', () => {
     expect(w.audits.filter((row) => row.values.includes('session.start'))).toHaveLength(1);
     w.blocked.delete(userId);
     expect((await google(w, await idToken())).status).toBe(200);
+  });
+
+  // The second step (shyden-labs/ShyTalk#677 AC1, AC2): Better Auth's session is deleted before the challenge is answered.
+  it('a member holding an authenticator gets a challenge and no session, and writes no session.start row', async () => {
+    const { userId } = (await (await google(w, await idToken())).json()) as { userId: string };
+    w.store['session'] = [];
+    w.setHeld({ passkeys: 0, totps: 1, codes: 10 });
+    const asked = await google(w, await idToken());
+    expect(asked.status).toBe(200);
+    const body = (await asked.json()) as { secondStep: { challenge: string; methods: string[] } };
+    expect(Object.keys(body)).toEqual(['secondStep']);
+    expect(body.secondStep.methods).toEqual(['totp', 'recovery-code']);
+    expect(body.secondStep.challenge).toMatch(/.{20,}/);
+    expect(w.store['session']).toHaveLength(0);
+    expect(w.audits.filter((row) => row.values.includes('session.start'))).toHaveLength(1);
+    expect(w.challenges.map((statement) => statement.values.slice(1, 4))).toEqual([['second-step', userId, 'ana@example.test']]);
+  });
+
+  it('a member holding a second step whom a ShyDesk punishment blocks still gets 403 member_blocked and no challenge', async () => {
+    const { userId } = (await (await google(w, await idToken())).json()) as { userId: string };
+    w.blocked.add(userId);
+    w.setHeld({ passkeys: 1, totps: 0, codes: 10 });
+    const refused = await google(w, await idToken());
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'member_blocked' });
+    expect(w.challenges).toHaveLength(0);
   });
 
   it('answers 503 when no Google client IDs are configured, creating nothing', async () => {

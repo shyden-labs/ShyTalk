@@ -74,11 +74,14 @@
     "codeLife": "Mã chỉ dùng được một lần, trong 10 phút.",
     "ignore": "Nếu đây không phải là bạn, hãy bỏ qua email này. Không có gì thay đổi nếu không có mã.",
     "existsSubject": "Tài khoản ShyTalk của bạn",
-    "existsBody": "Có người đã yêu cầu tham gia ShyTalk bằng địa chỉ email này, nhưng địa chỉ này đã có tài khoản. Hãy đăng nhập bằng khóa truy cập, ứng dụng xác thực, Google hoặc Apple.",
+    "existsBody": "Có người đã yêu cầu tham gia ShyTalk bằng địa chỉ email này, nhưng địa chỉ này đã có tài khoản. Hãy đăng nhập bằng Google, Apple hoặc mã được gửi đến địa chỉ này.",
     "existsRecover": "Nếu đã mất mọi cách đăng nhập, hãy khôi phục tài khoản tại đây:",
     "recoveryStartedSubject": "Tài khoản ShyTalk của bạn đang được khôi phục",
     "recoveryStartedBody": "Quá trình khôi phục tài khoản ShyTalk của bạn đã bắt đầu. Từ {completesAt}, có thể thêm một cách đăng nhập mới và mọi thiết bị khác sẽ bị đăng xuất.",
-    "recoveryCancel": "Nếu đây không phải là bạn, hãy hủy việc khôi phục ngay:"
+    "recoveryCancel": "Nếu đây không phải là bạn, hãy hủy việc khôi phục ngay:",
+    "signInIntro": "Dùng mã này để đăng nhập vào ShyTalk:",
+    "noAccountSubject": "Thông báo về việc đăng nhập ShyTalk",
+    "noAccountBody": "Có người đã yêu cầu đăng nhập vào ShyTalk bằng địa chỉ email này, nhưng địa chỉ này chưa có tài khoản. Để tham gia, hãy đăng ký tại đây:"
   },
   "account": {
     "signUpTitle": "Tham gia ShyTalk",
@@ -104,7 +107,7 @@
     "cancelled": "Hiện không có quá trình khôi phục nào trên tài khoản này.",
     "noScript": "Trang này cần JavaScript để hoạt động.",
     "chooseMethodTitle": "Chọn cách đăng nhập",
-    "chooseMethodIntro": "Khóa truy cập giúp bạn đăng nhập bằng mở khóa khuôn mặt hoặc vân tay trên điện thoại này. Ứng dụng xác thực hiển thị một mã 6 chữ số mới sau mỗi 30 giây.",
+    "chooseMethodIntro": "Khóa truy cập xác nhận đó là bạn bằng mở khóa khuôn mặt hoặc vân tay trên điện thoại này. Ứng dụng xác thực hiển thị một mã 6 chữ số mới sau mỗi 30 giây.",
     "setUpPasskey": "Thiết lập khóa truy cập",
     "useAuthenticator": "Thay vào đó, dùng ứng dụng xác thực",
     "passkeyFailed": "Không thể thiết lập khóa truy cập. Hãy thử lại hoặc dùng ứng dụng xác thực.",
@@ -141,7 +144,12 @@
     "signInWithRecoveryCode": "Đăng nhập bằng mã",
     "signInRefused": "Không thành công. Hãy kiểm tra địa chỉ và mã, rồi thử lại.",
     "memberBlocked": "Tài khoản này đã bị chặn theo quyết định của người điều hành, nên không thể đăng nhập.",
-    "codesLeftAfterSignIn": "Đã đăng nhập. Số mã khôi phục còn lại: {count}."
+    "codesLeftAfterSignIn": "Đã đăng nhập. Số mã khôi phục còn lại: {count}.",
+    "signInWithCode": "Đăng nhập bằng mã này",
+    "secondStepTitle": "Thêm một bước nữa",
+    "secondStepIntro": "Tài khoản này có bước thứ hai. Hãy hoàn tất đăng nhập bằng một trong các cách sau.",
+    "skipSecondStep": "Tạm thời bỏ qua",
+    "secondStepOffer": "Hãy thêm khóa truy cập hoặc ứng dụng xác thực làm bước thứ hai, để chỉ một mã thôi không thể mở tài khoản này. Bạn có thể thêm sau trên trang tài khoản."
   },
   "holding": {
     "building": "Ứng dụng ShyTalk đang được xây dựng.",

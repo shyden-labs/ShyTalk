@@ -74,6 +74,7 @@ function setting(rows: Rows) {
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as EmailEnv;
   const tokens = ['token-one', 'token-two'];
+  const signedIn: { id: string; email: string }[] = [];
   const deps: EmailDeps = {
     now: () => NOW,
     send: (message) => {
@@ -83,8 +84,12 @@ function setting(rows: Rows) {
     token: () => tokens.shift() ?? 'token-more',
     pause: () => Promise.resolve(),
     code: () => '000000',
+    signIn: (user) => {
+      signedIn.push(user);
+      return Promise.resolve(Response.json({ token: 'session-token', userId: user.id }));
+    },
   };
-  return { env, deps, batches, mails, all: () => batches.flat() };
+  return { env, deps, batches, mails, signedIn, all: () => batches.flat() };
 }
 
 const verify = (body: unknown, method = 'POST'): Request =>
@@ -195,6 +200,23 @@ describe('POST /api/app/email/verify: refusals', () => {
 });
 
 describe('POST /api/app/email/verify: sign-up', () => {
+  // An email code signs in (shyden-labs/ShyTalk#677 AC3): the member goes to the first step's end, which asks for
+  // a second step or starts a session.
+  it("hands a member's sign-in code to the first step's end, answering what it answers", async () => {
+    const { env, deps, signedIn, all } = setting({ code: await liveCode(), userId: 'u-1' });
+    const answer = await handleEmailVerify(verify({ email: ' Member@Example.test', purpose: 'sign-in', code: CODE }), env, deps);
+    expect(await answerOf(answer)).toEqual({ status: 200, body: { token: 'session-token', userId: 'u-1' } });
+    expect(signedIn).toEqual([{ id: 'u-1', email: EMAIL }]);
+    expect(all().find(({ sql }) => sql.startsWith('SELECT id, code_hash'))?.values).toEqual([await addressHash(SECRET, EMAIL), 'sign-in']);
+    expect(all().some(({ sql }) => sql.startsWith('INSERT INTO one_time_token'))).toBe(false);
+  });
+
+  it('answers 401 to a sign-in code for an address with no member, signing no one in', async () => {
+    const { env, deps, signedIn } = setting({ code: await liveCode(), userId: null });
+    expect(await answerOf(await handleEmailVerify(verify({ email: EMAIL, purpose: 'sign-in', code: CODE }), env, deps))).toEqual(REFUSED);
+    expect(signedIn).toEqual([]);
+  });
+
   it('answers a 30-minute sign-up token holding the confirmed address, making no user and no session', async () => {
     const { env, deps, all } = setting({ code: await liveCode() });
     const answer = await answerOf(
