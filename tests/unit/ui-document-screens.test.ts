@@ -360,6 +360,10 @@ describe('contrastRatio (WCAG 2.2 relative luminance)', () => {
     expect(contrastRatio('#767676', '#FFFFFF')).toBeCloseTo(4.54, 2);
   });
 
+  it('gives #0A0A0A on white 19.8:1, through the linear part of the curve for the darkest channels', () => {
+    expect(contrastRatio('#0A0A0A', '#FFFFFF')).toBeCloseTo(19.8, 1);
+  });
+
   it('is the same either way round', () => {
     expect(contrastRatio('#FFFFFF', '#16123A')).toBe(contrastRatio('#16123A', '#FFFFFF'));
   });
