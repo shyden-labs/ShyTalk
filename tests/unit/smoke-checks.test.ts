@@ -8,11 +8,19 @@ import { parsePlan, type Plan } from '../../scripts/smoke.ts';
  * the 2 minutes AC4 allows. The checks never follow a redirect, so each path is the one the site answers 200 on
  * (`/roadmap/` answers 307 to `/roadmap`, measured on TEST 2026-12-01).
  */
-const plan = (): Plan => {
-  const parsed = parsePlan(readFileSync('smoke-checks.json', 'utf8'), 'smoke-checks.json');
-  if (Array.isArray(parsed)) throw new Error(`smoke-checks.json is refused: ${parsed.join('; ')}`);
+const plan = (file = 'smoke-checks.json'): Plan => {
+  const parsed = parsePlan(readFileSync(file, 'utf8'), file);
+  if (Array.isArray(parsed)) throw new Error(`${file} is refused: ${parsed.join('; ')}`);
   return parsed;
 };
+
+const LANGUAGES = [
+  ['English', ''],
+  ['Indonesian', '/id'],
+  ['Thai', '/th'],
+  ['Vietnamese', '/vi'],
+  ['Chinese', '/zh'],
+] as const;
 
 /** Turnstile's token field, filled once its check answers (non-prod ShyDesk uses the always-pass test key). */
 const TOKEN = '[name="cf-turnstile-response"]';
@@ -23,19 +31,31 @@ const READY = 'shydesk-support[data-state="ready"]';
 describe("ShyTalk's after-deploy checks", () => {
   // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246); its
   // form draws, and Turnstile answers, in every language with no CSP violation, light and dark (shyden-labs/ShyTalk#700).
-  it('checks the home page in English and Indonesian, the sign-in page and the roadmap by heading, ShyDesk’s piece on the support page by its ready state, and its form and Turnstile token in all five languages', () => {
+  it('checks the home page in English and Indonesian, the sign-in page and the roadmap by heading, and ShyDesk’s piece on the support page by its ready state', () => {
     expect(plan().checks).toEqual([
       { kind: 'page', name: 'home page in English', path: '/', marker: '<h1>Learn languages and cultures by talking' },
       { kind: 'page', name: 'home page in Indonesian', path: '/id/', marker: '<h1>Belajar bahasa dan budaya dengan bercakap-cakap' },
       { kind: 'signin', name: 'sign-in page', path: '/sign-in/', marker: '<h1>Sign in' },
       { kind: 'page', name: 'roadmap page', path: '/roadmap', marker: '<h1>The road to launch' },
       { kind: 'ready', name: 'support page’s ShyDesk piece', path: '/support', selector: 'shydesk-support[data-state="ready"]' },
-      { kind: 'drawn', name: 'support form in English', path: '/support', selector: READY, filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Indonesian', path: '/id/support', selector: READY, filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Thai', path: '/th/support', selector: READY, filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Vietnamese', path: '/vi/support', selector: READY, filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Chinese', path: '/zh/support', selector: READY, filled: TOKEN },
     ]);
+  });
+
+  // On DEV alone (shyden-labs/ShyTalk#700): live ShyDesk sets no data-state before its v0.1.0 and has no fixture,
+  // and its real Turnstile key is no test key. ShyDesk's DEV fixture ticket and appeal (shyden-labs/shydesk#449)
+  // come in by placeholder from the `dev` environment's secrets.
+  it('checks on DEV the support form with Turnstile’s token, the ticket page and the appeal page, each drawn in all five languages', () => {
+    expect(plan('smoke-checks.dev.json').checks).toEqual(
+      LANGUAGES.flatMap(([language, prefix]) => [
+        { kind: 'drawn', name: `support form in ${language}`, path: `${prefix}/support`, selector: READY, filled: TOKEN },
+        { kind: 'drawn', name: `ticket page in ${language}`, path: `${prefix}/support/ticket#t=\${SMOKE_SHYDESK_TICKET}`, selector: READY },
+        { kind: 'drawn', name: `appeal page in ${language}`, path: `${prefix}/appeal#appeal=\${SMOKE_SHYDESK_APPEAL}`, selector: READY },
+      ]),
+    );
+  });
+
+  it('finishes DEV’s own checks within a minute too', () => {
+    expect(plan('smoke-checks.dev.json').ceilingSeconds).toBe(60);
   });
 
   it('takes each heading from the site text the pages are built from', () => {

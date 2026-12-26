@@ -429,6 +429,62 @@ describe('main', () => {
     expect(read).toEqual(['site/checks.json', 'smoke-checks.json']);
   });
 
+  // DEV's own checks sit in a second file, read on DEV alone: ShyDesk's fixture ticket and appeal exist on DEV only
+  // (shyden-labs/ShyTalk#700).
+  it('reads every file SMOKE_CHECKS lists, comma separated, running all their checks under the longest ceiling', async () => {
+    const { fetchFn } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    const files: Record<string, unknown> = {
+      'all.json': { ceilingSeconds: 30, checks: [PAGE] },
+      'dev.json': { ceilingSeconds: 45, checks: [SIGNIN] },
+    };
+    d.readFile = (file) => JSON.stringify(files[file]);
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'all.json,dev.json' }, d)).toBe(0);
+    expect(lines).toEqual([`Smoke checks on ${HOME}, ceiling 45 s:`, 'ok: home page', 'ok: sign-in page']);
+  });
+
+  it('refuses a check name used in two of the files', async () => {
+    const { d, lines } = deps(fakeFetch(healthy).fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'all.json,dev.json' }, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Smoke check failed::dev.json: name "home page" is also used in all.json']);
+  });
+
+  it('fills a ${SMOKE_...} placeholder in a path from the environment, and never prints its value', async () => {
+    const TOKEN = 'secret-ticket-token-1';
+    const ticket = { ...PAGE, name: 'ticket page', path: '/support/ticket#t=${SMOKE_TICKET}' };
+    const { fetchFn, calls } = fakeFetch({ [`https://${HOST}/support/ticket`]: html('<p>gone</p>') });
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [ticket] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_TICKET: TOKEN }, d)).toBe(1);
+    expect(calls.map((call) => call.url)).toEqual([`https://${HOST}/support/ticket#t=${TOKEN}`]);
+    expect(lines.join('\n')).not.toContain(TOKEN);
+    expect(lines).toContain(
+      '::error title=Smoke check failed::ticket page: no answer from https://dev.example.com/support/ticket#t=[SMOKE_TICKET] (fetch failed: no stand-in for https://dev.example.com/support/ticket#t=[SMOKE_TICKET])',
+    );
+  });
+
+  it.each([
+    [{}, 'f.json: ticket page needs SMOKE_TICKET, which is not set'],
+    [{ SMOKE_TICKET: '' }, 'f.json: ticket page needs SMOKE_TICKET, which is not set'],
+  ])('fails naming a placeholder whose variable is unset or empty (%j), before any check', async (env, error) => {
+    const { fetchFn, calls } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [{ ...PAGE, name: 'ticket page', path: '/t#${SMOKE_TICKET}' }] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'f.json', ...env }, d)).toBe(1);
+    expect(lines).toEqual([`::error title=Smoke check failed::${error}`]);
+    expect(calls).toEqual([]);
+  });
+
+  it('fills only placeholders named SMOKE_, so a checks file cannot read any other variable', async () => {
+    const { fetchFn, calls } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [{ ...PAGE, name: 'home', path: '/#${DEV_PASS}' }] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'f.json', DEV_PASS: PASS }, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Smoke check failed::f.json: home names ${DEV_PASS}; a placeholder is ${SMOKE_<NAME>}']);
+    expect(calls).toEqual([]);
+  });
+
   it('fails naming a bad address, the same way the pass step does', async () => {
     const { d, lines } = deps(fakeFetch({}).fetchFn);
     expect(await main([], {}, d)).toBe(1);

@@ -23,7 +23,7 @@ const stepNamed = (name: string) => (steps().find((step) => step.includes(`name:
 describe('smoke.yml', () => {
   // A called workflow reads a secret only when it declares it and its caller passes it; an undeclared one
   // arrives as an empty string with no error (shyden-labs/repo-template#252). Optional: the rehearsal has none.
-  it('runs only when a deploy calls it, with the environment, the address it deployed, whether it rehearses, and the two pass secrets', () => {
+  it('runs only when a deploy calls it, with the environment, the address it deployed, whether it rehearses, the two pass secrets and the two ShyDesk fixture tokens', () => {
     expect(yamlBlock(read('smoke.yml'), 'on')).toBe(
       [
         'on:',
@@ -45,6 +45,10 @@ describe('smoke.yml', () => {
         '      DEV_ACCESS_CLIENT_ID:',
         '        required: false',
         '      DEV_ACCESS_CLIENT_SECRET:',
+        '        required: false',
+        '      SHYDESK_SMOKE_TICKET_TOKEN:',
+        '        required: false',
+        '      SHYDESK_SMOKE_APPEAL_TOKEN:',
         '        required: false',
       ].join('\n'),
     );
@@ -78,7 +82,7 @@ describe('smoke.yml', () => {
   // pass step, which imports nothing installed, before any dependency is installed (the
   // shyden-labs/repo-template#193 rule). The checks hold only the 1-hour pass.
   it('gives the service token to the pass step alone, which runs before anything is installed', () => {
-    const holding = steps().filter((step) => step.includes('secrets.'));
+    const holding = steps().filter((step) => step.includes('secrets.DEV_ACCESS'));
     expect(holding.map((step) => step.trimEnd())).toEqual([stepNamed('Mint the DEV pass')]);
     // The pass reaches the checks step alone, never the installs' environment.
     expect(
@@ -116,16 +120,20 @@ describe('smoke.yml', () => {
     );
   });
 
-  it('runs the checks against the address deployed, or the rehearsal site, holding the pass and no secret', () => {
+  // DEV adds its own checks, ShyDesk's fixture ticket and appeal among them, whose tokens exist on DEV alone
+  // (shyden-labs/ShyTalk#700); they read nothing elsewhere.
+  it('runs the checks against the address deployed, or the rehearsal site, holding the pass and the fixture tokens, and on DEV its own checks too', () => {
     expect(stepNamed('Check the deployed environment is healthy')).toBe(
       [
         '      - name: Check the deployed environment is healthy',
         '        timeout-minutes: 5',
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
-        '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || smoke-checks.json }}',
+        '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || inputs.environment == dev && smoke-checks.json,smoke-checks.dev.json || smoke-checks.json }}',
         '          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}',
         '          DEV_PASS: ${{ steps.pass.outputs.pass }}',
+        '          SMOKE_SHYDESK_TICKET: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}',
+        '          SMOKE_SHYDESK_APPEAL: ${{ secrets.SHYDESK_SMOKE_APPEAL_TOKEN }}',
         '        run: node scripts/smoke.ts',
       ].join('\n'),
     );
@@ -201,7 +209,7 @@ describe('the rehearsal site', () => {
 describe('deploy-dev.yml', () => {
   const jobs = () => jobsOf(read('deploy-dev.yml'));
 
-  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote, passing the two pass secrets by name, never inherit', () => {
+  it('runs the smoke as its last job, after the deploy, against the address the deploy wrote, passing the two pass secrets and the two ShyDesk fixture tokens by name, never inherit', () => {
     expect(Object.keys(jobs())).toEqual(['deploy-dev', 'smoke-dev']);
     expect(jobs()['smoke-dev']?.trimEnd()).toBe(
       [
@@ -221,6 +229,8 @@ describe('deploy-dev.yml', () => {
         '    secrets:',
         '      DEV_ACCESS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}',
         '      DEV_ACCESS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}',
+        '      SHYDESK_SMOKE_TICKET_TOKEN: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}',
+        '      SHYDESK_SMOKE_APPEAL_TOKEN: ${{ secrets.SHYDESK_SMOKE_APPEAL_TOKEN }}',
       ].join('\n'),
     );
   });
