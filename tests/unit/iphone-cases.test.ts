@@ -1,4 +1,5 @@
 import { BRAND_LOOK, lookedInItsJourney } from '../support/site-look.ts';
+import { FIELD_SELECTOR, type FieldSample } from '../support/control-contrast.ts';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
@@ -287,6 +288,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       ),
     axeViolations: () => Promise.resolve([]),
     siteLook: () => Promise.resolve(BRAND_LOOK),
+    fieldColours: () => Promise.resolve([]),
     previewFacts: (path) => Promise.resolve(wantedPreview(DEV, locale, lang, path, `${path} · ShyTalk`)),
     ...broken,
   };
@@ -2069,5 +2071,44 @@ describe('the iPhone journeys that check their own page look (shyden-labs/ShyTal
       .map((file) => pageUrl('', pagePath(file)))
       .filter((path) => !lookedInItsJourney(path, 'en'));
     expect(looks.map(({ title }) => /on (\S+), passing/.exec(title)?.[1])).toEqual(expected);
+  });
+});
+
+/**
+ * Each form field's edge at 3:1 (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557 AC1), judged beside axe in every look, as the
+ * end-to-end suite judges it: a weak field fails naming it, and so does a probe that sampled fewer fields than the page
+ * holds, counted apart by the shared selector.
+ */
+describe("the iPhone look judges each form field's edge (shyden-labs/ShyTalk#557)", () => {
+  beforeEach(() => {
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const looks = IPHONE_CASES.filter(({ title }) => title.includes('the navy brand look'));
+  const weak: FieldSample = {
+    name: 'input#email',
+    shown: true,
+    fill: 'rgba(0, 0, 0, 0)',
+    border: 'rgb(204, 204, 204)',
+    borderWidth: 1,
+    surround: 'rgb(255, 255, 255)',
+  };
+  const holdsOne = (selector: string) => Promise.resolve(selector === FIELD_SELECTOR ? 1 : 0);
+
+  it('has looks to judge', () => {
+    expect(looks.length).toBeGreaterThan(0);
+  });
+
+  it.each(looks.map((c) => [c.title, c] as const))('%s: fails naming a field whose edge is under 3:1', async (_, c) => {
+    const page = safari(langOf(c.title), { fieldColours: () => Promise.resolve([weak]), count: holdsOne });
+    await expect(c.run(page, countingCheck())).rejects.toThrow('input#email: 1.61:1, under 3:1');
+  });
+
+  it.each(looks.map((c) => [c.title, c] as const))('%s: fails when the probe sampled fewer fields than the page holds', async (_, c) => {
+    const page = safari(langOf(c.title), { count: holdsOne });
+    await expect(c.run(page, countingCheck())).rejects.toThrow('sampled 0 of the 1 fields the page holds');
   });
 });
