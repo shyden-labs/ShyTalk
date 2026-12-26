@@ -17,7 +17,7 @@ import { handleSignUpFinish } from './sign-up-finish.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
 import type { PreparedPasskeys } from './passkey-hooks.ts';
-import { handleMethods } from './methods.ts';
+import { handleMethods, METHODS_ROUTES } from './methods.ts';
 import { renewSessionCookie } from './renew-session-cookie.ts';
 import {
   SETUP_DEPS,
@@ -150,6 +150,15 @@ const EXACT = new Map<string, Route>([
   [TOTP_CONFIRM, (request, env) => totpSetupRoute(request, env, false)],
   [SIGN_OUT, withSignIn((request, ready) => handleSignOut(request, ready, authFor(ready)))],
 ]);
+
+/** Every path the app's API answers, each `{id}` a path parameter (shyden-labs/ShyTalk#100). */
+export const APP_API_ROUTES: readonly string[] = [
+  ...EXACT.keys(),
+  ...Object.keys(SIGN_IN),
+  ...Object.keys(CODE_SIGN_IN),
+  ...Object.keys(PASSKEY),
+  ...METHODS_ROUTES,
+];
 
 const methods = withSignIn((request, ready) => handleMethods(request, ready, sessionReader(authFor(ready))));
 

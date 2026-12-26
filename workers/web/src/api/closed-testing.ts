@@ -39,6 +39,8 @@ export interface ClosedTestingDeps {
 
 const APPLY = '/api/closed-testing';
 const CONFIRM = `${APPLY}/confirm`;
+/** The form's two routes (shyden-labs/ShyTalk#100). */
+export const CLOSED_TESTING_ROUTES: readonly string[] = [APPLY, CONFIRM];
 
 /** Every application answers no sooner than this, so a known address takes as long as a send. */
 export const ANSWER_FLOOR_MS = 3_000;
