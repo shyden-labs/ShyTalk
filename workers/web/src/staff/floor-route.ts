@@ -44,6 +44,9 @@ export interface StaffDeps {
 const ME = '/api/staff/me';
 const FLOOR = '/api/staff/floor';
 
+/** Every path the staff API answers (shyden-labs/ShyTalk#100). */
+export const STAFF_ROUTES: readonly string[] = [ME, FLOOR];
+
 const notAllowed = (allow: string): Response => new Response(null, { status: 405, headers: { allow } });
 const forbidden = (): Response => json(403, { error: 'forbidden' });
 const badFloor = (): Response => json(400, { error: 'bad_floor' });
