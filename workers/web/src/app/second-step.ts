@@ -72,6 +72,18 @@ export async function spendChallenge(env: SignInEnv, challenge: string, now: num
   return (await one(env, SPEND_SQL, now, await tokenHash(challenge))).meta.changes === 1;
 }
 
+/** The first step's answer when a second step is due: a new challenge and the methods it may be answered with. */
+export async function challengeAnswer(
+  env: SignInEnv,
+  user: { id: string; email: string },
+  methods: SecondStepMethod[],
+  now: number,
+  token: () => string,
+): Promise<Response> {
+  const challenge = await issueChallenge(env, user.id, user.email, now, token);
+  return json(200, { secondStep: { challenge, methods } });
+}
+
 /**
  * The end of every first step (Google, Apple, an email code): a challenge when
  * the member holds a second step, and no session; otherwise a session.
@@ -85,10 +97,7 @@ export async function firstStepDone(
   token: () => string,
 ): Promise<Response> {
   const methods = await secondStepsOf(env, user.id);
-  if (methods.length > 0) {
-    const challenge = await issueChallenge(env, user.id, user.email, now, token);
-    return json(200, { secondStep: { challenge, methods } });
-  }
+  if (methods.length > 0) return challengeAnswer(env, user, methods, now, token);
   const started = await startSession(env, auth, user.id, detail);
   if (started instanceof Response) return started;
   return withSession(auth, started.token, { token: started.token, userId: user.id });
