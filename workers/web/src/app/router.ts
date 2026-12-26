@@ -15,12 +15,13 @@ import { handleRecoveryCancel, handleRecoveryPending } from './recovery.ts';
 import { handleCodeSignIn, type CodeKind } from './code-sign-in.ts';
 import { newToken } from './email-code.ts';
 import { firstStepDone } from './second-step.ts';
+import { handleSignUpFinish } from './sign-up-finish.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
 import type { PreparedPasskeys } from './passkey-hooks.ts';
 import { handleMethods } from './methods.ts';
 import { renewSessionCookie } from './renew-session-cookie.ts';
-import { codeVerifier, passkeyHooksFor, passkeyRouteDeps, sessionReader, totpRouteDeps, type ReadyEnv } from './wiring.ts';
+import { SETUP_DEPS, codeVerifier, passkeyHooksFor, passkeyRouteDeps, sessionReader, totpRouteDeps, type ReadyEnv } from './wiring.ts';
 
 export const APP_API_PREFIX = '/api/app/';
 
@@ -48,6 +49,7 @@ const PREPARED_PASSKEYS: PreparedPasskeys = new Map();
 const TOTP_CONFIRM = `${APP_API_PREFIX}totp/confirm`;
 const EMAIL_START = `${APP_API_PREFIX}email/start`;
 const EMAIL_VERIFY = `${APP_API_PREFIX}email/verify`;
+const SIGN_UP_FINISH = `${APP_API_PREFIX}sign-up/finish`;
 const RECOVERY = `${APP_API_PREFIX}recovery`;
 const RECOVERY_CANCEL = `${RECOVERY}/cancel`;
 const UI = `${APP_API_PREFIX}ui`;
@@ -137,6 +139,7 @@ const EXACT = new Map<string, Route>([
   [LIVE_ANNOUNCE, (request, env) => liveAnnounce(request, env)],
   [EMAIL_START, emailRoute(handleEmailStart)],
   [EMAIL_VERIFY, emailRoute(handleEmailVerify)],
+  [SIGN_UP_FINISH, withSignIn((request, ready) => handleSignUpFinish(request, ready, authFor(ready), SETUP_DEPS))],
   [RECOVERY, withSignIn((request, ready) => handleRecoveryPending(request, ready, sessionReader(authFor(ready))))],
   [RECOVERY_CANCEL, withSignIn((request, ready) => handleRecoveryCancel(request, ready, sessionReader(authFor(ready))))],
   [TOTP_SETUP, (request, env) => totpSetupRoute(request, env, true)],
