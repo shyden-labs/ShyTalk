@@ -1,3 +1,4 @@
+import { PEER_CLOSE_CODES, StandardSocket, sendable } from '../support/standard-socket.ts';
 import { describe, it, expect } from 'vitest';
 import { Roadmap, REFRESH_AFTER_MS, type RoadmapDeps, type LiveSnapshot } from '../../workers/web/src/roadmap/object.ts';
 import type { LiveSocket } from '../../workers/web/src/app/announcer.ts';
@@ -219,11 +220,38 @@ describe('the roadmap object', () => {
     expect((await h.roadmap.fetch(new Request('https://roadmap/elsewhere'))).status).toBe(404);
   });
 
-  it('completes a close a page starts, and ignores what a page sends', () => {
+  // A hibernatable socket's close is completed by the handler's reply, even on today's compatibility date (Cloudflare
+  // Workers, WebSockets, "Close behavior"; measured: PR #695's integration run hung waiting for it). The reply sends
+  // a page's code back where a socket may send it, else no code: sending every code back threw (shyden-labs/ShyTalk#694).
+  it.each(PEER_CLOSE_CODES)('completes the close a page starts with %i, throwing nothing', (code) => {
+    const h = harness([ok(epic(7))]);
+    const socket = new StandardSocket();
+    expect(() => {
+      // As the runtime calls it: the hibernation API's (socket, code, reason).
+      const handler: (socket: StandardSocket, code: number, reason: string) => void = h.roadmap.webSocketClose.bind(h.roadmap);
+      handler(socket, code, 'bye');
+    }).not.toThrow();
+    expect(socket.closed).toEqual([sendable(code) ? [code, 'bye'] : [undefined, undefined]]);
+  });
+
+  it('the standard socket refuses what the runtime refuses', () => {
+    const socket = new StandardSocket();
+    expect(() => {
+      socket.close(1005, 'bye');
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(5000);
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(undefined, 'bye');
+    }).toThrow('may not be sent');
+    socket.send('kept');
+    expect([socket.closed, socket.sent]).toEqual([[], ['kept']]);
+  });
+
+  it('ignores what a page sends', () => {
     const h = harness([ok(epic(7))]);
     const socket = new FakeSocket();
-    h.roadmap.webSocketClose(socket, 1000, 'bye');
-    expect(socket.closed).toEqual([1000, 'bye']);
     h.roadmap.webSocketMessage();
     expect([socket.sent, h.reads()]).toEqual([[], 0]);
   });

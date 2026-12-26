@@ -45,9 +45,15 @@ describe('the support policy', () => {
         "script-src 'self' https://shydesk.dpdns.org https://challenges.cloudflare.com; " +
         "connect-src 'self' https://shydesk.dpdns.org; " +
         'frame-src https://challenges.cloudflare.com; ' +
-        "img-src 'self' blob:; media-src 'self' blob:; " +
-        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' blob:; media-src 'self' blob:",
     );
+  });
+
+  it('allows no inline style, so styles come only from the site itself (shyden-labs/ShyTalk#329)', () => {
+    for (const shydesk of [LIVE_SHYDESK, NON_PROD_SHYDESK]) {
+      expect(supportPolicy(shydesk)).not.toContain("'unsafe-inline'");
+      expect(supportPolicy(shydesk)).not.toContain('style-src');
+    }
   });
 
   it.each(['/support', '/support/', '/id/support', '/zh/support', '/support/ticket', '/th/support/ticket', '/appeal', '/vi/appeal'])(

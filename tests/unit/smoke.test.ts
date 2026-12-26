@@ -2,7 +2,18 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { openChromium } from '../../scripts/smoke-browser.ts';
 import { addressOf } from '../../scripts/smoke-pass.ts';
-import { LIVE, main, parsePlan, runChecks, type Browser, type Deps, type Plan, type ReadyCheck } from '../../scripts/smoke.ts';
+import {
+  LIVE,
+  main,
+  parsePlan,
+  runChecks,
+  type Browser,
+  type Deps,
+  type DrawnCheck,
+  type DrawnResult,
+  type Plan,
+  type ReadyCheck,
+} from '../../scripts/smoke.ts';
 
 /**
  * The after-deploy smoke (shyden-labs/repo-template#243; Shyden 2026-11-30: "the smoke test
@@ -40,13 +51,27 @@ const html =
   () =>
     new Response(body, { status, headers: { 'content-type': 'text/html' } });
 
-function fakeBrowser(result: { ok: boolean; got: string }) {
-  const browser: Browser & { seen: { url: string; check: ReadyCheck; timeoutMs: number }[]; closed: number } = {
+const CLEAN: DrawnResult[] = [
+  { scheme: 'light', problems: [] },
+  { scheme: 'dark', problems: [] },
+];
+
+function fakeBrowser(result: { ok: boolean; got: string }, drawnResults: DrawnResult[] = CLEAN) {
+  const browser: Browser & {
+    seen: { url: string; check: ReadyCheck; timeoutMs: number }[];
+    seenDrawn: { url: string; check: DrawnCheck; timeoutMs: number }[];
+    closed: number;
+  } = {
     seen: [],
+    seenDrawn: [],
     closed: 0,
     ready(url, check, timeoutMs) {
       browser.seen.push({ url: String(url), check, timeoutMs });
       return Promise.resolve(result);
+    },
+    drawn(url, check, timeoutMs) {
+      browser.seenDrawn.push({ url: String(url), check, timeoutMs });
+      return Promise.resolve(drawnResults);
     },
     close() {
       browser.closed += 1;
@@ -77,10 +102,19 @@ const SIGNIN = { kind: 'signin', name: 'sign-in page', path: '/sign-in', marker:
 const READY = { kind: 'ready', name: 'support status', path: '/', role: 'status', label: 'Support status', text: 'Ready' } as const;
 // The selector form, for another product's embedded piece (shyden-labs/repo-template#246).
 const PIECE = { kind: 'ready', name: 'embedded piece', path: '/', selector: 'shydesk-support[data-state="ready"]' } as const;
-const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY, PIECE] };
+// Another product's piece drawn in light and dark, with Turnstile's token filled and no CSP violation (shyden-labs/ShyTalk#700).
+const DRAWN = {
+  kind: 'drawn',
+  name: 'support form',
+  path: '/support',
+  selector: 'shydesk-support form',
+  filled: '[name="cf-turnstile-response"]',
+} as const;
+const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY, PIECE, DRAWN] };
 
 const HOME = `https://${HOST}/`;
 const SIGNIN_URL = `https://${HOST}/sign-in`;
+const SUPPORT = `https://${HOST}/support`;
 const healthy = {
   [HOME]: html('<html><title>Example</title></html>'),
   [SIGNIN_URL]: html('<h1>Sign in</h1><form method="post"></form>'),
@@ -124,8 +158,8 @@ describe('parsePlan', () => {
   });
 
   it.each([
-    [{ ...PAGE, kind: 'ping' }, 'f.json check 1: kind must be page, signin or ready'],
-    ['page', 'f.json check 1: kind must be page, signin or ready'],
+    [{ ...PAGE, kind: 'ping' }, 'f.json check 1: kind must be page, signin, ready or drawn'],
+    ['page', 'f.json check 1: kind must be page, signin, ready or drawn'],
     [{ ...PAGE, name: '' }, 'f.json check 1: name must be a non-empty string'],
     [{ ...PAGE, path: 'about' }, 'f.json check 1: path must start with one /'],
     [{ ...PAGE, path: '//evil.example/' }, 'f.json check 1: path must start with one /'],
@@ -139,8 +173,18 @@ describe('parsePlan', () => {
     [{ ...READY, selector: 'x' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
     [{ ...PIECE, text: 'Ready' }, 'f.json check 1: a ready check takes selector, or role, label and text, not both'],
     [{ kind: 'ready', name: 'n', path: '/' }, 'f.json check 1: a ready check needs selector, or role, label and text'],
+    [{ ...DRAWN, selector: '' }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...DRAWN, selector: undefined }, 'f.json check 1: selector must be a non-empty string'],
+    [{ ...DRAWN, filled: '' }, 'f.json check 1: filled, when given, must be a non-empty string'],
+    [{ ...DRAWN, filled: 7 }, 'f.json check 1: filled, when given, must be a non-empty string'],
   ])('refuses %j', (check, error) => {
     expect(parsePlan(JSON.stringify({ ceilingSeconds: 30, checks: [check] }), 'f.json')).toEqual([error]);
+  });
+
+  it('reads a drawn check with no field to fill', () => {
+    const { filled: _filled, ...unfilled } = DRAWN;
+    const plan = { ceilingSeconds: 30, checks: [unfilled] };
+    expect(parsePlan(JSON.stringify(plan), 'f.json')).toEqual(plan);
   });
 
   it('refuses two checks with one name', () => {
@@ -155,12 +199,13 @@ describe('runChecks', () => {
     const { fetchFn } = fakeFetch(healthy);
     const { d, opened, browser } = deps(fetchFn);
     expect(await runChecks(PLAN, { address: ADDRESS }, d)).toEqual([]);
-    expect({ opened, seen: browser.seen, closed: browser.closed }).toEqual({
+    expect({ opened, seen: browser.seen, seenDrawn: browser.seenDrawn, closed: browser.closed }).toEqual({
       opened: [undefined],
       seen: [
         { url: HOME, check: READY, timeoutMs: 28_000 },
         { url: HOME, check: PIECE, timeoutMs: 28_000 },
       ],
+      seenDrawn: [{ url: SUPPORT, check: DRAWN, timeoutMs: 28_000 }],
       closed: 1,
     });
   });
@@ -218,6 +263,45 @@ describe('runChecks', () => {
     const { d } = deps(fakeFetch({}).fetchFn, browser);
     expect(await runChecks({ ceilingSeconds: 30, checks: [READY] }, { address: ADDRESS }, d)).toEqual([
       `support status: ${HOME} did not load in the browser (net::ERR_NAME_NOT_RESOLVED)`,
+    ]);
+  });
+
+  it('names each colour scheme’s problems with a drawn check, and still closes the browser', async () => {
+    const browser = fakeBrowser({ ok: true, got: 'Ready' }, [
+      { scheme: 'light', problems: [] },
+      {
+        scheme: 'dark',
+        problems: ['[name="cf-turnstile-response"] held no value', 'Content Security Policy violation: style-src-attr inline'],
+      },
+    ]);
+    const { d } = deps(fakeFetch({}).fetchFn, browser);
+    expect(await runChecks({ ceilingSeconds: 30, checks: [DRAWN] }, { address: ADDRESS }, d)).toEqual([
+      `support form (dark) on ${SUPPORT}: [name="cf-turnstile-response"] held no value`,
+      `support form (dark) on ${SUPPORT}: Content Security Policy violation: style-src-attr inline`,
+    ]);
+    expect(browser.closed).toBe(1);
+  });
+
+  it('opens a browser for a drawn check alone', async () => {
+    const { d, opened } = deps(fakeFetch({}).fetchFn);
+    expect(await runChecks({ ceilingSeconds: 30, checks: [DRAWN] }, { address: ADDRESS }, d)).toEqual([]);
+    expect(opened).toEqual([undefined]);
+  });
+
+  it('names a drawn page the browser could not load', async () => {
+    const browser = fakeBrowser({ ok: true, got: 'Ready' });
+    browser.drawn = () => Promise.reject(new Error('net::ERR_NAME_NOT_RESOLVED'));
+    const { d } = deps(fakeFetch({}).fetchFn, browser);
+    expect(await runChecks({ ceilingSeconds: 30, checks: [DRAWN] }, { address: ADDRESS }, d)).toEqual([
+      `support form: ${SUPPORT} did not load in the browser (net::ERR_NAME_NOT_RESOLVED)`,
+    ]);
+  });
+
+  it('names a browser that failed to start for a drawn check', async () => {
+    const { d } = deps(fakeFetch({}).fetchFn);
+    d.openBrowser = () => Promise.reject(new Error('chromium is not installed'));
+    expect(await runChecks({ ceilingSeconds: 30, checks: [DRAWN] }, { address: ADDRESS }, d)).toEqual([
+      'support form: the browser did not start (chromium is not installed)',
     ]);
   });
 
@@ -302,6 +386,7 @@ describe('main', () => {
       'ok: sign-in page',
       'ok: support status',
       'ok: embedded piece',
+      'ok: support form',
     ]);
   });
 
@@ -318,6 +403,20 @@ describe('main', () => {
     expect(lines.join('\n')).not.toContain(PASS);
   });
 
+  it('prints no ok line for a drawn check that failed in one colour scheme', async () => {
+    const { fetchFn } = fakeFetch(healthy);
+    const browser = fakeBrowser({ ok: true, got: 'Ready' }, [
+      { scheme: 'light', problems: [] },
+      { scheme: 'dark', problems: ['Content Security Policy violation: style-src-attr inline'] },
+    ]);
+    const { d, lines } = deps(fetchFn, browser);
+    expect(await main([], DEV_ENV, d)).toBe(1);
+    expect(lines).not.toContain('ok: support form');
+    expect(lines).toContain(
+      `::error title=Smoke check failed::support form (dark) on ${SUPPORT}: Content Security Policy violation: style-src-attr inline`,
+    );
+  });
+
   it('reads the checks from SMOKE_CHECKS when set, else smoke-checks.json', async () => {
     const { d } = deps(fakeFetch(healthy).fetchFn);
     const read: string[] = [];
@@ -328,6 +427,62 @@ describe('main', () => {
     await main([], { SMOKE_ADDRESS: 'https://example.com', SMOKE_CHECKS: 'site/checks.json' }, d);
     await main([], { SMOKE_ADDRESS: 'https://example.com' }, d);
     expect(read).toEqual(['site/checks.json', 'smoke-checks.json']);
+  });
+
+  // DEV's own checks sit in a second file, read on DEV alone: ShyDesk's fixture ticket and appeal exist on DEV only
+  // (shyden-labs/ShyTalk#700).
+  it('reads every file SMOKE_CHECKS lists, comma separated, running all their checks under the longest ceiling', async () => {
+    const { fetchFn } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    const files: Record<string, unknown> = {
+      'all.json': { ceilingSeconds: 45, checks: [PAGE] },
+      'dev.json': { ceilingSeconds: 30, checks: [SIGNIN] },
+    };
+    d.readFile = (file) => JSON.stringify(files[file]);
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'all.json,dev.json' }, d)).toBe(0);
+    expect(lines).toEqual([`Smoke checks on ${HOME}, ceiling 45 s:`, 'ok: home page', 'ok: sign-in page']);
+  });
+
+  it('refuses a check name used in two of the files', async () => {
+    const { d, lines } = deps(fakeFetch(healthy).fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [PAGE] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'all.json,dev.json' }, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Smoke check failed::dev.json: name "home page" is also used in all.json']);
+  });
+
+  it('fills a ${SMOKE_...} placeholder in a path from the environment, and never prints its value', async () => {
+    const TOKEN = 'secret-ticket-token-1';
+    const ticket = { ...PAGE, name: 'ticket page', path: '/support/ticket#t=${SMOKE_TICKET}' };
+    const { fetchFn, calls } = fakeFetch({ [`https://${HOST}/support/ticket`]: html('<p>gone</p>') });
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [ticket] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_TICKET: TOKEN }, d)).toBe(1);
+    expect(calls.map((call) => call.url)).toEqual([`https://${HOST}/support/ticket#t=${TOKEN}`]);
+    expect(lines.join('\n')).not.toContain(TOKEN);
+    expect(lines).toContain(
+      '::error title=Smoke check failed::ticket page: no answer from https://dev.example.com/support/ticket#t=[SMOKE_TICKET] (fetch failed: no stand-in for https://dev.example.com/support/ticket#t=[SMOKE_TICKET])',
+    );
+  });
+
+  it.each([
+    [{}, 'f.json: ticket page needs SMOKE_TICKET, which is not set'],
+    [{ SMOKE_TICKET: '' }, 'f.json: ticket page needs SMOKE_TICKET, which is not set'],
+  ])('fails naming a placeholder whose variable is unset or empty (%j), before any check', async (env, error) => {
+    const { fetchFn, calls } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [{ ...PAGE, name: 'ticket page', path: '/t#${SMOKE_TICKET}' }] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'f.json', ...env }, d)).toBe(1);
+    expect(lines).toEqual([`::error title=Smoke check failed::${error}`]);
+    expect(calls).toEqual([]);
+  });
+
+  it('fills only placeholders named SMOKE_, so a checks file cannot read any other variable', async () => {
+    const { fetchFn, calls } = fakeFetch(healthy);
+    const { d, lines } = deps(fetchFn);
+    d.readFile = () => JSON.stringify({ ceilingSeconds: 30, checks: [{ ...PAGE, name: 'home', path: '/#${DEV_PASS}' }] });
+    expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'f.json', DEV_PASS: PASS }, d)).toBe(1);
+    expect(lines).toEqual(['::error title=Smoke check failed::f.json: home names ${DEV_PASS}; a placeholder is ${SMOKE_<NAME>}']);
+    expect(calls).toEqual([]);
   });
 
   it('fails naming a bad address, the same way the pass step does', async () => {

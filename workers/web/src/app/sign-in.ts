@@ -20,6 +20,8 @@ import { audit, type AuditDatabase } from '../audit.ts';
 import { json } from '../http.ts';
 import { isMemberBlocked, listOf, type AuthEnv, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { appSession, signedOut } from './session.ts';
+import { newToken } from './email-code.ts';
+import { challengeAnswer, secondStepsOf } from './second-step.ts';
 
 /** The Workers rate-limiting binding (wrangler.json `ratelimits`). */
 export interface RateLimit {
@@ -89,7 +91,7 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
   const given = await credentials(request, provider);
   if (given === null) return json(400, { error: 'bad_request' });
 
-  let signedIn: { token: string; user: { id: string } };
+  let signedIn: { token: string; user: { id: string; email: string } };
   try {
     const answer = await auth.api.signInSocial({
       body: { provider, idToken: { token: given.idToken, ...(given.nonce === undefined ? {} : { nonce: given.nonce }) } },
@@ -102,11 +104,19 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
     throw error;
   }
 
+  // A member holding a second step gets a challenge, and the session Better Auth made goes first (shyden-labs/ShyTalk#677).
+  // Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
+  const context = await auth.$context;
   const actor = `user:${signedIn.user.id}`;
   try {
+    const methods = await secondStepsOf(env, signedIn.user.id);
+    if (methods.length > 0) {
+      await context.internalAdapter.deleteSession(signedIn.token);
+      return await challengeAnswer(env, signedIn.user, methods, Date.now(), newToken);
+    }
     await env.DB.batch([audit(env, { actor, action: 'session.start', subject: actor, detail: { provider } })]);
   } catch {
-    await (await auth.$context).internalAdapter.deleteSession(signedIn.token);
+    await context.internalAdapter.deleteSession(signedIn.token);
     return json(500, { error: 'sign_in_failed' });
   }
   return json(200, { token: signedIn.token, userId: signedIn.user.id });
