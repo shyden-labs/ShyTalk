@@ -677,6 +677,33 @@ test('applying and following the mailed link confirms the address', async ({ pag
 });
 
 /**
+ * The site mails at most 10 codes a minute to one connection (`SIGN_IN_LIMIT` in workers/web/wrangler.json), and this
+ * file's journeys run one after another from CI's one connection, as a class on one school's connection would. Since a
+ * sign-in mails a code too (shyden-labs/ShyTalk#677) they start about 11 in a minute, so each start first waits for a
+ * free place in that minute instead of meeting "Too many tries": a busy resource is waited for, the wait said and
+ * bounded by the minute, and the test's time grows by it. The phones need none: each mail takes them up to 48 s
+ * (2026-11-13).
+ */
+const MAIL_STARTS_PER_MINUTE = 10;
+const MINUTE_MS = 60_000;
+const mailStarts: number[] = [];
+async function mailSlot(): Promise<void> {
+  const now = Date.now();
+  const recent = mailStarts.filter((at) => now - at < MINUTE_MS);
+  const oldest = recent.at(-MAIL_STARTS_PER_MINUTE);
+  if (recent.length >= MAIL_STARTS_PER_MINUTE && oldest !== undefined) {
+    // A second past the minute, for the limiter's own clock.
+    const wait = MINUTE_MS - (now - oldest) + 1_000;
+    console.log(
+      `waiting ${String(Math.ceil(wait / 1_000))} s for the connection's mail limit (${String(MAIL_STARTS_PER_MINUTE)} a minute)`,
+    );
+    test.info().setTimeout(test.info().timeout + wait);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  mailStarts.push(Date.now());
+}
+
+/**
  * The first step on the sign-in page (shyden-labs/ShyTalk#677): the address typed, a new sign-in code mailed and typed.
  * Each mail source answers only the newest mail, which may be a notice with no code (a recovery's), so it waits for a
  * code mail other than the newest one before the send.
@@ -684,6 +711,7 @@ test('applying and following the mailed link confirms the address', async ({ pag
 async function firstStepByCode(page: Page, mailbox: Mailbox): Promise<void> {
   const before = (await mailbox.anyMail()).text;
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
   await expect
@@ -709,6 +737,7 @@ async function joinWithAuthenticator(page: Page, mailbox: Mailbox): Promise<{ se
   // The form shows once the page has asked whether it is signed in (#213): typing waits for it, as a person does.
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   const answer = page.getByRole('status');
   await expect(answer).toBeVisible();
@@ -787,6 +816,7 @@ test('a recovery started for an address shows once the member signs in with a sa
   // A recovery started for this address shows on a signed-in device, which cancels it there (#133 AC3).
   const signUpCode = codeIn(await mailbox.anyMail());
   await emailField.pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(answer).toHaveText(t('en', 'account.sent'));
   // Each mail source answers only the newest mail: wait until the recovery code has replaced the sign-up one.
@@ -826,6 +856,7 @@ test('a ShyDesk suspension blocks the member, whose sign-in then says so and lin
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
   // The app's first step is an email code too, then the second step with its challenge (#677).
   const lastCode = codeIn(await mailbox.anyMail());
+  await mailSlot();
   expect((await page.request.post('/api/app/email/start', { data: { email: mailbox.address, purpose: 'sign-in' } })).status()).toBe(202);
   await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(lastCode);
   const firstStep = await page.request.post('/api/app/email/verify', {
@@ -885,6 +916,7 @@ test('joining with the mailed code and skipping the second step, then signing ba
   await page.goto('/sign-up', { waitUntil: 'load' });
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
   await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
@@ -919,6 +951,7 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
   // The form shows once the page has asked whether it is signed in (#213).
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   const answer = page.getByRole('status');
   await expect(answer).toHaveText(t('en', 'account.sent'));
