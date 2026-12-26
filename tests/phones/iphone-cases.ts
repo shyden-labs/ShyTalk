@@ -17,6 +17,7 @@ import { LEGAL_DOCS, legalLines, legalLocale } from '../../apps/web/src/legal/le
 import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { codeIn, envMailboxPassword, MAIL_CEILING_MS, plusAddress, waitForAnyMail, waitForMail } from './test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
+import { SPEC_PATHS } from '../support/api-spec-paths.ts';
 import { countingCheck, type Check } from './check.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
@@ -1030,6 +1031,95 @@ const PRIVATE_API_DOCS: IphoneCase = counted(
   },
 );
 
+/** The DEV account of `role` the phone run names (shyden-labs/ShyTalk#692 AC5): its address and its authenticator's key. */
+function phoneAccount(role: 'STAFF' | 'MEMBER'): { email: string; key: Uint8Array } {
+  const email = process.env[`E2E_${role}_EMAIL`] ?? '';
+  if (email === '') throw new Error(`E2E_${role}_EMAIL is unset: the phone run names no ${role.toLowerCase()} account to sign in as`);
+  const key = process.env[`E2E_${role}_AUTHENTICATOR_KEY`] ?? '';
+  if (key === '')
+    throw new Error(`E2E_${role}_AUTHENTICATOR_KEY is unset: the phone run cannot make the ${role.toLowerCase()} account's code`);
+  return { email, key: base32(key) };
+}
+
+/** Signs in as the phone run's account of `role` by real typing: its address and the code its authenticator shows now. */
+async function signInAs(page: SafariPage, check: Check, role: 'STAFF' | 'MEMBER'): Promise<void> {
+  const { email, key } = phoneAccount(role);
+  await page.freshStart();
+  await page.goto('/sign-in/');
+  check.ok(await visibleWithin(page, '#signin-email'), 'no visible sign-in form');
+  await page.type('#signin-email', email);
+  await page.type('#signin-code', await totpAt(key, 0));
+  await page.tap('#signin-submit');
+  await check.waitForText(page, H1, t('en', 'account.accountTitle'));
+}
+
+const FLOOR_ANSWER = '[data-testid="staff-floor-answer"]';
+
+/**
+ * The staff pages signed in as staff (tests/end-to-end/site.spec.ts, shyden-labs/ShyTalk#692 AC2-3, AC5), in light and
+ * then dark: the API docs show every documented path and only the page's own address under Servers, each operation
+ * opens on its tap, and the page passes axe with each field's edge at 3:1; the floor page shows its form and its look.
+ * The iPhone is left in light, as a visitor first finds it, even when a check fails.
+ */
+const STAFF_PAGES: IphoneCase = counted(
+  'signed in as staff, the API docs and the floor page pass axe in light and dark mode, every operation opened',
+  async (page, check) => {
+    await signInAs(page, check, 'STAFF');
+    const refusals: string[] = [];
+    try {
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.appearance(scheme);
+        check.equal(await page.goto('/staff/api-docs/'), 200, `${scheme}: the docs page`);
+        check.ok((await countWithin(page, '.opblock')) > 0, `${scheme}: no operation shown`);
+        const paths = (await page.rows('.opblock-summary-path', ['data-path'])).map(([path]) => path ?? '');
+        check.deepEqual(
+          [...new Set(paths)].sort((a, b) => a.localeCompare(b)),
+          SPEC_PATHS,
+          `${scheme}: every documented path`,
+        );
+        const servers = (await page.rows('.servers select option', ['value'])).map(([value]) => value);
+        check.deepEqual(servers, [new URL(await page.url()).origin], `${scheme}: only the page's own address`);
+        for (const [id] of await page.rows('.opblock', ['id'])) {
+          const control = `#${id ?? ''} .opblock-summary-control`;
+          await page.tap(control);
+          check.equal(await page.attribute(control, 'aria-expanded'), 'true', `${scheme}: ${control} opened`);
+        }
+        const fields = fieldFindings(await page.fieldColours(), await page.count(FIELD_SELECTOR));
+        check.deepEqual([...(await page.axeViolations()), ...fields], [], `/staff/api-docs/ ${scheme}: axe, and each field's edge at 3:1`);
+        refusals.push(...(await page.cspRefusals()));
+
+        await page.goto('/staff/floor');
+        check.ok(await visibleWithin(page, '[data-testid="floor-android"]'), `${scheme}: no visible floor form`);
+        check.ok(await page.isVisible('[data-testid="floor-ios"]'), `${scheme}: no visible iOS floor form`);
+        check.equal(await page.isVisible(FLOOR_ANSWER), false, `${scheme}: the floor page answered before any change`);
+        await brandLook(page, check, `/staff/floor ${scheme}`);
+        refusals.push(...(await page.cspRefusals()));
+      }
+    } finally {
+      await page.appearance('light');
+    }
+    check.deepEqual(refusals, []);
+  },
+);
+
+/**
+ * A signed-in member who is not staff (tests/end-to-end/site.spec.ts, shyden-labs/ShyTalk#692 AC4-5) gets the 404 page
+ * from the API docs, the spec included, and the not-allowed line on the floor page, its form kept hidden.
+ */
+const MEMBER_STAFF_PAGES: IphoneCase = counted(
+  'a signed-in member who is not staff gets the 404 page from the API docs and the not-allowed message on the floor page',
+  async (page, check) => {
+    await signInAs(page, check, 'MEMBER');
+    check.equal(await page.goto('/staff/api-docs/'), 404, 'the docs page');
+    check.ok(await page.isVisible('nav'), 'the docs page: no visible navigation');
+    check.equal(await page.count('#swagger-ui'), 0, 'the docs page: Swagger UI');
+    check.equal(await page.goto('/staff/api-docs/openapi.json'), 404, 'the spec');
+    await page.goto('/staff/floor');
+    await check.waitForText(page, FLOOR_ANSWER, t('en', 'staff.floor.notAllowed'));
+    check.equal(await page.isVisible('[data-testid="floor-android"]'), false, 'the floor form shown to a member');
+  },
+);
+
 export const IPHONE_CASES: IphoneCase[] = [
   ...LANGUAGES.flatMap(({ lang, locale, prefix }) => casesFor(lang, locale, prefix)),
   LIVE_ROADMAP,
@@ -1039,4 +1129,6 @@ export const IPHONE_CASES: IphoneCase[] = [
   SIGN_UP_JOURNEY,
   RECOVERY_PAGES,
   PRIVATE_API_DOCS,
+  STAFF_PAGES,
+  MEMBER_STAFF_PAGES,
 ];

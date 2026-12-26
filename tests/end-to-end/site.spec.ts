@@ -25,8 +25,7 @@ import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
 import { e2eAccount, e2eAuthenticatorKey, e2eShydeskSecret, e2eWebhookSecret, type E2eRole } from './targets.ts';
-import { readFileSync } from 'node:fs';
-import { parse } from 'yaml';
+import { SPEC_PATHS } from '../support/api-spec-paths.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
 import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
@@ -849,11 +848,6 @@ test('the private API docs answer a signed-out visitor with the 404 page, the sp
   // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
   expect(test.info().errors).toEqual([]);
 });
-
-/** The paths `docs/api/openapi.yaml` documents (shyden-labs/ShyTalk#100), the list the docs page must show. */
-const SPEC_PATHS = Object.keys(
-  (parse(readFileSync(new URL('../../docs/api/openapi.yaml', import.meta.url), 'utf8')) as { paths: Record<string, unknown> }).paths,
-).sort((a, b) => a.localeCompare(b));
 
 /**
  * Signs in as the run's seeded account of `role` for this browser (shyden-labs/ShyTalk#692 AC1) by real input: its

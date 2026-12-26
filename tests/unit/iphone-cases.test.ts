@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
 import { countingCheck } from '../phones/check.ts';
+import { SPEC_PATHS } from '../support/api-spec-paths.ts';
+import { base32, totpAt } from '../support/totp.ts';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { nextLocale, wantedLive } from '../support/language-menu.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -1998,5 +2000,173 @@ describe("the iPhone look judges each form field's edge (shyden-labs/ShyTalk#557
   it.each(looks.map((c) => [c.title, c] as const))('%s: fails when the probe sampled fewer fields than the page holds', async (_, c) => {
     const page = safari(langOf(c.title), { count: holdsOne });
     await expect(c.run(page, countingCheck())).rejects.toThrow('sampled 0 of the 1 fields the page holds');
+  });
+});
+
+/**
+ * The staff pages signed in (shyden-labs/ShyTalk#692 AC5), as the end-to-end suite checks them: the iPhone signs in as
+ * DEV's staff account and as a member who is not staff, each named by the phone run's settings, typing the code its
+ * authenticator shows now.
+ */
+describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
+  const STAFF_TITLE = 'signed in as staff, the API docs and the floor page pass axe in light and dark mode, every operation opened';
+  const MEMBER_TITLE =
+    'a signed-in member who is not staff gets the 404 page from the API docs and the not-allowed message on the floor page';
+  const named = (title: string) => {
+    const found = IPHONE_CASES.find((entry) => entry.title === title);
+    if (found === undefined) throw new Error(`no case titled ${title}`);
+    return found;
+  };
+  // RFC 4648 base32 of 20 bytes, as an authenticator app shows a key.
+  const STAFF_KEY = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const MEMBER_KEY = 'MFRGGZDFMZTWQ2LKNNWG23TPOBYXE43U';
+  const NOW = Date.UTC(2026, 11, 26, 6, 0, 10);
+  const FLOOR_ANSWER = '[data-testid="staff-floor-answer"]';
+  const OPERATIONS = ['operations-health-getHealth', 'operations-staff-getMe'];
+
+  /** The case's run, its waits passed on fake time. */
+  async function settled(running: Promise<void>): Promise<void> {
+    running.catch(() => undefined);
+    await vi.runAllTimersAsync();
+    return running;
+  }
+
+  /** Safari as staff finds the pages: every documented path, one server, each operation opening on its tap. */
+  function staffPages(overrides: Partial<SafariPage> = {}) {
+    const typed: string[] = [];
+    const tapped: string[] = [];
+    const page = safari('en', {
+      type: (selector, text) => (typed.push(`${selector} ${text}`), Promise.resolve()),
+      tap: (selector) => (tapped.push(selector), Promise.resolve()),
+      rows: (selector) =>
+        Promise.resolve(
+          selector === '.opblock-summary-path'
+            ? SPEC_PATHS.map((path) => [path, path])
+            : selector === '.servers select option'
+              ? [[DEV, DEV]]
+              : selector === '.opblock'
+                ? OPERATIONS.map((id) => [id, ''])
+                : [],
+        ),
+      count: (selector) => Promise.resolve(selector === '.opblock' ? OPERATIONS.length : 0),
+      attribute: (selector, name) => Promise.resolve(name === 'aria-expanded' && tapped.includes(selector) ? 'true' : null),
+      isVisible: (selector) => Promise.resolve(selector !== '[data-testid="staff-floor-answer"]'),
+      ...overrides,
+    });
+    return { page, typed, tapped };
+  }
+
+  beforeEach(() => {
+    // The quarter-second looks pass on fake time, so no test waits on a ceiling (shyden-labs/ShyTalk#264).
+    vi.useFakeTimers({ now: NOW });
+    vi.stubEnv('PHONE_BASE_URL', DEV);
+    vi.stubEnv('E2E_STAFF_EMAIL', 'staff@example.com');
+    vi.stubEnv('E2E_STAFF_AUTHENTICATOR_KEY', STAFF_KEY);
+    vi.stubEnv('E2E_MEMBER_EMAIL', 'member@example.com');
+    vi.stubEnv('E2E_MEMBER_AUTHENTICATOR_KEY', MEMBER_KEY);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it('signs in as staff by typing, then opens both pages in light and then dark, tapping every operation', async () => {
+    const { page, typed, tapped } = staffPages();
+    await settled(named(STAFF_TITLE).run(page, countingCheck()));
+    // totpAt stands in for the authenticator here (the mock above): the code typed is the one it made for this key, now.
+    expect(typed).toEqual(['#signin-email staff@example.com', '#signin-code 123456']);
+    expect(vi.mocked(totpAt)).toHaveBeenLastCalledWith(base32(STAFF_KEY), 0);
+    expect(page.visited).toEqual(['/sign-in/', '/staff/api-docs/', '/staff/floor', '/staff/api-docs/', '/staff/floor']);
+    expect(page.appearances).toEqual(['light', 'dark', 'light']);
+    const opened = OPERATIONS.map((id) => `#${id} .opblock-summary-control`);
+    expect(tapped).toEqual(['#signin-submit', ...opened, ...opened]);
+  });
+
+  it.each([
+    ['E2E_STAFF_EMAIL', 'E2E_STAFF_EMAIL is unset'],
+    ['E2E_STAFF_AUTHENTICATOR_KEY', 'E2E_STAFF_AUTHENTICATOR_KEY is unset'],
+  ])('fails naming %s when the phone run does not give it', async (name, message) => {
+    vi.stubEnv(name, '');
+    await expect(settled(named(STAFF_TITLE).run(staffPages().page, countingCheck()))).rejects.toThrow(message);
+  });
+
+  it.each<[string, Partial<SafariPage>]>([
+    [
+      'a documented path is missing',
+      { rows: (selector) => Promise.resolve(selector === '.opblock-summary-path' ? [['/api/health', '']] : []) },
+    ],
+    ['the docs page is not 200', { goto: () => Promise.resolve(404) }],
+    ['an operation stays shut', { attribute: () => Promise.resolve('false') }],
+    ['axe finds a violation', { axeViolations: () => Promise.resolve(['color-contrast: 1']) }],
+    ['the floor form is hidden', { isVisible: () => Promise.resolve(false) }],
+    ['a CSP refusal is logged', { cspRefusals: () => Promise.resolve(['Refused to load the image']) }],
+  ])('fails when %s', async (_case, broken) => {
+    await expect(settled(named(STAFF_TITLE).run(staffPages(broken).page, countingCheck()))).rejects.toThrow();
+  });
+
+  it('fails when the docs list a second server', async () => {
+    const { page } = staffPages();
+    const rows = page.rows.bind(page);
+    page.rows = (selector, attributes) =>
+      selector === '.servers select option'
+        ? Promise.resolve([
+            [DEV, DEV],
+            ['https://elsewhere.example', ''],
+          ])
+        : rows(selector, attributes);
+    await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow();
+  });
+
+  it('leaves the iPhone in light even when a check fails in dark', async () => {
+    const { page } = staffPages({ axeViolations: () => Promise.resolve(['color-contrast: 1']) });
+    await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow();
+    expect(page.appearances.at(-1)).toBe('light');
+  });
+
+  /** Safari as a member who is not staff finds the pages: the 404 page, and the floor's not-allowed line. */
+  function memberPages(overrides: Partial<SafariPage> = {}, floorLine = t('en', 'staff.floor.notAllowed')) {
+    const typed: string[] = [];
+    const waited: string[] = [];
+    const page = safari('en', {
+      type: (selector, text) => (typed.push(`${selector} ${text}`), Promise.resolve()),
+      goto: (path) => (page.visited.push(path), Promise.resolve(path.startsWith('/staff/api-docs') ? 404 : 200)),
+      isVisible: (selector) => Promise.resolve(selector === 'nav' || selector === '#signin-email' || selector === FLOOR_ANSWER),
+      // As Safari's own wait does: it holds until the element shows the line, and fails naming what it found instead.
+      waitForText: (selector, text) => {
+        waited.push(`${selector} ${text}`);
+        return selector === FLOOR_ANSWER && text !== floorLine ? Promise.reject(new Error(`found ${floorLine}`)) : Promise.resolve();
+      },
+      ...overrides,
+    });
+    return { page, typed, waited };
+  }
+
+  it('signs in as the member by typing, then finds the 404 page, the spec too, and the not-allowed line', async () => {
+    const { page, typed, waited } = memberPages();
+    await settled(named(MEMBER_TITLE).run(page, countingCheck()));
+    expect(waited.at(-1)).toBe(`${FLOOR_ANSWER} ${t('en', 'staff.floor.notAllowed')}`);
+    // totpAt stands in for the authenticator here (the mock above): the code typed is the one it made for this key, now.
+    expect(typed).toEqual(['#signin-email member@example.com', '#signin-code 123456']);
+    expect(vi.mocked(totpAt)).toHaveBeenLastCalledWith(base32(MEMBER_KEY), 0);
+    expect(page.visited).toEqual(['/sign-in/', '/staff/api-docs/', '/staff/api-docs/openapi.json', '/staff/floor']);
+  });
+
+  it.each<[string, Partial<SafariPage>]>([
+    ['the docs answer 200', { goto: (path) => Promise.resolve(path === '/staff/api-docs/' ? 200 : 404) }],
+    ['the spec answers 200', { goto: (path) => Promise.resolve(path.endsWith('openapi.json') ? 200 : 404) }],
+    ['Swagger UI is on the page', { count: (selector) => Promise.resolve(selector === '#swagger-ui' ? 1 : 0) }],
+    ['the floor form shows', { isVisible: () => Promise.resolve(true) }],
+  ])('fails when %s', async (_case, broken) => {
+    await expect(settled(named(MEMBER_TITLE).run(memberPages(broken).page, countingCheck()))).rejects.toThrow();
+  });
+
+  it('fails when the floor page says something other than not-allowed', async () => {
+    const { page } = memberPages({}, t('en', 'staff.floor.failed'));
+    await expect(settled(named(MEMBER_TITLE).run(page, countingCheck()))).rejects.toThrow(`found ${t('en', 'staff.floor.failed')}`);
+  });
+
+  it('fails naming E2E_MEMBER_EMAIL when the phone run does not give it', async () => {
+    vi.stubEnv('E2E_MEMBER_EMAIL', '');
+    await expect(settled(named(MEMBER_TITLE).run(memberPages().page, countingCheck()))).rejects.toThrow('E2E_MEMBER_EMAIL is unset');
   });
 });
