@@ -101,9 +101,13 @@ export class Announcer {
     return new Response(null, { status: 204 });
   }
 
-  /** The hibernation API's close event: completes the close the app started. */
-  webSocketClose(socket: LiveSocket, code: number, reason: string): void {
-    socket.close(code, reason);
+  /**
+   * The hibernation API's close event, once the runtime has answered the app's close itself (compatibility date
+   * 2026-04-07 and later, web_socket_auto_reply_to_close): nothing is left to do. Sending the app's code back threw for
+   * the codes a socket may not send, such as 1001 and 1005 (shyden-labs/ShyTalk#694).
+   */
+  webSocketClose(): void {
+    // Nothing to do: the runtime completed the close.
   }
 
   /** The hibernation API's message event: apps only listen, so a message changes nothing. */

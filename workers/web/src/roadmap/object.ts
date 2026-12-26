@@ -10,7 +10,7 @@
  * structural state, so the unit tests run in Node; the Workers runtime constructs it with its own `ctx`.
  */
 import { json } from '../http.ts';
-import type { AnnouncerRuntime, AnnouncerState, LiveSocket } from '../app/announcer.ts';
+import type { AnnouncerRuntime, AnnouncerState } from '../app/announcer.ts';
 import { publicSnapshot, type PublicSnapshot, type RoadmapItem } from './snapshot.ts';
 
 /** How old the last read may be before a visit starts a fresh one in the background. */
@@ -169,9 +169,13 @@ export class Roadmap {
     return this.deps.runtime.upgrade(client);
   }
 
-  /** The hibernation API's close event: completes the close the page started. */
-  webSocketClose(socket: LiveSocket, code: number, reason: string): void {
-    socket.close(code, reason);
+  /**
+   * The hibernation API's close event, once the runtime has answered the page's close itself (compatibility date
+   * 2026-04-07 and later, web_socket_auto_reply_to_close): nothing is left to do. Sending the page's code back threw for
+   * the codes a socket may not send, such as 1001 and 1005 (shyden-labs/ShyTalk#694).
+   */
+  webSocketClose(): void {
+    // Nothing to do: the runtime completed the close.
   }
 
   /** The hibernation API's message event: pages only listen, so a message changes nothing. */
