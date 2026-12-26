@@ -768,13 +768,14 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(signedIn).toBeHidden();
 
   // A recovery started for this address shows on a signed-in device, which cancels it there (#133 AC3).
-  const signUpCode = codeIn(mail);
+  // The newest mail is the sign-in code now (#677): the recovery code must replace that one.
+  const signInCode = codeIn(await mailbox.anyMail());
   await emailField.pressSequentially(mailbox.address);
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(answer).toHaveText(t('en', 'account.sent'));
   // Each mail source answers only the newest mail: wait until the recovery code has replaced the sign-up one.
   // Real mail took 48 s on the phones (2026-11-13): poll as long as the mail reader waits (shyden-labs/ShyTalk#185).
-  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(signUpCode);
+  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(signInCode);
   await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
   await page.getByRole('button', { name: t('en', 'account.confirmCode') }).click();
   await expect(answer).toHaveText(filled(t('en', 'account.recoveryStarted'), '{completesAt}'));

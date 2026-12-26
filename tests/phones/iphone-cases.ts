@@ -866,18 +866,18 @@ const SIGN_UP_JOURNEY: IphoneCase = counted(
 
     // A recovery started for this address shows on a signed-in device, which cancels it there
     // (as tests/end-to-end/site.spec.ts does; shyden-labs/ShyTalk#133 AC3, #180).
-    const signUpCode = codeIn(codeMail);
     await page.type('#email-address', address);
     await page.tap('#email-submit');
     await check.waitForText(page, '#email-answer', t('en', 'account.sent'));
-    // The mailbox answers only its newest mail: wait for the recovery code to replace the sign-up one.
+    // The mailbox answers only its newest mail: wait for the recovery code to replace the sign-in one.
     // Real mail took 48 s (2026-11-13): wait as long as the mail reader does (shyden-labs/ShyTalk#185).
     const recoveryCode = await check.poll(() =>
       waitFor(
         'the recovery code mail',
         async () => {
           const code = codeIn(await waitForAnyMail(tag, { password: envMailboxPassword() }));
-          return code === signUpCode ? null : code;
+          // The newest mail is the sign-in code now (#677): the recovery code must replace that one.
+          return code === lastCode ? null : code;
         },
         MAIL_CEILING_MS,
       ),
