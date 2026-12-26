@@ -174,7 +174,12 @@ function element(found: Record<string, Stand> = {}, given: Record<string, string
   return {
     attributes,
     textContent,
-    getAttribute: (key) => attributes.get(key) ?? null,
+    // The DOM's dataset: data-param-name becomes paramName.
+    dataset: Object.fromEntries(
+      Object.entries(given)
+        .filter(([key]) => key.startsWith('data-'))
+        .map(([key, value]) => [key.slice(5).replaceAll(/-([a-z])/g, (_dash, letter: string) => letter.toUpperCase()), value]),
+    ),
     setAttribute: (key, value) => void attributes.set(key, value),
     closest: (selector) => found[selector] ?? null,
     querySelector: (selector) => found[selector] ?? null,

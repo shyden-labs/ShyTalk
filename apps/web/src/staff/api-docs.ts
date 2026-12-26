@@ -108,6 +108,51 @@ interface LayoutProps {
  * changes for axe (shyden-labs/ShyTalk#696): the operations sit in a `div`, not a second `<main>` inside the site's,
  * and get an `<h2>`, so the tag headings (`<h3>`) follow the title's `<h1>` one level down.
  */
+/** What Swagger UI's own layout shows before a spec is ready: loading, a failed load, or no spec; null once it is. */
+function loadingScreen(
+  h: CreateElement,
+  spec: LayoutProps['specSelectors'],
+  errors: LayoutProps['errSelectors'],
+  Errors: unknown,
+): unknown {
+  const waiting = (message: unknown) => h('div', { className: 'swagger-ui' }, h('div', { className: 'loading-container' }, message));
+  const status = spec.loadingStatus();
+  if (status === 'loading')
+    return waiting(h('div', { className: 'info' }, h('div', { className: 'loading-container' }, h('div', { className: 'loading' }))));
+  if (status === 'failed') {
+    const title = h('h4', { className: 'title' }, 'Failed to load API definition.');
+    return waiting(h('div', { className: 'info' }, h('div', { className: 'loading-container' }, title, h(Errors, null))));
+  }
+  if (status === 'failedConfig') {
+    const title = h('h4', { className: 'title' }, 'Failed to load remote configuration.');
+    const message = h('p', null, errors.lastError()?.get('message') ?? '');
+    return waiting(h('div', { className: 'info failed-config' }, h('div', { className: 'loading-container' }, title, message)));
+  }
+  if (!spec.specStr()) return waiting(h('h4', null, 'No API definition provided.'));
+  return null;
+}
+
+/** Swagger UI's servers, schemes and Authorize bar, each only when the spec has it; null when it has none. */
+function schemeContainer(
+  h: CreateElement,
+  spec: LayoutProps['specSelectors'],
+  part: (name: string, container?: boolean) => unknown,
+  Col: unknown,
+): unknown {
+  const servers = Boolean(spec.servers()?.size);
+  const schemes = Boolean(spec.schemes()?.size);
+  const security = Boolean(spec.securityDefinitions());
+  if (!servers && !schemes && !security) return null;
+  let choices: unknown = null;
+  if (servers || schemes) {
+    const serverPart = servers ? h(part('ServersContainer', true), null) : null;
+    const schemePart = schemes ? h(part('SchemesContainer', true), null) : null;
+    choices = h('div', { className: 'schemes-server-container' }, serverPart, schemePart);
+  }
+  const authorize = security ? h(part('AuthorizeBtnContainer', true), null) : null;
+  return h('div', { className: 'scheme-container' }, h(Col, { className: 'schemes wrapper', mobile: 12 }, choices, authorize));
+}
+
 export function docsLayout(system: { React: { createElement: CreateElement } }): {
   components: { BaseLayout: (props: LayoutProps) => unknown };
 } {
@@ -115,38 +160,8 @@ export function docsLayout(system: { React: { createElement: CreateElement } }):
   function BaseLayout({ errSelectors, specSelectors: spec, getComponent }: LayoutProps): unknown {
     const part = (name: string, container = false) => getComponent(name, container);
     const [Row, Col, Errors] = [part('Row'), part('Col'), part('errors', true)];
-    const waiting = (message: unknown) => h('div', { className: 'swagger-ui' }, h('div', { className: 'loading-container' }, message));
-    const status = spec.loadingStatus();
-    if (status === 'loading')
-      return waiting(h('div', { className: 'info' }, h('div', { className: 'loading-container' }, h('div', { className: 'loading' }))));
-    if (status === 'failed') {
-      return waiting(
-        h(
-          'div',
-          { className: 'info' },
-          h('div', { className: 'loading-container' }, h('h4', { className: 'title' }, 'Failed to load API definition.'), h(Errors, null)),
-        ),
-      );
-    }
-    if (status === 'failedConfig') {
-      const message = errSelectors.lastError()?.get('message') ?? '';
-      return waiting(
-        h(
-          'div',
-          { className: 'info failed-config' },
-          h(
-            'div',
-            { className: 'loading-container' },
-            h('h4', { className: 'title' }, 'Failed to load remote configuration.'),
-            h('p', null, message),
-          ),
-        ),
-      );
-    }
-    if (!spec.specStr()) return waiting(h('h4', null, 'No API definition provided.'));
-    const servers = Boolean(spec.servers()?.size);
-    const schemes = Boolean(spec.schemes()?.size);
-    const security = Boolean(spec.securityDefinitions());
+    const notReady = loadingScreen(h, spec, errSelectors, Errors);
+    if (notReady !== null) return notReady;
     const whole = (...children: unknown[]) => h(Row, null, h(Col, { mobile: 12, desktop: 12 }, ...children));
     return h(
       'div',
@@ -163,25 +178,7 @@ export function docsLayout(system: { React: { createElement: CreateElement } }):
         },
         h(Errors, null),
         h(Row, { className: 'information-container' }, h(Col, { mobile: 12 }, h(part('InfoContainer', true), null))),
-        servers || schemes || security
-          ? h(
-              'div',
-              { className: 'scheme-container' },
-              h(
-                Col,
-                { className: 'schemes wrapper', mobile: 12 },
-                servers || schemes
-                  ? h(
-                      'div',
-                      { className: 'schemes-server-container' },
-                      servers ? h(part('ServersContainer', true), null) : null,
-                      schemes ? h(part('SchemesContainer', true), null) : null,
-                    )
-                  : null,
-                security ? h(part('AuthorizeBtnContainer', true), null) : null,
-              ),
-            )
-          : null,
+        schemeContainer(h, spec, part, Col),
         h(part('FilterContainer', true), null),
         h(
           'div',
@@ -216,7 +213,8 @@ export const CODE_SAMPLES = '.highlight-code > pre:not([tabindex])';
 /** The part of a page element this reads and writes (the root type-checks without the DOM's types). */
 export interface DocsElement {
   textContent: string | null;
-  getAttribute(name: string): string | null;
+  /** Its `data-*` attributes, as the DOM's `dataset` gives them. */
+  readonly dataset: Record<string, string | undefined>;
   setAttribute(name: string, value: string): void;
   closest(selector: string): DocsElement | null;
   querySelector(selector: string): DocsElement | null;
@@ -225,14 +223,13 @@ export interface DocsElement {
 export function nameControls(root: { querySelectorAll(selector: string): Iterable<DocsElement> }): void {
   for (const field of root.querySelectorAll(PARAMETER_CONTROLS)) {
     const row = field.closest('tr');
-    if (row !== null)
-      field.setAttribute('aria-label', `${row.getAttribute('data-param-name') ?? ''} (${row.getAttribute('data-param-in') ?? ''})`);
+    if (row !== null) field.setAttribute('aria-label', `${row.dataset.paramName ?? ''} (${row.dataset.paramIn ?? ''})`);
   }
   for (const servers of root.querySelectorAll(SERVER_CHOICE)) servers.setAttribute('aria-label', 'Server');
   for (const table of root.querySelectorAll(RESPONSE_REGIONS)) {
     const operation = table.closest('.opblock');
     const method = operation?.querySelector('.opblock-summary-method')?.textContent ?? '';
-    const path = operation?.querySelector('.opblock-summary-path')?.getAttribute('data-path') ?? '';
+    const path = operation?.querySelector('.opblock-summary-path')?.dataset.path ?? '';
     table.setAttribute('aria-label', `Responses: ${method} ${path}`);
   }
   for (const sample of root.querySelectorAll(CODE_SAMPLES)) sample.setAttribute('tabindex', '0');
