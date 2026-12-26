@@ -7,6 +7,7 @@
  * case checks what its Playwright twin checks.
  */
 import { BRAND_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
+import { FIELD_SELECTOR, fieldFindings, type FieldSample } from '../support/control-contrast.ts';
 import assert from 'node:assert/strict';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -72,6 +73,8 @@ export interface SafariPage {
   appearance(style: 'light' | 'dark'): Promise<void>;
   /** The roadmap's drawing as the end-to-end suite reads it, by an in-page check (shyden-labs/ShyTalk#364). */
   roadmapDrawing(): Promise<RoadmapDrawing>;
+  /** Each form field's colours, read by the shared in-page probe (shyden-labs/ShyTalk#557). */
+  fieldColours(): Promise<FieldSample[]>;
   /** The page's background and brand font, read by the shared in-page reader (shyden-labs/ShyTalk#410). */
   siteLook(): Promise<SiteLook>;
 }
@@ -155,7 +158,7 @@ async function softly(checks: (() => Promise<void>)[]): Promise<void> {
 
 /**
  * One look on every page (shyden-labs/ShyTalk#410), as the end-to-end suite's brandLook: the page as it stands wears the holding
- * home's navy and brand font, and passes axe, contrast included, in the appearance it shows.
+ * home's navy and brand font, and passes axe, contrast included, with each form field's edge at 3:1, in the appearance it shows.
  */
 async function brandLook(page: SafariPage, check: Check, label: string): Promise<void> {
   await softly([
@@ -163,7 +166,9 @@ async function brandLook(page: SafariPage, check: Check, label: string): Promise
       check.deepEqual(await page.siteLook(), BRAND_LOOK, `${label}: the brand look`);
     },
     async () => {
-      check.deepEqual(await page.axeViolations(), [], `${label}: axe`);
+      // Each form field's edge at 3:1 beside axe's text contrast (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557).
+      const fields = fieldFindings(await page.fieldColours(), await page.count(FIELD_SELECTOR));
+      check.deepEqual([...(await page.axeViolations()), ...fields], [], `${label}: axe, and each field's edge at 3:1`);
     },
   ]);
 }
@@ -489,14 +494,18 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
               await page.waitForLoad();
             }
             const look = await page.siteLook();
-            const violations = await page.axeViolations();
+            // Each form field's edge at 3:1 beside axe's text contrast (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557).
+            const violations = [
+              ...(await page.axeViolations()),
+              ...fieldFindings(await page.fieldColours(), await page.count(FIELD_SELECTOR)),
+            ];
             checks.push(
               () => {
                 check.deepEqual(look, BRAND_LOOK, `${path} ${style}: the brand look`);
                 return Promise.resolve();
               },
               () => {
-                check.deepEqual(violations, [], `${path} ${style}: axe`);
+                check.deepEqual(violations, [], `${path} ${style}: axe, and each field's edge at 3:1`);
                 return Promise.resolve();
               },
             );

@@ -12,6 +12,7 @@ import { test, expect } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
+import { FIELD_COLOURS, FIELD_SELECTOR, fieldFindings, type FieldSample } from '../support/control-contrast.ts';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { FULL_NAME_WIDTH, MENU_LIVE, nextLocale, wantedLive, type MenuLive } from '../support/language-menu.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -122,15 +123,17 @@ async function menuKeepsToken(page: Page, locale: Locale, path: string, hash: st
 
 /**
  * One look on every page (shyden-labs/ShyTalk#410; Shyden 2026-11-29): the page as it stands wears the holding home's
- * navy and brand font, and passes axe, contrast included, in the colour mode it shows.
+ * navy and brand font, and passes axe, contrast included, with each form field's edge at 3:1 (shyden-labs/ShyTalk#557), in the colour mode it shows.
  */
 async function brandLook(page: Page, label: string): Promise<void> {
   expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${label}: the brand look`).toEqual(BRAND_LOOK);
   const { violations } = await new AxeBuilder({ page }).analyze();
+  // Each form field's edge at 3:1 beside axe's text contrast (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557).
+  const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
   expect
     .soft(
-      violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
-      `${label}: axe`,
+      [...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`), ...fields],
+      `${label}: axe, and each field's edge at 3:1`,
     )
     .toEqual([]);
 }
@@ -415,14 +418,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
           await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'account.signInTitle'));
           await page.waitForLoadState('load');
         }
-        expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${path} ${scheme}: the brand look`).toEqual(BRAND_LOOK);
-        const { violations } = await new AxeBuilder({ page }).analyze();
-        expect
-          .soft(
-            violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
-            `${path} ${scheme}: axe`,
-          )
-          .toEqual([]);
+        await brandLook(page, `${path} ${scheme}`);
       }
       // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
       expect(test.info().errors).toEqual([]);
