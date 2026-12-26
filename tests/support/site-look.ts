@@ -32,7 +32,7 @@ export const LOOKED_IN_THEIR_JOURNEY: readonly string[] = [
   '/closed-testing/link-expired',
   '/support',
   '/roadmap',
-  '/sign-in',
+  '/sign-in/',
 ];
 
 /** Whether the page at `path`, built in `locale`, has its look checked by its own journey. */
