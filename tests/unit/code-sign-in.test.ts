@@ -18,11 +18,23 @@ interface Bound {
   values: unknown[];
 }
 
+/** The challenge every request sends, unless it says otherwise, and its member (shyden-labs/ShyTalk#677). */
+const CHALLENGE = 'c-1';
+
 function world(
-  options: { auditFails?: boolean; limited?: boolean; addressLimited?: boolean; blocked?: string[]; blockCheckFails?: boolean } = {},
+  options: {
+    auditFails?: boolean;
+    limited?: boolean;
+    addressLimited?: boolean;
+    blocked?: string[];
+    blockCheckFails?: boolean;
+    /** The member and address the live challenge names; null when no challenge is live. */
+    challenge?: { user_id: string; email: string } | null;
+  } = {},
 ) {
   const keys = { account: [] as string[], address: [] as string[] };
   const audits: Bound[] = [];
+  const challenge = { live: options.challenge === undefined ? { user_id: 'u-1', email: 'm@example.test' } : options.challenge, spent: 0 };
   const store: Record<string, Record<string, unknown>[]> = {
     user: [{ id: 'u-1', name: 'Member', email: 'm@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }],
     session: [],
@@ -38,6 +50,16 @@ function world(
     DB: {
       prepare: (sql: string) => ({ bind: (...values: unknown[]): Bound => ({ sql, values }) }),
       batch: (statements: Bound[]) => {
+        // The challenge's lookup and spend are no audit rows: answered here, and spent once.
+        const [first] = statements;
+        if (first?.sql.includes("purpose = 'second-step'")) {
+          if (first.sql.startsWith('SELECT')) {
+            const row = challenge.live === null || challenge.spent > 0 ? [] : [{ ...challenge.live, expires_at: Number.MAX_SAFE_INTEGER }];
+            return Promise.resolve([{ results: row, meta: { changes: 0 } }]);
+          }
+          challenge.spent += 1;
+          return Promise.resolve([{ results: [], meta: { changes: challenge.spent === 1 ? 1 : 0 } }]);
+        }
         if (options.auditFails === true) return Promise.reject(new Error('D1 is down'));
         audits.push(...statements);
         return Promise.resolve([]);
@@ -59,7 +81,7 @@ function world(
         ? Promise.reject(new Error('D1 is down'))
         : Promise.resolve(options.blocked?.includes(userId) === true),
   });
-  return { env, auth, store, audits, keys };
+  return { env, auth, store, audits, keys, challenge };
 }
 
 const post = (path: string, body: unknown): Request =>
@@ -78,7 +100,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('lets a session that fails for any other reason through as the Worker error, writing no audit row (#343)', async () => {
     const w = world({ blockCheckFails: true });
     const signingIn = handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '123456' }),
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
       w.env,
       w.auth,
       'totp',
@@ -94,7 +116,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
     async (kind) => {
       const w = world({ blocked: ['u-1'] });
       const response = await handleCodeSignIn(
-        post(`sign-in/${kind}`, { email: 'm@example.test', code: '123456' }),
+        post(`sign-in/${kind}`, { challenge: CHALLENGE, code: '123456' }),
         w.env,
         w.auth,
         kind,
@@ -111,7 +133,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('starts a session the bearer token reaches, and audits it with the method, never the code', async () => {
     const w = world();
     const response = await handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '123456' }),
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
       w.env,
       w.auth,
       'totp',
@@ -132,7 +154,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('answers a recovery-code sign-in with the codes left, and audits the code used', async () => {
     const w = world();
     const response = await handleCodeSignIn(
-      post('sign-in/recovery-code', { email: 'm@example.test', code: 'ABCD-EFGH-JKMN-PQRS' }),
+      post('sign-in/recovery-code', { challenge: CHALLENGE, code: 'ABCD-EFGH-JKMN-PQRS' }),
       w.env,
       w.auth,
       'recovery-code',
@@ -148,7 +170,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('answers 401 sign_in_refused when the code is refused, making no session', async () => {
     const w = world();
     const response = await handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '000000' }),
+      post('sign-in/totp', { challenge: CHALLENGE, code: '000000' }),
       w.env,
       w.auth,
       'totp',
@@ -162,7 +184,7 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('deletes the session and answers 500 when its audit row cannot be written', async () => {
     const w = world({ auditFails: true });
     const response = await handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '123456' }),
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
       w.env,
       w.auth,
       'totp',
@@ -173,17 +195,29 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   });
 
   // #400: the try counts against the account on its address, and the address alone (Shyden 2026-11-29).
-  it('counts the try against the email on its address and against the address', async () => {
-    const w = world();
-    await handleCodeSignIn(post('sign-in/totp', { email: ' M@Example.test', code: '123456' }), w.env, w.auth, 'totp', () =>
+  it("counts the try against the challenge's address on its connection and against the connection", async () => {
+    const w = world({ challenge: { user_id: 'u-1', email: 'M@Example.test' } });
+    await handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', () =>
       Promise.resolve(null),
     );
     expect(w.keys).toEqual({ account: ['203.0.113.7|m@example.test'], address: ['203.0.113.7'] });
   });
 
+  it('counts a try with an unknown challenge against the connection alone', async () => {
+    const w = world({ challenge: null });
+    await handleCodeSignIn(
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-1' }),
+    );
+    expect(w.keys).toEqual({ account: [], address: ['203.0.113.7'] });
+  });
+
   it('answers 429 when the address has spent its tries, though the account has room', async () => {
     const w = world({ addressLimited: true });
-    const response = await handleCodeSignIn(post('sign-in/totp', { email: 'm@example.test', code: '123456' }), w.env, w.auth, 'totp', () =>
+    const response = await handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', () =>
       Promise.resolve(null),
     );
     expect(response.status).toBe(429);
@@ -192,29 +226,95 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
   it('answers 429 over the IP limit, before checking the code', async () => {
     const w = world({ limited: true });
     let asked = false;
-    const response = await handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '123456' }),
-      w.env,
-      w.auth,
-      'totp',
-      () => {
-        asked = true;
-        return Promise.resolve(null);
-      },
-    );
+    const response = await handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', () => {
+      asked = true;
+      return Promise.resolve(null);
+    });
     expect(response.status).toBe(429);
     expect(asked).toBe(false);
   });
 
   it.each([
     ['not JSON', 'nope'],
-    ['no email', { code: '123456' }],
-    ['a bad email', { email: 'nobody', code: '123456' }],
-    ['no code', { email: 'm@example.test' }],
-    ['a number for a code', { email: 'm@example.test', code: 123456 }],
+    ['no code', { challenge: CHALLENGE }],
+    ['a number for a code', { challenge: CHALLENGE, code: 123456 }],
   ])('answers 400 to %s', async (_name, body) => {
     const w = world();
     expect((await handleCodeSignIn(post('sign-in/totp', body), w.env, w.auth, 'totp', accepts({ userId: 'u-1' }))).status).toBe(400);
+  });
+
+  // The second step (shyden-labs/ShyTalk#677 AC1, AC2): no live challenge, no session, whatever the code.
+  it.each(['totp', 'recovery-code'] as const)('answers 401 with no challenge to %s, asking no code and making no session', async (kind) => {
+    const w = world();
+    let asked = false;
+    const response = await handleCodeSignIn(post(`sign-in/${kind}`, { code: '123456' }), w.env, w.auth, kind, () => {
+      asked = true;
+      return Promise.resolve({ userId: 'u-1' });
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'sign_in_refused' });
+    expect(asked).toBe(false);
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it.each(['totp', 'recovery-code'] as const)('answers 401 to %s sent an address and a code, as before the second step', async (kind) => {
+    const w = world();
+    const response = await handleCodeSignIn(
+      post(`sign-in/${kind}`, { email: 'm@example.test', code: '123456' }),
+      w.env,
+      w.auth,
+      kind,
+      accepts({ userId: 'u-1' }),
+    );
+    expect(response.status).toBe(401);
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it('answers 401 to an unknown or spent challenge, making no session', async () => {
+    const w = world({ challenge: null });
+    const response = await handleCodeSignIn(
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-1' }),
+    );
+    expect(response.status).toBe(401);
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it("checks the code against the challenge's address", async () => {
+    const w = world();
+    const asked: string[] = [];
+    await handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', (email) => {
+      asked.push(email);
+      return Promise.resolve({ userId: 'u-1' });
+    });
+    expect(asked).toEqual(['m@example.test']);
+  });
+
+  it("answers 401 to another member's code, making no session and spending no challenge", async () => {
+    const w = world();
+    const response = await handleCodeSignIn(
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-other' }),
+    );
+    expect(response.status).toBe(401);
+    expect(w.store['session']).toHaveLength(0);
+    expect(w.challenge.spent).toBe(0);
+  });
+
+  it('spends the challenge with the right code; the same answer again is refused', async () => {
+    const w = world();
+    const send = () =>
+      handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', accepts({ userId: 'u-1' }));
+    expect((await send()).status).toBe(200);
+    expect(w.challenge.spent).toBe(1);
+    expect((await send()).status).toBe(401);
+    expect(w.store['session']).toHaveLength(1);
   });
 
   it('answers 405 to anything but POST', async () => {
@@ -247,7 +347,7 @@ describe('sessionCookie (the website keeps a cookie session, shyden-labs/ShyTalk
   it('comes with a code sign-in, beside the token the app keeps', async () => {
     const w = world();
     const response = await handleCodeSignIn(
-      post('sign-in/totp', { email: 'm@example.test', code: '123456' }),
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
       w.env,
       w.auth,
       'totp',
