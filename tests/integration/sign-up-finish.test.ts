@@ -32,6 +32,7 @@ beforeAll(async () => {
   });
   env = {
     ...settings,
+    SIGNUPS_OPEN: 'true',
     DB: local.DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
