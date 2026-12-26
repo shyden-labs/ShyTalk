@@ -1,4 +1,4 @@
-import { PEER_CLOSE_CODES, StandardSocket } from '../support/standard-socket.ts';
+import { PEER_CLOSE_CODES, StandardSocket, sendable } from '../support/standard-socket.ts';
 import { describe, it, expect, vi } from 'vitest';
 import {
   Announcer,
@@ -207,10 +207,10 @@ describe('Announcer', () => {
     expect(answers).toEqual([{ body: null, init: { status: 101, webSocket: client } }]);
   });
 
-  // The runtime answers a peer's close itself before this handler runs (compatibility date 2026-04-07 and later,
-  // web_socket_auto_reply_to_close; shyden-labs/ShyTalk#694): sending the peer's code back threw for codes a socket may
-  // not send, as an uncaught error in the runtime's log.
-  it.each(PEER_CLOSE_CODES)('leaves the close an app starts with %i to the runtime, throwing nothing', (code) => {
+  // A hibernatable socket's close is completed by the handler's reply, even on today's compatibility date (Cloudflare
+  // Workers, WebSockets, "Close behavior"; measured: PR #695's integration run hung waiting for it). The reply sends
+  // an app's code back where a socket may send it, else no code: sending every code back threw (shyden-labs/ShyTalk#694).
+  it.each(PEER_CLOSE_CODES)('completes the close an app starts with %i, throwing nothing', (code) => {
     const socket = new StandardSocket();
     expect(() => {
       // As the runtime calls it: the hibernation API's (socket, code, reason).
@@ -218,7 +218,22 @@ describe('Announcer', () => {
       const handler: (socket: StandardSocket, code: number, reason: string) => void = announcer.webSocketClose.bind(announcer);
       handler(socket, code, 'bye');
     }).not.toThrow();
-    expect(socket.closed).toEqual([]);
+    expect(socket.closed).toEqual([sendable(code) ? [code, 'bye'] : [undefined, undefined]]);
+  });
+
+  it('the standard socket refuses what the runtime refuses', () => {
+    const socket = new StandardSocket();
+    expect(() => {
+      socket.close(1005, 'bye');
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(5000);
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(undefined, 'bye');
+    }).toThrow('may not be sent');
+    socket.send('kept');
+    expect([socket.closed, socket.sent]).toEqual([[], ['kept']]);
   });
 
   it('ignores a message an app sends', () => {
