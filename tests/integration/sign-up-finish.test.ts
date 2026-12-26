@@ -3,7 +3,8 @@ import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { handleSignUpFinish } from '../../workers/web/src/app/sign-up-finish.ts';
-import { SETUP_DEPS, type ReadyEnv } from '../../workers/web/src/app/wiring.ts';
+import { handleMethods } from '../../workers/web/src/app/methods.ts';
+import { SETUP_DEPS, sessionReader, type ReadyEnv } from '../../workers/web/src/app/wiring.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
@@ -70,7 +71,7 @@ describe('skipping the second step at sign-up, on D1', () => {
 
     const finished = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
     expect.soft(finished.status, 'the first finish').toBe(200);
-    const { userId } = (await finished.json()) as { userId?: string };
+    const { userId, token } = (await finished.json()) as { userId?: string; token?: string };
     expect.soft(await count('user WHERE email = ?', email), 'one member').toBe(1);
     expect.soft(await count('session WHERE userId = ?', userId ?? ''), 'one session').toBe(1);
     expect.soft(await count('sign_in_method WHERE user_id = ?', userId ?? ''), 'no second step').toBe(0);
@@ -80,6 +81,16 @@ describe('skipping the second step at sign-up, on D1', () => {
       .bind(userId ?? '')
       .all();
     expect.soft(accepted.results, 'the acceptance kept').toEqual([{ version: LEGAL_VERSION, locale: 'id', accepted_at: acceptedAt }]);
+    // The member reads it back through their new session (#142 AC3).
+    const readBack = await handleMethods(
+      new Request('https://site.example.test/api/app/terms-acceptances', { headers: { authorization: `Bearer ${token ?? ''}` } }),
+      env,
+      sessionReader(auth),
+    );
+    expect.soft(readBack.status, 'the read-back').toBe(200);
+    expect.soft(await readBack.json(), 'the read-back').toEqual({
+      acceptances: [{ acceptedAt: new Date(acceptedAt).toISOString(), version: LEGAL_VERSION, locale: 'id' }],
+    });
 
     const again = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
     expect.soft(again.status, 'the spent token').toBe(401);
