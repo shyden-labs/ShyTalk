@@ -1,0 +1,46 @@
+/**
+ * Every page file the site is built from, under apps/web/src/pages (shyden-labs/ShyTalk#685). Declared, never read
+ * from the folder: a page is added here first, so its end-to-end checks fail by name before its file exists, and
+ * tests/unit/site-pages.test.ts keeps this list and the folder in step. `[locale]/` pages are built in every language
+ * but English.
+ */
+export const SITE_PAGE_FILES: readonly string[] = [
+  '404.astro',
+  '[locale]/404.astro',
+  '[locale]/account/index.astro',
+  '[locale]/appeal.astro',
+  '[locale]/closed-testing.astro',
+  '[locale]/closed-testing/confirm.astro',
+  '[locale]/closed-testing/confirmed.astro',
+  '[locale]/closed-testing/link-expired.astro',
+  '[locale]/holding.astro',
+  '[locale]/index.astro',
+  '[locale]/recover/cancel/index.astro',
+  '[locale]/recover/index.astro',
+  '[locale]/roadmap.astro',
+  '[locale]/sign-in/index.astro',
+  '[locale]/sign-up/index.astro',
+  '[locale]/support.astro',
+  '[locale]/support/ticket.astro',
+  'account/index.astro',
+  'appeal.astro',
+  'closed-testing.astro',
+  'closed-testing/confirm.astro',
+  'closed-testing/confirmed.astro',
+  'closed-testing/link-expired.astro',
+  'guidelines.astro',
+  'holding.astro',
+  'id/guidelines.astro',
+  'id/privacy.astro',
+  'id/terms.astro',
+  'index.astro',
+  'privacy.astro',
+  'recover/cancel/index.astro',
+  'recover/index.astro',
+  'roadmap.astro',
+  'sign-in/index.astro',
+  'sign-up/index.astro',
+  'support.astro',
+  'support/ticket.astro',
+  'terms.astro',
+];
