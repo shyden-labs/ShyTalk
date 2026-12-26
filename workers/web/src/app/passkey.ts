@@ -1,8 +1,9 @@
 /**
  * The passkey routes (plan 7 Task 5, shyden-labs/ShyTalk#134 AC1):
  * `POST /api/app/passkey/register/options {token?}`,
- * `/register/verify {response, token?, name?}`, `/sign-in/options {}` and
- * `/sign-in/verify {response}`. They wrap Better Auth's passkey plugin, which
+ * `/register/verify {response, token?, name?}`, `/sign-in/options {challenge}` and
+ * `/sign-in/verify {response, challenge}`: a sign-in is a second step only, its
+ * challenge from Google, Apple or an email code (shyden-labs/ShyTalk#677). They wrap Better Auth's passkey plugin, which
  * `/api/auth/*` does not expose, passing its challenge cookie and session
  * cookie through. A registration from #133's token gives the plugin the
  * token's hash, never the token; its database part runs in the plugin's hook
@@ -38,6 +39,13 @@ export interface PasskeyRouteDeps {
   sessionCookie(token: string): Promise<string>;
   /** Removes a sign-up's member whose passkey could not be written after they were made. */
   undoSignUp(userId: string): Promise<void>;
+  /** The second step's challenge (shyden-labs/ShyTalk#677): the member a live one names, and spending it once. */
+  secondStep: {
+    take(challenge: unknown): Promise<{ userId: string; email: string } | null>;
+    spend(challenge: string): Promise<boolean>;
+  };
+  /** Ends a session the plugin started that may not stand. */
+  endSession(token: string): Promise<void>;
 }
 
 const refused = (): Response => json(401, { error: 'sign_in_refused' });
@@ -74,6 +82,10 @@ export async function handlePasskey(request: Request, operation: PasskeyOperatio
       return withCookies(options.response, options.headers);
     }
 
+    // A passkey signs in only as a second step: no live challenge, no WebAuthn challenge and no session.
+    const secondStep = operation.startsWith('sign-in/') ? await deps.secondStep.take(body['challenge']) : null;
+    if (operation.startsWith('sign-in/') && secondStep === null) return refused();
+
     if (operation === 'sign-in/options') {
       const options = await api.generatePasskeyAuthenticationOptions({ headers, returnHeaders: true });
       return withCookies(options.response, options.headers);
@@ -86,6 +98,11 @@ export async function handlePasskey(request: Request, operation: PasskeyOperatio
         returnHeaders: true,
       });
       const { session } = verified.response as { session: { token: string; userId: string } };
+      // Another member's passkey, or a challenge another answer spent first: the plugin's session goes.
+      if (session.userId !== secondStep?.userId || !(await deps.secondStep.spend(body['challenge'] as string))) {
+        await deps.endSession(session.token);
+        return refused();
+      }
       const failed = await deps.signedIn(session.userId, session.token);
       if (failed !== null) return failed;
       return withCookies({ token: session.token, userId: session.userId }, verified.headers);

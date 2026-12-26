@@ -16,6 +16,7 @@ import { setupIdentity, setupIdentityByHash, type SetupDeps, type SetupEnv } fro
 import { signInAllowed, type SignInEnv } from './sign-in.ts';
 import { confirmTotp, setupTotp, signInTotp, totpGoesLive } from './totp.ts';
 import type { TotpRouteDeps } from './totp-routes.ts';
+import { spendChallenge, takeChallenge } from './second-step.ts';
 
 /** Everything sign-in needs from the Worker's environment, D1 included. */
 export type ReadyEnv = SignInEnv & SetupEnv & { DB: AuthDatabase };
@@ -103,5 +104,12 @@ export function passkeyRouteDeps(request: Request, ready: ReadyEnv, auth: ShyTal
     signedIn: (userId, sessionToken) => auditPasskeySignIn(ready, auth, userId, sessionToken),
     sessionCookie: (token) => sessionCookie(auth, token),
     undoSignUp: (userId) => undoSignUp(ready, userId),
+    secondStep: {
+      take: (challenge) => takeChallenge(ready, challenge, Date.now()),
+      spend: (challenge) => spendChallenge(ready, challenge, Date.now()),
+    },
+    endSession: async (token) => {
+      await (await auth.$context).internalAdapter.deleteSession(token);
+    },
   };
 }

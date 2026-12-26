@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { handleCodeSignIn, sessionCookie, startSession } from '../../workers/web/src/app/code-sign-in.ts';
-import { tokenHash } from '../../workers/web/src/app/email-code.ts';
+import { newToken, tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { prepareSetup } from '../../workers/web/src/app/finish-setup.ts';
 import {
   auditPasskeySignIn,
@@ -18,6 +18,7 @@ import { codeVerifier, type ReadyEnv } from '../../workers/web/src/app/wiring.ts
 import { issuer } from '../support/id-tokens.ts';
 import { assert, register } from '../support/webauthn.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
+import { issueChallenge, spendChallenge, takeChallenge } from '../../workers/web/src/app/second-step.ts';
 
 /**
  * A passkey on a real D1, through the real pieces as the router joins them
@@ -82,8 +83,18 @@ function deps(request: Request): PasskeyRouteDeps {
     signedIn: (userId, sessionToken) => auditPasskeySignIn(env, auth, userId, sessionToken),
     sessionCookie: (token) => sessionCookie(auth, token),
     undoSignUp: (userId) => undoSignUp(env, userId),
+    secondStep: {
+      take: (challenge) => takeChallenge(env, challenge, Date.now()),
+      spend: (challenge) => spendChallenge(env, challenge, Date.now()),
+    },
+    endSession: async (token) => {
+      await (await auth.$context).internalAdapter.deleteSession(token);
+    },
   };
 }
+
+/** A second step's challenge for the member, as Google, Apple or an email code would give (shyden-labs/ShyTalk#677). */
+const secondStepFor = (userId: string): Promise<string> => issueChallenge(env, userId, 'passkey-person@example.test', Date.now(), newToken);
 
 const call = (operation: PasskeyOperation, body: unknown, cookie = ''): Promise<Response> => {
   const request = new Request(`${ORIGIN}/api/app/passkey/${operation}`, {
@@ -123,11 +134,12 @@ describe('a passkey on D1', () => {
       .first<{ publicKey: string }>();
     expect(stored?.publicKey.length).toBeGreaterThan(0);
 
-    const signInOptions = await call('sign-in/options', {});
+    const secondStep = await secondStepFor(made.userId);
+    const signInOptions = await call('sign-in/options', { challenge: secondStep });
     const signIn = (await signInOptions.json()) as { challenge: string };
     const signedIn = await call(
       'sign-in/verify',
-      { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge: signIn.challenge }) },
+      { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge: signIn.challenge }), challenge: secondStep },
       cookiesFrom(signInOptions),
     );
     expect(signedIn.status).toBe(200);
@@ -149,11 +161,12 @@ describe('a passkey on D1', () => {
     const sessions = async (): Promise<number> =>
       (await local.DB.prepare('SELECT COUNT(*) AS n FROM "session" WHERE "userId" = ?').bind(made.userId).first<{ n: number }>())?.n ?? -1;
     const before = await sessions();
-    const blockedOptions = await call('sign-in/options', {});
+    const blockedStep = await secondStepFor(made.userId);
+    const blockedOptions = await call('sign-in/options', { challenge: blockedStep });
     const blockedChallenge = (await blockedOptions.json()) as { challenge: string };
     const blockedPasskey = await call(
       'sign-in/verify',
-      { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge: blockedChallenge.challenge }) },
+      { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge: blockedChallenge.challenge }), challenge: blockedStep },
       cookiesFrom(blockedOptions),
     );
     expect.soft(blockedPasskey.status).toBe(403);
@@ -162,7 +175,7 @@ describe('a passkey on D1', () => {
       new Request(`${ORIGIN}/api/app/sign-in/recovery-code`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
-        body: JSON.stringify({ email: 'passkey-person@example.test', code: made.recoveryCodes[0] }),
+        body: JSON.stringify({ challenge: await secondStepFor(made.userId), code: made.recoveryCodes[0] }),
       }),
       env,
       auth,
