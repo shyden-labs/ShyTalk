@@ -12,6 +12,7 @@ import { isMemberBlocked, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { normaliseAddress } from './email-code.ts';
 import { objectBody } from './email-routes.ts';
+import { spendChallenge, takeChallenge } from './second-step.ts';
 import { signInAllowed, type SignInEnv } from './sign-in.ts';
 
 /** Checks a code for an address: the member and, for a recovery code, the codes left; null for any refusal. */
@@ -70,6 +71,8 @@ export async function withSession(auth: ShyTalkAuth, token: string, body: unknow
   return answer;
 }
 
+const refused = (): Response => json(401, { error: 'sign_in_refused' });
+
 export async function handleCodeSignIn(
   request: Request,
   env: SignInEnv,
@@ -80,13 +83,21 @@ export async function handleCodeSignIn(
 ): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { allow: 'POST' } });
   const body = await objectBody(request);
-  const email = normaliseAddress(body?.['email']);
-  if (!(await signInAllowed(env, request, email))) return json(429, { error: 'slow_down' });
   const code = body?.['code'];
-  if (email === null || typeof code !== 'string' || code === '') return json(400, { error: 'bad_request' });
+  if (typeof code !== 'string' || code === '') return json(400, { error: 'bad_request' });
 
-  const verified = await verify(email, code, now());
-  if (verified === null) return json(401, { error: 'sign_in_refused' });
+  // A code answers a second step only: its challenge names the member and address the first step proved
+  // (shyden-labs/ShyTalk#677). An unknown one counts against the connection alone, then is refused.
+  const at = now();
+  const challenge = await takeChallenge(env, body?.['challenge'], at);
+  if (!(await signInAllowed(env, request, challenge?.email ?? null))) return json(429, { error: 'slow_down' });
+  if (challenge === null) return refused();
+
+  const email = normaliseAddress(challenge.email);
+  if (email === null) return refused();
+  const verified = await verify(email, code, at);
+  if (verified?.userId !== challenge.userId) return refused();
+  if (!(await spendChallenge(env, body?.['challenge'] as string, at))) return refused();
 
   // Every method used is audited (AC7): an authenticator as a method, a recovery code as a code with those left.
   const used =

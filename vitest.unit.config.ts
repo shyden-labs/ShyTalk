@@ -26,6 +26,8 @@ export default {
         '**/*.{test,spec}.ts',
         'tests/end-to-end/*.config.ts',
         'tests/integration/**',
+        // The smoke rehearsal's fixture site: its scripts run in the rehearsal's browser, never in a unit test.
+        'tests/fixtures/smoke-site/**',
         '**/*.d.ts',
         'vitest.*.config.ts',
         'eslint.config.js',

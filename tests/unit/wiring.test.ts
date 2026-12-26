@@ -14,6 +14,7 @@ import {
   sessionReader,
   totpRouteDeps,
   type ReadyEnv,
+  emailSignIn,
 } from '../../workers/web/src/app/wiring.ts';
 
 /**
@@ -181,6 +182,40 @@ describe('passkeyHooksFor and passkeyRouteDeps', () => {
     expect(await deps.sessionCookie(started.token)).toMatch(/session_token=/);
     await deps.undoSignUp('u-new');
     expect(w.statements.some(({ sql, values }) => sql.startsWith('DELETE FROM "user"') && values[0] === 'u-new')).toBe(true);
+  });
+});
+
+// The second step (shyden-labs/ShyTalk#677): the passkey routes take and spend the first step's challenge on D1, and
+// an email code's sign-in ends as every first step does.
+describe('the second step in the wiring', () => {
+  it('takes and spends a challenge by its hash, and ends a session the plugin made', async () => {
+    const live = {
+      'SELECT user_id, email, expires_at FROM one_time_token': {
+        rows: [{ user_id: 'u-1', email: 'm@example.test', expires_at: Number.MAX_SAFE_INTEGER }],
+      },
+    };
+    const w = world(live);
+    const deps = passkeyRouteDeps(bare(), w.ready, w.auth, new Map());
+    expect(await deps.secondStep.take('a-challenge')).toEqual({ userId: 'u-1', email: 'm@example.test' });
+    expect(await deps.secondStep.spend('a-challenge')).toBe(true);
+    expect(w.statements.at(-1)?.sql).toMatch(/^UPDATE one_time_token SET used_at/u);
+    const made = await (await w.auth.$context).internalAdapter.createSession('u-1');
+    await deps.endSession(made.token);
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it('emailSignIn asks a member holding an authenticator for the second step, and starts a session for one holding none', async () => {
+    const asked = world({ 'SELECT (SELECT COUNT(*) FROM passkey': { rows: [{ passkeys: 0, totps: 1, codes: 10 }] } });
+    const challenged = await emailSignIn(asked.ready, asked.auth)({ id: 'u-1', email: 'm@example.test' });
+    expect(((await challenged.json()) as { secondStep?: { methods: string[] } }).secondStep?.methods).toEqual(['totp', 'recovery-code']);
+    expect(asked.store['session']).toHaveLength(0);
+    const plain = world({ 'SELECT (SELECT COUNT(*) FROM passkey': { rows: [{ passkeys: 0, totps: 0, codes: 0 }] } });
+    const signedIn = await emailSignIn(plain.ready, plain.auth)({ id: 'u-1', email: 'm@example.test' });
+    expect(((await signedIn.json()) as { userId?: string }).userId).toBe('u-1');
+    expect(plain.store['session']).toHaveLength(1);
+    expect(
+      plain.statements.some(({ values }) => values.some((value) => typeof value === 'string' && value.includes('"method":"email"'))),
+    ).toBe(true);
   });
 });
 

@@ -188,3 +188,183 @@ describe('openChromium', () => {
     expect(calls.at(-1)).toEqual(['browser.close']);
   });
 });
+
+/**
+ * A drawn check (shyden-labs/ShyTalk#700): another product's piece drawn on the deployed page in light and dark, a
+ * field it fills (Turnstile's token) holding a value, and every `securitypolicyviolation` the page fires, recorded
+ * before its own scripts run. Each scheme gets its own page.
+ */
+const DRAWN = {
+  kind: 'drawn',
+  name: 'support form',
+  path: '/support',
+  selector: 'shydesk-support form',
+  filled: '[name="cf-turnstile-response"]',
+} as const;
+const URL_SUPPORT = new URL(`https://${HOST}/support`);
+
+interface DrawnPage {
+  scheme?: string;
+  calls: unknown[][];
+  holdsValue?: (selector: string) => boolean;
+}
+
+function drawnStandIn({
+  attached = true,
+  filled = true,
+  violations = {},
+  states = [],
+}: { attached?: boolean; filled?: boolean; violations?: Record<string, string[]>; states?: ReturnType<typeof element>[] } = {}) {
+  const pages: DrawnPage[] = [];
+  const context = {
+    addCookies: vi.fn(() => Promise.resolve()),
+    newPage: vi.fn(() => {
+      const record: DrawnPage = { calls: [] };
+      pages.push(record);
+      let report: ((violation: string) => void) | undefined;
+      const page = {
+        emulateMedia: vi.fn((options: { colorScheme: string }) => {
+          record.scheme = options.colorScheme;
+          record.calls.push(['emulateMedia', options]);
+          return Promise.resolve();
+        }),
+        exposeFunction: vi.fn((name: string, fn: (violation: string) => void) => {
+          record.calls.push(['exposeFunction', name]);
+          report = fn;
+          return Promise.resolve();
+        }),
+        addInitScript: vi.fn((script: string) => {
+          record.calls.push(['addInitScript', script]);
+          return Promise.resolve();
+        }),
+        goto: vi.fn((url: string, options: unknown) => {
+          record.calls.push(['goto', url, options]);
+          for (const violation of violations[record.scheme ?? ''] ?? []) report?.(violation);
+          return Promise.resolve(null);
+        }),
+        locator: vi.fn((selector: string) => {
+          record.calls.push(['locator', selector]);
+          return {
+            first: () => ({
+              waitFor: (options: unknown) => {
+                record.calls.push(['waitFor', options]);
+                return attached ? Promise.resolve() : Promise.reject(new Error('Timeout 20000ms exceeded'));
+              },
+            }),
+            evaluateAll: (read: (elements: unknown[]) => unknown) => Promise.resolve(read(states)),
+          };
+        }),
+        waitForFunction: vi.fn((fn: (selector: string) => boolean, selector: string, options: unknown) => {
+          record.calls.push(['waitForFunction', selector, options]);
+          record.holdsValue = fn;
+          return filled ? Promise.resolve() : Promise.reject(new Error('Timeout 20000ms exceeded'));
+        }),
+        close: vi.fn(() => {
+          record.calls.push(['page.close']);
+          return Promise.resolve();
+        }),
+      };
+      return Promise.resolve(page);
+    }),
+  };
+  launch.mockImplementation(() => Promise.resolve({ newContext: () => Promise.resolve(context), close: () => Promise.resolve() }));
+  return pages;
+}
+
+describe('openChromium drawn', () => {
+  it('opens a page per colour scheme, records violations before the page runs, waits for the piece and the filled field, and closes each page', async () => {
+    const pages = drawnStandIn();
+    const browser = await openChromium(undefined);
+    expect(await browser.drawn(URL_SUPPORT, DRAWN, 20_000)).toEqual([
+      { scheme: 'light', problems: [] },
+      { scheme: 'dark', problems: [] },
+    ]);
+    expect(pages.map((page) => page.scheme)).toEqual(['light', 'dark']);
+    for (const page of pages) {
+      const names = page.calls.map((call) => call[0]);
+      expect(names).toEqual([
+        'emulateMedia',
+        'exposeFunction',
+        'addInitScript',
+        'goto',
+        'locator',
+        'waitFor',
+        'waitForFunction',
+        'page.close',
+      ]);
+      expect(page.calls).toContainEqual(['goto', URL_SUPPORT.href, { timeout: 20_000 }]);
+      expect(page.calls).toContainEqual(['locator', DRAWN.selector]);
+      expect(page.calls).toContainEqual(['waitFor', { state: 'attached', timeout: 20_000 }]);
+      expect(page.calls).toContainEqual(['waitForFunction', DRAWN.filled, { timeout: 20_000 }]);
+      const script = page.calls.find((call) => call[0] === 'addInitScript')?.[1] as string;
+      expect(script).toContain("addEventListener('securitypolicyviolation'");
+      expect(script).toContain(page.calls.find((call) => call[0] === 'exposeFunction')?.[1] as string);
+    }
+  });
+
+  it('names every violation the page fired, in the scheme it fired in', async () => {
+    drawnStandIn({ violations: { dark: ['style-src-attr inline', 'script-src https://evil.example/x.js'] } });
+    const browser = await openChromium(undefined);
+    expect(await browser.drawn(URL_SUPPORT, DRAWN, 20_000)).toEqual([
+      { scheme: 'light', problems: [] },
+      {
+        scheme: 'dark',
+        problems: [
+          'Content Security Policy violation: style-src-attr inline',
+          'Content Security Policy violation: script-src https://evil.example/x.js',
+        ],
+      },
+    ]);
+  });
+
+  it('names the piece that never drew, with the states the page held, and skips the field', async () => {
+    const pages = drawnStandIn({ attached: false, states: [element('shydesk-support', 'failed')] });
+    const browser = await openChromium(undefined);
+    const problem = `nothing matched ${DRAWN.selector}; data-state on the page: shydesk-support "failed"`;
+    expect(await browser.drawn(URL_SUPPORT, DRAWN, 20_000)).toEqual([
+      { scheme: 'light', problems: [problem] },
+      { scheme: 'dark', problems: [problem] },
+    ]);
+    expect(pages[0]?.calls.some((call) => call[0] === 'waitForFunction')).toBe(false);
+  });
+
+  it('names a field that never held a value', async () => {
+    drawnStandIn({ filled: false });
+    const browser = await openChromium(undefined);
+    const problem = `${DRAWN.filled} held no value`;
+    expect(await browser.drawn(URL_SUPPORT, DRAWN, 20_000)).toEqual([
+      { scheme: 'light', problems: [problem] },
+      { scheme: 'dark', problems: [problem] },
+    ]);
+  });
+
+  it('counts the field filled only once the first element matching it holds a non-empty value', async () => {
+    const pages = drawnStandIn();
+    const browser = await openChromium(undefined);
+    await browser.drawn(URL_SUPPORT, DRAWN, 20_000);
+    const holdsValue = pages[0]?.holdsValue;
+    const asked: string[] = [];
+    const field = (value: string | undefined) => ({
+      querySelector: (selector: string) => {
+        asked.push(selector);
+        return value === undefined ? null : { value };
+      },
+    });
+    vi.stubGlobal('document', field('token-1'));
+    expect(holdsValue?.(DRAWN.filled)).toBe(true);
+    vi.stubGlobal('document', field(''));
+    expect(holdsValue?.(DRAWN.filled)).toBe(false);
+    vi.stubGlobal('document', field(undefined));
+    expect(holdsValue?.(DRAWN.filled)).toBe(false);
+    vi.unstubAllGlobals();
+    expect(asked).toEqual([DRAWN.filled, DRAWN.filled, DRAWN.filled]);
+  });
+
+  it('waits for no field when the check names none', async () => {
+    const pages = drawnStandIn();
+    const { filled: _filled, ...unfilled } = DRAWN;
+    const browser = await openChromium(undefined);
+    await browser.drawn(URL_SUPPORT, unfilled, 20_000);
+    expect(pages[0]?.calls.some((call) => call[0] === 'waitForFunction')).toBe(false);
+  });
+});

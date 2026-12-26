@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCALES } from '../../apps/web/src/i18n/t.ts';
+import { LOCALES, t } from '../../apps/web/src/i18n/t.ts';
 import type { MailMessage, MailResult } from '../../packages/mail/index.ts';
 import { addressHash, CODE_TTL_MS, LIMIT_15_MIN, LIMIT_24_H } from '../../workers/web/src/app/email-code.ts';
 import { pause } from '../../workers/web/src/api/closed-testing.ts';
@@ -34,7 +34,7 @@ interface Answers {
   userId?: string;
 }
 
-function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId: 'm-1' }, limited = false) {
+function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId: 'm-1' }, limited = false, signUpsOpen = true) {
   const batches: Recorded[][] = [];
   const mails: MailMessage[] = [];
   const pauses: number[] = [];
@@ -56,7 +56,7 @@ function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId
     ENVIRONMENT_NAME: 'dev',
     SITE_ORIGIN: ORIGIN,
     BETTER_AUTH_SECRET: SECRET,
-    SIGNUPS_OPEN: 'true',
+    SIGNUPS_OPEN: signUpsOpen ? 'true' : 'false',
     GOOGLE_CLIENT_IDS: 'g',
     APPLE_AUDIENCES: 'a',
     DB,
@@ -77,6 +77,7 @@ function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId
     },
     code: () => CODE,
     token: () => 'unused-token',
+    signIn: () => Promise.reject(new Error('a start signs no one in')),
   };
   return { env, deps, batches, mails, pauses };
 }
@@ -111,7 +112,7 @@ describe('POST /api/app/email/start: refusals', () => {
     ['an array', [1]],
     ['null', null],
     ['a bad address', { email: 'nobody', purpose: 'sign-up' }],
-    ['an unknown purpose', { email: 'a@example.test', purpose: 'sign-in' }],
+    ['an unknown purpose', { email: 'a@example.test', purpose: 'log-in' }],
     ['an unknown locale', { email: 'a@example.test', purpose: 'sign-up', locale: 'fr' }],
   ])('answers 400 to %s, writing nothing', async (_name, body) => {
     const { env, deps, batches, mails } = setting();
@@ -204,6 +205,32 @@ describe('POST /api/app/email/start: what is mailed', () => {
     expect(batches[1]?.[1]?.values[1]).toBe('recovery');
   });
 
+  // An email code signs in (shyden-labs/ShyTalk#677 AC3), under its own purpose.
+  it('mails a sign-in code to an address that has an account, stored as a sign-in code', async () => {
+    const { env, deps, mails, batches } = setting({ userId: 'u-1' });
+    expect(await answerOf(await handleEmailStart(start({ email: 'old@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SENT);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.text).toContain(CODE);
+    expect(mails[0]?.text).toContain(t('en', 'email.signInIntro'));
+    expect(batches[1]?.map(({ values }) => values[1])).toEqual(['sign-in', 'sign-in']);
+  });
+
+  it('mails an address with no account a note with no code, answering the same, after the same floor', async () => {
+    const { env, deps, mails, batches, pauses } = setting();
+    expect(await answerOf(await handleEmailStart(start({ email: 'nobody@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SENT);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]?.subject).toBe(t('en', 'email.noAccountSubject'));
+    expect(mails[0]?.text).toBe(`${t('en', 'email.noAccountBody')}\n${ORIGIN}/sign-up/`);
+    expect(batches).toHaveLength(1);
+    expect(pauses).toEqual([START_ANSWER_FLOOR_MS - 400]);
+  });
+
+  it('mails a sign-in code while sign-ups are closed', async () => {
+    const { env, deps, mails } = setting({ userId: 'u-1' }, { ok: true, messageId: 'm-1' }, false, false);
+    expect(await answerOf(await handleEmailStart(start({ email: 'old@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SENT);
+    expect(mails[0]?.text).toContain(CODE);
+  });
+
   it('sends nothing for a recovery of an address with no account, answering the same', async () => {
     const { env, deps, mails, batches } = setting();
     expect(await answerOf(await handleEmailStart(start({ email: 'nobody@example.test', purpose: 'recovery' }), env, deps))).toEqual(SENT);
@@ -262,7 +289,9 @@ describe('POST /api/app/email/start: timing', () => {
 describe('emailDeps: what the routes use in production', () => {
   it("is the real clock, the closed-testing form's pause, a fresh code and token, and the sender, which answers a failure when mail is not set up", async () => {
     const { env, batches } = setting();
-    const deps = emailDeps(env);
+    const signIn = () => Promise.resolve(new Response(null));
+    const deps = emailDeps(env, signIn);
+    expect(deps.signIn).toBe(signIn);
     expect(deps.now).toBe(Date.now);
     expect(deps.pause).toBe(pause);
     expect(deps.code()).toMatch(/^\d{6}$/);

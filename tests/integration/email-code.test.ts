@@ -26,6 +26,7 @@ const deps: EmailDeps = {
   code: () => code,
   now: Date.now,
   token: newToken,
+  signIn: () => Promise.reject(new Error('these sign-up and recovery checks sign no one in')),
 };
 
 beforeAll(async () => {

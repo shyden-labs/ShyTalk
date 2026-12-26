@@ -39,6 +39,7 @@ const LEFT_OUT: [RegExp, string][] = [
   [/\.(?:test|spec)\.ts$/, 'the tests themselves, in every suite'],
   [/^tests\/end-to-end\/[a-z]+\.config\.ts$/, 'Playwright configuration, run by Playwright'],
   [/^tests\/integration\//, 'the integration suite and its helpers, which no unit test runs and CI runs whole'],
+  [/^tests\/fixtures\/smoke-site\//, 'the smoke rehearsal’s fixture site, whose scripts run in its browser, never in a unit test'],
   [/\.d\.ts$/, 'type declarations, which hold no code'],
   [/^(?:vitest\.[a-z]+\.config\.ts|eslint\.config\.js|apps\/web\/astro\.config\.mjs)$/, 'tool configuration, run by the tools'],
 ];
@@ -68,6 +69,7 @@ describe('the coverage figure', () => {
     'tests/end-to-end/site.spec.ts',
     'tests/end-to-end/playwright.config.ts',
     'tests/integration/d1.ts',
+    'tests/fixtures/smoke-site/drawn/piece.js',
     'types/globals.d.ts',
     'vitest.unit.config.ts',
   ])('leaves out %s, as named', (file) => {

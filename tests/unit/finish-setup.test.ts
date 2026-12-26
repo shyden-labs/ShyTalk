@@ -72,7 +72,12 @@ describe('finishSetup: a sign-up', () => {
     );
     if (answer instanceof Response) throw new Error(`refused ${String(answer.status)}`);
     const [guard, made] = w.batches;
-    expect(guard).toEqual([{ sql: 'UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', values: [NOW, 'th'] }]);
+    expect(guard).toEqual([
+      {
+        sql: "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL",
+        values: [NOW, 'th'],
+      },
+    ]);
     const created = made?.find(({ sql }) => sql.startsWith('INSERT INTO "user"'));
     // No name until the member chooses one: the address's local part often holds a real name.
     expect(created?.values).toEqual(['u-new', '', 'new.person@example.test', new Date(NOW).toISOString(), new Date(NOW).toISOString()]);
@@ -98,7 +103,9 @@ describe('finishSetup: a recovery', () => {
     const answer = await finishSetup(w.env, w.auth, { kind: 'recovery', userId: 'u-1', recoveryId: 3, tokenHash: 'th' }, 'passkey', NOW);
     if (answer instanceof Response) throw new Error(`refused ${String(answer.status)}`);
     const [guard, made = []] = w.batches;
-    expect(guard?.map(({ sql }) => sql)).toEqual(['UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL']);
+    expect(guard?.map(({ sql }) => sql)).toEqual([
+      "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL",
+    ]);
     const completed = made.findIndex(({ sql }) => sql.startsWith("UPDATE account_recovery SET state = 'completed'"));
     expect(made[completed]?.values).toEqual([NOW, 3]);
     expect(made[completed + 1]?.sql).toBe(AUDIT_IF_CHANGED_SQL);

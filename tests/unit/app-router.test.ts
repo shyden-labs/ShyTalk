@@ -210,6 +210,42 @@ describe('/api/app/sign-in and sign-out', () => {
     expect(await response.json()).toEqual({ error: 'bad_request' });
   });
 
+  // A passkey, an authenticator or a recovery code is only a second step (shyden-labs/ShyTalk#677 AC1): through the
+  // router, each answers 401 to a request with no first step's challenge.
+  it.each([
+    '/api/app/sign-in/totp',
+    '/api/app/sign-in/recovery-code',
+    '/api/app/passkey/sign-in/options',
+    '/api/app/passkey/sign-in/verify',
+  ])('%s answers 401 sign_in_refused with no challenge', async (path) => {
+    const request = new Request(`https://site.example.test${path}`, {
+      method: 'POST',
+      body: JSON.stringify({ email: 'm@example.test', code: '123456', response: {} }),
+      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+    });
+    const response = await handle(request, { ...ready(), TOTP_KEY: 'a-test-totp-key' });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'sign_in_refused' });
+  });
+
+  // No phone number or text message signs in or recovers (shyden-labs/ShyTalk#677 AC4): no such route answers.
+  it.each(['/api/app/sign-in/phone', '/api/app/sign-in/sms', '/api/app/phone/start', '/api/app/sms/start'])(
+    '%s is no route',
+    async (path) => {
+      const response = await handle(postTo(path, '{}'), { ...ready(), TOTP_KEY: 'a-test-totp-key' });
+      expect(response.status).toBe(404);
+    },
+  );
+
+  it('/api/app/sign-up/finish reaches the sign-up finish handler (GET answers 405)', async () => {
+    const response = await handle(
+      new Request('https://site.example.test/api/app/sign-up/finish', { headers: { [DOOR_SECRET_HEADER]: SECRET } }),
+      ready(),
+    );
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('POST');
+  });
+
   it.each([
     ['/api/app/sign-in-methods', 'GET'],
     ['/api/app/sign-in-methods/passkey/pk-1', 'DELETE'],
