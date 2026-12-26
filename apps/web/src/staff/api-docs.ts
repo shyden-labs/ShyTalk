@@ -9,7 +9,7 @@ export const SUBMIT_METHODS = ['get', 'put', 'post', 'delete', 'patch'] as const
 
 type Environment = 'dev' | 'test' | 'prod';
 
-const ENVIRONMENTS: readonly string[] = ['dev', 'test', 'prod'];
+const ENVIRONMENTS: ReadonlySet<string> = new Set(['dev', 'test', 'prod']);
 
 interface Server {
   url: string;
@@ -66,7 +66,7 @@ function withSharedParameters<S extends Spec>(spec: S): S {
 export function environmentOf(status: number, body: unknown): Environment | null {
   if (status !== 200 || typeof body !== 'object' || body === null) return null;
   const { environment } = body as { environment?: unknown };
-  return typeof environment === 'string' && ENVIRONMENTS.includes(environment) ? (environment as Environment) : null;
+  return typeof environment === 'string' && ENVIRONMENTS.has(environment) ? (environment as Environment) : null;
 }
 
 /** The spec as this page shows it, and the methods it may try, for the page at `origin` in `environment`. */
