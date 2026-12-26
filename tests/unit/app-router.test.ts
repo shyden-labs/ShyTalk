@@ -347,3 +347,35 @@ describe('json', () => {
     expect(response.headers.get('cache-control')).toBeNull();
   });
 });
+
+// The staff API (plan 6.1 Task 4, shyden-labs/ShyTalk#77 AC3) is reached under /api/staff/, only where sign-in works.
+describe('/api/staff/*', () => {
+  const staffReady = (): WebEnv => ({
+    ...env('dev'),
+    DB: {
+      prepare: () => ({ first: <T>() => Promise.resolve({ name: 'dev' } as T), bind: () => ({}) }),
+      batch: () => Promise.resolve([]),
+      exec: () => Promise.resolve({}),
+    } as D1Like,
+    SITE_ORIGIN: 'https://site.example.test',
+    BETTER_AUTH_SECRET: 'a-test-secret-that-is-long-enough-for-better-auth',
+    GOOGLE_CLIENT_IDS: 'web.apps.googleusercontent.com',
+    APPLE_AUDIENCES: 'com.shyden.shytalk',
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  });
+  const post = (path: string): Request =>
+    new Request(`https://site.example.test${path}`, { method: 'POST', headers: { [DOOR_SECRET_HEADER]: SECRET } });
+
+  it('reaches the staff API, which answers a POST to /api/staff/me with 405', async () => {
+    const response = await handle(post('/api/staff/me'), staffReady());
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET');
+  });
+
+  it('answers 503 where sign-in is not set up', async () => {
+    const response = await handle(get('/api/staff/me'), env('dev'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'sign_in_unavailable' });
+  });
+});
