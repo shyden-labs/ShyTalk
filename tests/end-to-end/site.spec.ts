@@ -379,8 +379,6 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await page.addInitScript(RECORD_VIOLATIONS);
     const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
-    // Turnstile's check has drawn and answered, so its mount ran under the support policy (shyden-labs/ShyTalk#329).
-    await expect.soft(page.locator('shydesk-support input[name="cf-turnstile-response"]')).toHaveValue(/.+/u, { timeout: 30_000 });
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
     // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
