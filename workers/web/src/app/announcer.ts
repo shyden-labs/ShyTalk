@@ -25,6 +25,20 @@ export interface LiveSocket {
   close(code?: number, reason?: string): void;
 }
 
+/** Codes the runtime refuses to send in a Close frame (Cloudflare Workers, WebSockets, `close()`). */
+const RESERVED_CLOSE_CODES = new Set([1004, 1005, 1006, 1015]);
+
+/**
+ * Completes the close a peer started on a hibernatable socket, which only the handler's reply does (Cloudflare Workers,
+ * WebSockets, "Close behavior"): the peer's own code and reason where a socket may send them, else none. Sending every
+ * code back threw an uncaught error for 1005 (no code given), 1006 (the link dropped) and the other reserved codes
+ * (shyden-labs/ShyTalk#694).
+ */
+export function replyToClose(socket: LiveSocket, code: number, reason: string): void {
+  if (code >= 1000 && code <= 4999 && !RESERVED_CLOSE_CODES.has(code)) socket.close(code, reason);
+  else socket.close();
+}
+
 /** The part of a Durable Object's state the Announcer uses: the hibernation API. */
 export interface AnnouncerState {
   acceptWebSocket(socket: LiveSocket): void;
@@ -103,7 +117,7 @@ export class Announcer {
 
   /** The hibernation API's close event: completes the close the app started. */
   webSocketClose(socket: LiveSocket, code: number, reason: string): void {
-    socket.close(code, reason);
+    replyToClose(socket, code, reason);
   }
 
   /** The hibernation API's message event: apps only listen, so a message changes nothing. */

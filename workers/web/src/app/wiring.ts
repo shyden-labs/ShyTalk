@@ -16,6 +16,8 @@ import { setupIdentity, setupIdentityByHash, type SetupDeps, type SetupEnv } fro
 import { signInAllowed, type SignInEnv } from './sign-in.ts';
 import { confirmTotp, setupTotp, signInTotp, totpGoesLive } from './totp.ts';
 import type { TotpRouteDeps } from './totp-routes.ts';
+import { firstStepDone, spendChallenge, takeChallenge } from './second-step.ts';
+import { newToken } from './email-code.ts';
 
 /** Everything sign-in needs from the Worker's environment, D1 included. */
 export type ReadyEnv = SignInEnv & SetupEnv & { DB: AuthDatabase };
@@ -92,6 +94,12 @@ export function passkeyHooksFor(ready: ReadyEnv, prepared: PreparedPasskeys): Pa
 }
 
 /** The passkey routes' dependencies. */
+/** An email code's sign-in ends as every first step does: a second step's challenge, or a session (shyden-labs/ShyTalk#677). */
+export const emailSignIn =
+  (ready: ReadyEnv, auth: ShyTalkAuth) =>
+  (user: { id: string; email: string }): Promise<Response> =>
+    firstStepDone(ready, auth, user, { method: 'email' }, Date.now(), newToken);
+
 export function passkeyRouteDeps(request: Request, ready: ReadyEnv, auth: ShyTalkAuth, prepared: PreparedPasskeys): PasskeyRouteDeps {
   return {
     auth,
@@ -103,5 +111,12 @@ export function passkeyRouteDeps(request: Request, ready: ReadyEnv, auth: ShyTal
     signedIn: (userId, sessionToken) => auditPasskeySignIn(ready, auth, userId, sessionToken),
     sessionCookie: (token) => sessionCookie(auth, token),
     undoSignUp: (userId) => undoSignUp(ready, userId),
+    secondStep: {
+      take: (challenge) => takeChallenge(ready, challenge, Date.now()),
+      spend: (challenge) => spendChallenge(ready, challenge, Date.now()),
+    },
+    endSession: async (token) => {
+      await (await auth.$context).internalAdapter.deleteSession(token);
+    },
   };
 }

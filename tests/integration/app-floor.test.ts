@@ -6,7 +6,7 @@ import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
  * The version floor on a real D1 (plan 6.1 Task 3, shyden-labs/ShyTalk#77
- * AC1-2): the table migrations/0013_app_floor.sql makes, read by the app
+ * AC1-2): the table migrations/0014_app_floor.sql makes, read by the app
  * router before any app route answers.
  */
 

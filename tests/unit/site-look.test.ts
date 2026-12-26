@@ -31,7 +31,7 @@ describe('the site look reader', () => {
  * assertions), so the one-page look tests leave them out; every other page keeps its own look test.
  */
 describe('the pages whose journey checks the look', () => {
-  it('names the home, 404, holding, closed-testing, confirm, link-expired, support and roadmap pages', () => {
+  it('names the home, 404, holding, closed-testing, confirm, link-expired, support, roadmap and sign-in pages', () => {
     expect(LOOKED_IN_THEIR_JOURNEY).toEqual([
       '/',
       '/404',
@@ -41,6 +41,7 @@ describe('the pages whose journey checks the look', () => {
       '/closed-testing/link-expired',
       '/support',
       '/roadmap',
+      '/sign-in/',
     ]);
   });
 
@@ -57,7 +58,7 @@ describe('the pages whose journey checks the look', () => {
 
   it('leaves every other page to its own look test', () => {
     expect(lookedInItsJourney('/privacy', 'en')).toBe(false);
-    expect(lookedInItsJourney('/sign-in/', 'en')).toBe(false);
+    expect(lookedInItsJourney('/recover/', 'en')).toBe(false);
     expect(lookedInItsJourney('/closed-testing/confirmed', 'en')).toBe(false);
   });
 });

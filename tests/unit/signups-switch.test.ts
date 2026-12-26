@@ -64,6 +64,7 @@ function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined
       return Promise.resolve({ ok: true, messageId: 'm-1' });
     },
     code: () => '402913',
+    signIn: () => Promise.reject(new Error('the switch signs no one in')),
     token: () => 'unused-token',
   };
   const request = new Request('https://site.example.test/api/app/email/start', {
