@@ -56,7 +56,9 @@ paths:
     post:
       tags: [sign-in]
       summary: Sign in with a Google ID token.
-      description: The body is read as JSON whatever its content type.
+      description: >-
+        The body is read as JSON whatever its content type. A first sign-in makes a member only with the current
+        `terms` while sign-ups are open (shyden-labs/ShyTalk#142); the acceptance is kept as with an emailed code.
       requestBody:
         required: true
         content:
@@ -66,11 +68,31 @@ paths:
               required: [idToken]
               properties:
                 idToken: { type: string, minLength: 1 }
+                terms:
+                  {
+                    type: string,
+                    description: "A first sign-in's accepted legal pages version; without it an unknown identity answers no_account.",
+                  }
+                locale: { $ref: '#/components/schemas/Locale' }
       responses:
         '200': { $ref: '#/components/responses/FirstStepDone' }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/SignInRefused' }
-        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '401':
+          description: The token is refused, or no member holds this identity and no terms were sent (`no_account`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [sign_in_refused, no_account] } } }
+        '403':
+          description: A ShyDesk suspension or ban blocks this member, or sign-ups are closed for a new one.
+          content:
+            application/json:
+              schema:
+                { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [member_blocked, sign_ups_closed] } } }
+        '409':
+          description: The terms named are no longer current; the app shows the new ones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: terms_changed } } }
         '429': { $ref: '#/components/responses/SlowDown' }
         '500': { $ref: '#/components/responses/SignInFailed' }
         '503':
@@ -83,7 +105,9 @@ paths:
     post:
       tags: [sign-in]
       summary: Sign in with an Apple ID token and its nonce.
-      description: The body is read as JSON whatever its content type.
+      description: >-
+        The body is read as JSON whatever its content type. A first sign-in makes a member only with the current
+        `terms` while sign-ups are open (shyden-labs/ShyTalk#142); the acceptance is kept as with an emailed code.
       requestBody:
         required: true
         content:
@@ -93,12 +117,32 @@ paths:
               required: [idToken, nonce]
               properties:
                 idToken: { type: string, minLength: 1 }
+                terms:
+                  {
+                    type: string,
+                    description: "A first sign-in's accepted legal pages version; without it an unknown identity answers no_account.",
+                  }
+                locale: { $ref: '#/components/schemas/Locale' }
                 nonce: { type: string, minLength: 1 }
       responses:
         '200': { $ref: '#/components/responses/FirstStepDone' }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/SignInRefused' }
-        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '401':
+          description: The token is refused, or no member holds this identity and no terms were sent (`no_account`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [sign_in_refused, no_account] } } }
+        '403':
+          description: A ShyDesk suspension or ban blocks this member, or sign-ups are closed for a new one.
+          content:
+            application/json:
+              schema:
+                { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [member_blocked, sign_ups_closed] } } }
+        '409':
+          description: The terms named are no longer current; the app shows the new ones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: terms_changed } } }
         '429': { $ref: '#/components/responses/SlowDown' }
         '500': { $ref: '#/components/responses/SignInFailed' }
         '503':
@@ -197,7 +241,9 @@ paths:
       summary: Email a 6-digit code to sign up, to sign in or to recover an account.
       description: >-
         Answers no sooner than 3 seconds, whether or not an account exists. An address may be sent 3 codes in 15
-        minutes and 10 in 24 hours. A sign-in to an address with no account mails a note linking sign-up instead.
+        minutes and 10 in 24 hours. A sign-in to an address with no account mails a note linking sign-up instead. A
+        sign-up names the version of the legal pages it accepted, `terms`, which must be the current one; it is kept,
+        with the page's language and the time, as the member's proof of acceptance.
       requestBody:
         required: true
         content:
@@ -209,6 +255,7 @@ paths:
                 email: { type: string, format: email }
                 purpose: { $ref: '#/components/schemas/Purpose' }
                 locale: { $ref: '#/components/schemas/Locale' }
+                terms: { type: string, description: 'Required for a sign-up: the legal pages version the page showed.' }
       responses:
         '202':
           description: The code was sent, if it could be.
@@ -222,6 +269,11 @@ paths:
                   sent: { const: true }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/SignUpsClosed' }
+        '409':
+          description: A sign-up named terms that are no longer current; the page reloads to show the new ones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: terms_changed } } }
         '429': { $ref: '#/components/responses/SlowDown' }
         '502':
           description: The mail service refused the message.
@@ -670,6 +722,35 @@ paths:
                 properties:
                   recoveryCodes: { $ref: '#/components/schemas/RecoveryCodes' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/terms-acceptances:
+    get:
+      tags: [account]
+      summary: The terms the member accepted, oldest first.
+      description: Each acceptance's time, the legal pages version and the sign-up page's language.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: The member's acceptances.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acceptances]
+                additionalProperties: false
+                properties:
+                  acceptances:
+                    type: array
+                    items:
+                      type: object
+                      required: [acceptedAt, version, locale]
+                      additionalProperties: false
+                      properties:
+                        acceptedAt: { type: string, format: date-time }
+                        version: { type: string }
+                        locale: { $ref: '#/components/schemas/Locale' }
         '401': { $ref: '#/components/responses/SignedOut' }
         '503': { $ref: '#/components/responses/SignInUnavailable' }
 

@@ -115,9 +115,27 @@ export const METHODS_ROUTES: readonly string[] = [
   '/api/app/sessions',
   '/api/app/sessions/{id}',
   '/api/app/recovery-codes',
+  '/api/app/terms-acceptances',
 ];
 
-/** `request` under `/api/app/sign-in-methods` or `/api/app/sessions`; `sessionOf` reads its session. */
+const ACCEPTANCES_SQL = 'SELECT version, locale, accepted_at FROM terms_acceptance WHERE user_id = ? ORDER BY accepted_at, id';
+
+/**
+ * The terms the member accepted, oldest first (shyden-labs/ShyTalk#142 AC3): each time, legal-pages version and the
+ * sign-up page's language, the proof UU 27/2022 Art. 24 asks a controller to be able to show.
+ */
+async function termsAcceptances(env: MethodsEnv, userId: string): Promise<Response> {
+  const { DB } = env;
+  const [answer] = await DB.batch([DB.prepare(ACCEPTANCES_SQL).bind(userId)]);
+  const acceptances = rows<{ version: string; locale: string; accepted_at: number }>(answer).map(({ version, locale, accepted_at }) => ({
+    acceptedAt: new Date(accepted_at).toISOString(),
+    version,
+    locale,
+  }));
+  return json(200, { acceptances });
+}
+
+/** `request` under `/api/app/sign-in-methods`, `/api/app/sessions`, `/api/app/recovery-codes` or `/api/app/terms-acceptances`; `sessionOf` reads its session. */
 export async function handleMethods(
   request: Request,
   env: MethodsEnv,
@@ -130,6 +148,7 @@ export async function handleMethods(
   const session = await sessionOf(request);
   if (session === null) return signedOut();
   if (area === 'recovery-codes') return newRecoveryCodes(request, env, session, parts.length);
+  if (area === 'terms-acceptances') return parts.length === 1 ? termsAcceptances(env, session.userId) : notFound();
   if (area === 'sign-in-methods') return signInMethods(env, session, parts);
   return sessions(env, session, parts);
 }
@@ -137,6 +156,7 @@ export async function handleMethods(
 /** The one HTTP method each route answers. */
 function allowedMethod(area: string | undefined, depth: number): string {
   if (area === 'recovery-codes') return 'POST';
+  if (area === 'terms-acceptances') return 'GET';
   return depth === 1 ? 'GET' : 'DELETE';
 }
 

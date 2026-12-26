@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { handleSignIn, type SignInEnv } from '../../workers/web/src/app/sign-in.ts';
 import { handleShyDeskCallback, type ShyDeskCallbackEnv } from '../../workers/web/src/moderation/callback-route.ts';
@@ -34,6 +35,7 @@ beforeAll(async () => {
   signInEnv = {
     ...settings,
     DB: local.DB,
+    SIGNUPS_OPEN: 'true',
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   };
@@ -98,7 +100,7 @@ async function signIn(email: string, sub: string) {
   const request = new Request('https://site.example.test/api/app/sign-in/google', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
-    body: JSON.stringify({ idToken: await provider.idToken({ email, sub }) }),
+    body: JSON.stringify({ terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub }) }),
   });
   const response = await handleSignIn(request, signInEnv, auth, 'google');
   return { status: response.status, body: (await response.json()) as { token?: string; userId?: string; error?: string } };

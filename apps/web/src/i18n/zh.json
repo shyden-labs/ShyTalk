@@ -86,6 +86,11 @@
   "account": {
     "signUpTitle": "加入 ShyTalk",
     "signUpIntro": "请输入您的电子邮件地址。系统会向该地址发送一个 6 位数验证码，以确认该地址属于您。",
+    "signUpNotice": "您的账户会保存您的电子邮件地址、您的登录方式，以及对该账户所做操作的记录，以便您登录并确保账户安全。",
+    "termsAgree": "接受{terms}，并确认已阅读{privacy}。",
+    "termsLink": "使用条款",
+    "privacyLink": "隐私政策",
+    "termsChanged": "自本页面打开以来，条款已更改。请重新加载页面阅读条款，然后重试。",
     "recoverTitle": "恢复您的账户",
     "recoverIntro": "如果所有登录方式都已丢失，发送到您电子邮件地址的验证码将开始恢复。24 小时后可以添加新的登录方式，在此之前可以取消恢复。",
     "emailLabel": "电子邮件地址",
