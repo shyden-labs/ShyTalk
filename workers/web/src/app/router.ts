@@ -18,7 +18,7 @@ import { handleCodeSignIn, type CodeKind } from './code-sign-in.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
 import type { PreparedPasskeys } from './passkey-hooks.ts';
-import { handleMethods } from './methods.ts';
+import { handleMethods, METHODS_ROUTES } from './methods.ts';
 import { renewSessionCookie } from './renew-session-cookie.ts';
 import { codeVerifier, passkeyHooksFor, passkeyRouteDeps, sessionReader, totpRouteDeps, type ReadyEnv } from './wiring.ts';
 
@@ -144,6 +144,15 @@ const EXACT = new Map<string, Route>([
 /** With no full D1 bound, no platform has a floor (web.ts answers 503 before that in a deployed Worker). */
 const NO_FLOORS: FloorStore = { floor: () => Promise.resolve(null) };
 const floorStore = ({ DB }: WebEnv): FloorStore => (DB !== undefined && isD1(DB) ? d1FloorStore(DB) : NO_FLOORS);
+
+/** Every path the app's API answers, each `{id}` a path parameter (shyden-labs/ShyTalk#100). */
+export const APP_API_ROUTES: readonly string[] = [
+  ...EXACT.keys(),
+  ...Object.keys(SIGN_IN),
+  ...Object.keys(CODE_SIGN_IN),
+  ...Object.keys(PASSKEY),
+  ...METHODS_ROUTES,
+];
 
 const methods = withSignIn((request, ready) => handleMethods(request, ready, sessionReader(authFor(ready))));
 
