@@ -32,7 +32,7 @@ interface Answer {
 
 const NOW = 1_800_000_000_000;
 
-function world(reply: (statement: Bound) => Partial<Answer> = () => ({})) {
+function world(reply: (statement: Bound) => Partial<Answer> = () => ({}), blocked = false, answersNothing = false) {
   const statements: Bound[] = [];
   const store: Record<string, Record<string, unknown>[]> = {
     user: [{ id: 'u-1', name: 'Member', email: 'm@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }],
@@ -50,6 +50,7 @@ function world(reply: (statement: Bound) => Partial<Answer> = () => ({})) {
       prepare: (sql: string) => ({ bind: (...values: unknown[]): Bound => ({ sql, values }) }),
       batch: (given: Bound[]) => {
         statements.push(...given);
+        if (answersNothing) return Promise.resolve([]);
         return Promise.resolve(given.map((statement) => ({ results: [], meta: { changes: 0 }, ...reply(statement) })));
       },
     },
@@ -60,7 +61,7 @@ function world(reply: (statement: Bound) => Partial<Answer> = () => ({})) {
     database: memoryAdapter(store),
     googleKeys: () => Promise.reject(new Error('unused')),
     appleKeys: () => Promise.reject(new Error('unused')),
-    blocked: () => Promise.resolve(false),
+    blocked: () => Promise.resolve(blocked),
   });
   return { env, auth, store, statements };
 }
@@ -125,6 +126,10 @@ describe('takeChallenge', () => {
     expect(await takeChallenge(live(NOW - 1).env, 'a-challenge-token', NOW)).toBeNull();
   });
 
+  it('is null when the database answers nothing for its lookup', async () => {
+    expect(await takeChallenge(world(undefined, false, true).env, 'a-challenge-token', NOW)).toBeNull();
+  });
+
   it('is null for an unknown or used challenge', async () => {
     expect(await takeChallenge(world().env, 'a-challenge-token', NOW)).toBeNull();
   });
@@ -160,6 +165,24 @@ describe('firstStepDone', () => {
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ secondStep: { challenge: 'a-challenge-token', methods: ['totp', 'recovery-code'] } });
     expect(store['session']).toHaveLength(0);
+  });
+
+  it('answers 403 member_blocked to a member a ShyDesk punishment blocks, making no session', async () => {
+    const blockedWorld = world(
+      (statement) => (statement.sql.includes('recovery_code') ? { results: [{ passkeys: 0, totps: 0, codes: 0 }] } : {}),
+      true,
+    );
+    const answer = await firstStepDone(
+      blockedWorld.env,
+      blockedWorld.auth,
+      { id: 'u-1', email: 'm@example.test' },
+      { method: 'email' },
+      NOW,
+      () => 'unused',
+    );
+    expect(answer.status).toBe(403);
+    expect(await answer.json()).toEqual({ error: 'member_blocked' });
+    expect(blockedWorld.store['session']).toHaveLength(0);
   });
 
   it('starts a session when the member holds none', async () => {

@@ -30,6 +30,8 @@ function world(
     blockCheckFails?: boolean;
     /** The member and address the live challenge names; null when no challenge is live. */
     challenge?: { user_id: string; email: string } | null;
+    /** Another answer spends the challenge between this one's lookup and its spend. */
+    spentMeanwhile?: boolean;
   } = {},
 ) {
   const keys = { account: [] as string[], address: [] as string[] };
@@ -58,7 +60,7 @@ function world(
             return Promise.resolve([{ results: row, meta: { changes: 0 } }]);
           }
           challenge.spent += 1;
-          return Promise.resolve([{ results: [], meta: { changes: challenge.spent === 1 ? 1 : 0 } }]);
+          return Promise.resolve([{ results: [], meta: { changes: challenge.spent === 1 && options.spentMeanwhile !== true ? 1 : 0 } }]);
         }
         if (options.auditFails === true) return Promise.reject(new Error('D1 is down'));
         audits.push(...statements);
@@ -315,6 +317,30 @@ describe('POST /api/app/sign-in/totp and /sign-in/recovery-code', () => {
     expect(w.challenge.spent).toBe(1);
     expect((await send()).status).toBe(401);
     expect(w.store['session']).toHaveLength(1);
+  });
+
+  it('answers 401 when another answer spent the challenge between lookup and spend, making no session', async () => {
+    const w = world({ spentMeanwhile: true });
+    const response = await handleCodeSignIn(
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-1' }),
+    );
+    expect(response.status).toBe(401);
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it('answers 401 to a challenge whose address is no address, asking no code', async () => {
+    const w = world({ challenge: { user_id: 'u-1', email: 'nobody' } });
+    let asked = false;
+    const response = await handleCodeSignIn(post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }), w.env, w.auth, 'totp', () => {
+      asked = true;
+      return Promise.resolve({ userId: 'u-1' });
+    });
+    expect(response.status).toBe(401);
+    expect(asked).toBe(false);
   });
 
   it('answers 405 to anything but POST', async () => {

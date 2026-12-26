@@ -13,15 +13,22 @@ import { d1UiStore, handleUi } from './ui.ts';
 import { emailDeps, handleEmailStart, handleEmailVerify } from './email-routes.ts';
 import { handleRecoveryCancel, handleRecoveryPending } from './recovery.ts';
 import { handleCodeSignIn, type CodeKind } from './code-sign-in.ts';
-import { newToken } from './email-code.ts';
-import { firstStepDone } from './second-step.ts';
 import { handleSignUpFinish } from './sign-up-finish.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
 import type { PreparedPasskeys } from './passkey-hooks.ts';
 import { handleMethods } from './methods.ts';
 import { renewSessionCookie } from './renew-session-cookie.ts';
-import { SETUP_DEPS, codeVerifier, passkeyHooksFor, passkeyRouteDeps, sessionReader, totpRouteDeps, type ReadyEnv } from './wiring.ts';
+import {
+  SETUP_DEPS,
+  codeVerifier,
+  emailSignIn,
+  passkeyHooksFor,
+  passkeyRouteDeps,
+  sessionReader,
+  totpRouteDeps,
+  type ReadyEnv,
+} from './wiring.ts';
 
 export const APP_API_PREFIX = '/api/app/';
 
@@ -109,10 +116,7 @@ const withSignIn =
 function emailRoute(handler: typeof handleEmailStart | typeof handleEmailVerify): Route {
   return withSignIn((request, ready, env) => {
     const emailEnv = { ...env, ...ready };
-    // An email code's sign-in ends as every first step does (shyden-labs/ShyTalk#677).
-    const signIn = (user: { id: string; email: string }) =>
-      firstStepDone(ready, authFor(ready), user, { method: 'email' }, Date.now(), newToken);
-    return handler(request, emailEnv, emailDeps(emailEnv, signIn));
+    return handler(request, emailEnv, emailDeps(emailEnv, emailSignIn(ready, authFor(ready))));
   });
 }
 

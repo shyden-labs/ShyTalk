@@ -24,6 +24,10 @@ interface Rows {
   /** Rows the token's spend changes: 0 when another request spent it first. */
   spent?: number;
   signUpsOpen?: boolean;
+  /** The batch making the member fails. */
+  insertFails?: boolean;
+  /** A ShyDesk punishment blocks the new member. */
+  blocked?: boolean;
 }
 
 const LIVE = { purpose: 'sign-up', user_id: null, email: EMAIL, expires_at: NOW + 60_000, used_at: null };
@@ -51,6 +55,8 @@ function world(rows: Rows = {}) {
     DB: {
       prepare: (sql: string) => ({ bind: (...values: unknown[]): Bound => ({ sql, values }) }),
       batch: (given: Bound[]) => {
+        if (rows.insertFails === true && given.some(({ sql }) => sql.startsWith('INSERT INTO "user"')))
+          return Promise.reject(new Error('D1 is down'));
         statements.push(...given);
         return Promise.resolve(given.map(answer));
       },
@@ -62,7 +68,7 @@ function world(rows: Rows = {}) {
     database: memoryAdapter(store),
     googleKeys: () => Promise.reject(new Error('unused')),
     appleKeys: () => Promise.reject(new Error('unused')),
-    blocked: () => Promise.resolve(false),
+    blocked: () => Promise.resolve(rows.blocked === true),
   });
   return { env, auth, store, statements };
 }
@@ -147,6 +153,37 @@ describe('POST /api/app/sign-up/finish', () => {
     expect(answer.status).toBe(409);
     expect(await answer.json()).toEqual({ error: 'signed_in' });
     expect(w.statements.some(({ sql }) => sql.startsWith('INSERT INTO "user"'))).toBe(false);
+  });
+
+  it('answers 401 to a signed-in caller sending no token: there is no sign-up to finish', async () => {
+    const w = world();
+    w.store['user']?.push({
+      id: 'u-in',
+      name: 'In',
+      email: 'in@example.test',
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const { token } = await (await w.auth.$context).internalAdapter.createSession('u-in');
+    const answer = await handleSignUpFinish(finish({}, { authorization: `Bearer ${token}` }), w.env, w.auth, DEPS);
+    expect(answer.status).toBe(401);
+    expect(w.statements.some(({ sql }) => sql.startsWith('UPDATE one_time_token SET used_at'))).toBe(false);
+  });
+
+  it('answers 500 setup_failed when the member cannot be written, starting no session', async () => {
+    const w = world({ insertFails: true });
+    const answer = await handleSignUpFinish(finish({ signUpToken: 'sign-up-token' }), w.env, w.auth, DEPS);
+    expect(answer.status).toBe(500);
+    expect(await answer.json()).toEqual({ error: 'setup_failed' });
+    expect(w.store['session']).toHaveLength(0);
+  });
+
+  it('answers 403 member_blocked when a ShyDesk punishment blocks the new member, starting no session', async () => {
+    const w = world({ blocked: true });
+    const answer = await handleSignUpFinish(finish({ signUpToken: 'sign-up-token' }), w.env, w.auth, DEPS);
+    expect(answer.status).toBe(403);
+    expect(w.store['session']).toHaveLength(0);
   });
 
   it('answers 405 to anything but POST', async () => {

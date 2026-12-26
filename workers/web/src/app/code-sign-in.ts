@@ -93,7 +93,9 @@ export async function handleCodeSignIn(
   if (!(await signInAllowed(env, request, challenge?.email ?? null))) return json(429, { error: 'slow_down' });
   if (challenge === null) return refused();
 
-  const verified = await verify(normaliseAddress(challenge.email) ?? challenge.email, code, at);
+  const email = normaliseAddress(challenge.email);
+  if (email === null) return refused();
+  const verified = await verify(email, code, at);
   if (verified?.userId !== challenge.userId) return refused();
   if (!(await spendChallenge(env, body?.['challenge'] as string, at))) return refused();
 
