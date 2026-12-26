@@ -1,4 +1,5 @@
 import { SITE_LOOK } from '../support/site-look.ts';
+import { FIELD_COLOURS } from '../support/control-contrast.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
@@ -282,6 +283,22 @@ describe('safariPage: reading the page', () => {
     const fake = appium({}, [look]);
     await expect(safariPage(fake.call, 's1', BASE).siteLook()).resolves.toEqual(look);
     expect(lastScript(fake).script).toBe(`return (${SITE_LOOK})();`);
+  });
+
+  it("reads each form field's colours with the shared in-page probe, and answers what it found (shyden-labs/ShyTalk#557)", async () => {
+    const fields = [
+      {
+        name: 'input#email',
+        shown: true,
+        fill: 'rgb(255, 255, 255)',
+        border: 'rgb(118, 118, 118)',
+        borderWidth: 1,
+        surround: 'rgb(22, 18, 58)',
+      },
+    ];
+    const fake = appium({}, [fields]);
+    await expect(safariPage(fake.call, 's1', BASE).fieldColours()).resolves.toEqual(fields);
+    expect(lastScript(fake).script).toBe(`return (${FIELD_COLOURS})();`);
   });
 
   it.each(['light', 'dark'] as const)(
