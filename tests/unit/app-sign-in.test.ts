@@ -264,7 +264,8 @@ describe('POST /api/app/sign-in/google', () => {
   });
 
   it('a failing audit write leaves no session and answers 500', async () => {
-    w.setAuditFails(true);
+    // The session.start row alone fails: a new member's acceptance failing is its own test (#142).
+    w.setAuditFailsOn(['session.start']);
     const response = await google(w, await idToken());
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'sign_in_failed' });
