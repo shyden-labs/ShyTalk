@@ -4,13 +4,21 @@
  * samples each field's colours in the page and `weakFields` judges them here.
  */
 import { describe, expect, it } from 'vitest';
-import { weakFields, type FieldSample } from '../support/control-contrast.ts';
+import { fieldFindings, weakFields, type FieldSample } from '../support/control-contrast.ts';
 
 const WHITE = 'rgb(255, 255, 255)';
 const NAVY = 'rgb(22, 18, 58)';
 
 function field(overrides: Partial<FieldSample>): FieldSample {
-  return { name: 'input#email', fill: 'rgba(0, 0, 0, 0)', border: 'rgb(0, 0, 0)', borderWidth: 0, surround: WHITE, ...overrides };
+  return {
+    name: 'input#email',
+    shown: true,
+    fill: 'rgba(0, 0, 0, 0)',
+    border: 'rgb(0, 0, 0)',
+    borderWidth: 0,
+    surround: WHITE,
+    ...overrides,
+  };
 }
 
 describe('weakFields', () => {
@@ -52,9 +60,32 @@ describe('weakFields', () => {
 
   it('refuses a colour it cannot read, naming the field, rather than passing it', () => {
     expect(() => weakFields([field({ fill: 'color(srgb 0 0 0)' })])).toThrow('input#email: unreadable colour "color(srgb 0 0 0)"');
+    expect(() => weakFields([field({ border: 'rgb(none 0 0)' })])).toThrow('input#email: unreadable colour "rgb(none 0 0)"');
+    expect(() => weakFields([field({ surround: 'rgb(1, 2, 3, 0.5, 9)' })])).toThrow(
+      'input#email: unreadable colour "rgb(1, 2, 3, 0.5, 9)"',
+    );
+    expect(() => weakFields([field({ fill: 'rgb(1, 2)' })])).toThrow('input#email: unreadable colour "rgb(1, 2)"');
   });
 
   it('finds nothing weak on a page with no fields', () => {
     expect(weakFields([])).toEqual([]);
+  });
+
+  it('leaves out a field the page does not show', () => {
+    expect(weakFields([field({ shown: false })])).toEqual([]);
+  });
+});
+
+describe('fieldFindings', () => {
+  it('finds nothing when every field the page holds was sampled and each edge reaches 3:1', () => {
+    expect(fieldFindings([field({ fill: NAVY }), field({ name: 'input#name', shown: false })], 2)).toEqual([]);
+  });
+
+  it('names a probe that sampled fewer fields than the page holds, so a silent probe never passes', () => {
+    expect(fieldFindings([], 2)).toEqual(['sampled 0 of the 2 fields the page holds']);
+  });
+
+  it('names a count that differs and every weak field together', () => {
+    expect(fieldFindings([field({})], 3)).toEqual(['sampled 1 of the 3 fields the page holds', 'input#email: 1.00:1, under 3:1']);
   });
 });

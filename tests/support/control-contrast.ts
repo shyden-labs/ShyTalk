@@ -11,6 +11,8 @@
 export interface FieldSample {
   /** The field, as `tag#id`, `tag[name=...]` or the tag alone. */
   name: string;
+  /** Whether the page shows it (a box with width and height, not `visibility: hidden`); a hidden field is not judged. */
+  shown: boolean;
   /** Its computed background colour. */
   fill: string;
   /** The colour of its widest border side. */
@@ -43,7 +45,7 @@ export const FIELD_COLOURS = `() => {
   const skipped = new Set(['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image']);
   return [...document.querySelectorAll('input, select, textarea')]
     .filter((element) => !(element.tagName === 'INPUT' && skipped.has(element.type)))
-    .filter((element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')
+    .filter((element) => (({ width, height }) => width > 0 && height > 0)(element.getBoundingClientRect()) && getComputedStyle(element).visibility !== 'hidden')
     .map((element) => {
       const style = getComputedStyle(element);
       const sides = ['Top', 'Right', 'Bottom', 'Left']
@@ -99,6 +101,11 @@ function edgeRatio(sample: FieldSample): number {
 }
 
 /** Every field whose edge is under 3:1, in page order, each with its ratio. */
+/** A stub until the count is written: it checks nothing. */
+export function fieldFindings(samples: readonly FieldSample[], held: number): string[] {
+  return weakFields(samples).slice(held);
+}
+
 export function weakFields(samples: readonly FieldSample[]): string[] {
   return samples.flatMap((sample) => {
     const measured = edgeRatio(sample);
