@@ -200,7 +200,12 @@ function routeAppApi(request: Request, env: WebEnv): Promise<Response> {
   const { pathname } = new URL(request.url);
   const exact = EXACT.get(pathname);
   if (exact !== undefined) return exact(request, env);
-  if (isUnder(pathname, 'sign-in-methods') || isUnder(pathname, 'sessions') || isUnder(pathname, 'recovery-codes')) {
+  if (
+    isUnder(pathname, 'sign-in-methods') ||
+    isUnder(pathname, 'sessions') ||
+    isUnder(pathname, 'recovery-codes') ||
+    isUnder(pathname, 'terms-acceptances')
+  ) {
     return methods(request, env);
   }
   const passkeyOperation = PASSKEY[pathname];

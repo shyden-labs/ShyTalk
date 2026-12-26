@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { signUpsOpen } from '../../workers/web/src/app/signups.ts';
 import { handleEmailStart, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
 import { setupIdentityByHash, type SetupEnv } from '../../workers/web/src/app/setup-identity.ts';
@@ -33,7 +34,19 @@ function database(userId?: string) {
           if (sql.startsWith('SELECT purpose'))
             return {
               meta: { changes: 0 },
-              results: [{ purpose: 'sign-up', user_id: null, email: 'new@example.test', expires_at: NOW + 60_000, used_at: null }],
+              results: [
+                {
+                  purpose: 'sign-up',
+                  user_id: null,
+                  email: 'new@example.test',
+                  expires_at: NOW + 60_000,
+                  used_at: null,
+                  // The terms its code carried (shyden-labs/ShyTalk#142).
+                  terms_version: LEGAL_VERSION,
+                  terms_locale: 'en',
+                  terms_at: NOW - 1_000,
+                },
+              ],
             };
           if (sql.startsWith('SELECT id, completes_at')) return { meta: { changes: 0 }, results: [{ id: 7, completes_at: NOW - 1 }] };
           if (sql.startsWith('SELECT user_id FROM one_time_token')) return { meta: { changes: 0 }, results: [{ user_id: 'u-new' }] };
@@ -70,7 +83,7 @@ function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined
   const request = new Request('https://site.example.test/api/app/email/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'new@example.test', purpose, locale: 'en' }),
+    body: JSON.stringify({ email: 'new@example.test', purpose, locale: 'en', ...(purpose === 'sign-up' ? { terms: LEGAL_VERSION } : {}) }),
   });
   return { answer: handleEmailStart(request, env, deps), mails, statements };
 }
@@ -129,6 +142,7 @@ describe('finishing a sign-up', () => {
       userId: 'u-new',
       email: 'new@example.test',
       tokenHash: 'a-hash',
+      terms: { version: LEGAL_VERSION, locale: 'en', at: NOW - 1_000 },
     });
   });
 });
@@ -138,6 +152,8 @@ describe('startMessage', () => {
     [202, 'sent'],
     [400, 'invalid'],
     [403, 'signUpsClosed'],
+    // The terms changed since the page opened (shyden-labs/ShyTalk#142): the member reloads to read them.
+    [409, 'termsChanged'],
     [429, 'tooMany'],
     [500, 'sendFailed'],
   ] as const)('answers %i with %s', (status, message) => {

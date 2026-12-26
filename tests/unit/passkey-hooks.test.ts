@@ -10,7 +10,13 @@ import type { SetupIdentity } from '../../workers/web/src/app/setup-identity.ts'
  * prepareSetup are stood in; each has its own tests.
  */
 
-const SIGN_UP: SetupIdentity = { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: 'h-1' };
+const SIGN_UP: SetupIdentity = {
+  kind: 'sign-up',
+  userId: 'u-new',
+  email: 'new@example.test',
+  tokenHash: 'h-1',
+  terms: { version: '2026-12-27', locale: 'en', at: 1 },
+};
 const RECOVERY: SetupIdentity = { kind: 'recovery', userId: 'u-1', recoveryId: 3, tokenHash: 'h-2' };
 
 function setting(

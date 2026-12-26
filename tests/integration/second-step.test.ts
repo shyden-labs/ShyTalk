@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createOTP } from '@better-auth/utils/otp';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { handleSignIn } from '../../workers/web/src/app/sign-in.ts';
@@ -107,7 +108,7 @@ describe('the second step on D1', () => {
   it('a Google sign-in for a member holding an authenticator answers a challenge and leaves no session; the code with it starts one session once; the challenge then refuses', async () => {
     const email = 'second-step-google@example.test';
     const first = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email, sub: 'g-677' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-677' }) }),
       env,
       auth,
       'google',
@@ -117,7 +118,7 @@ describe('the second step on D1', () => {
     await local.DB.prepare('DELETE FROM session WHERE userId = ?').bind(userId).run();
 
     const again = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email, sub: 'g-677' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-677' }) }),
       env,
       auth,
       'google',

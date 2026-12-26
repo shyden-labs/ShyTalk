@@ -12,7 +12,7 @@ import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/suppo
 import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { wantedFacts } from '../support/holding-facts.ts';
-import { legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
+import { legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, wantedPreview } from '../support/link-preview.ts';
 import { MILESTONES, boardDelivery, type RoadmapFacts } from '../support/roadmap-page.ts';
@@ -142,7 +142,11 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
   let marked = false;
   // The phone's appearance (shyden-labs/ShyTalk#364): what the drawing check then reads it in.
   let scheme = 'light';
+  // The sign-up page (shyden-labs/ShyTalk#142): one terms box, unticked until tapped, and the browser's own check
+  // stopping the form while it is; this Safari sends no code, so no answer or code step shows.
+  let termsTicked = false;
   const onRoadmap = (): boolean => visited.at(-1)?.endsWith('/roadmap') === true;
+  const onSignUp = (): boolean => /\/sign-up\/?$/.test(visited.at(-1) ?? '');
   return {
     visited,
     appearances,
@@ -152,6 +156,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       panelOpen = false;
       marked = false;
       picked = null;
+      termsTicked = false;
       return Promise.resolve(path.endsWith('/no-such-page') ? 404 : 200);
     },
     freshStart: () => Promise.resolve(),
@@ -192,16 +197,22 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
                         ? `${SHYDESK}/embed.js`
                         : selector === ROADMAP_BUTTON && name === 'aria-expanded'
                           ? String(panelOpen)
-                          : null,
+                          : selector === '#terms-link' && name === 'href'
+                            ? legalPath(locale, 'terms')
+                            : selector === '#privacy-link' && name === 'href'
+                              ? legalPath(locale, 'privacy')
+                              : null,
       ),
     isVisible: (selector) => {
       // The sign-in page as it should be (shyden-labs/ShyTalk#677): the second step stays hidden until the first is done.
       if ((visited.at(-1) ?? '').includes('/sign-in') && SECOND_STEP_ONLY.includes(selector)) return Promise.resolve(false);
+      if (onSignUp() && (selector === '#email-answer' || selector === '#code-form')) return Promise.resolve(false);
       return Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])');
     },
     text: (selector) => {
       const at = visited.at(-1) ?? '';
       if (selector === 'footer a[data-support]') return Promise.resolve(t(locale, 'footer.contact'));
+      if (selector === '[data-testid="sign-up-notice"]') return Promise.resolve(t(locale, 'account.signUpNotice'));
       if (onRoadmap()) {
         const roadmapText = ROADMAP_TEXT[selector];
         if (roadmapText !== undefined) return Promise.resolve(roadmapText(locale));
@@ -228,6 +239,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     roadmapDrawing: () => Promise.resolve({ scheme, covered: [], seeThrough: [], lowContrast: [] }),
     menuLive: () => Promise.resolve(wantedLive(locale, 420, menuOpen)),
     tap: (selector) => {
+      if (selector === '#terms-accept' && onSignUp()) termsTicked = !termsTicked;
       if (selector === 'a.roadmap-link') {
         picked = { path: localePath(locale, '/roadmap'), lang: langTag(locale) };
       } else if (selector === ROADMAP_BUTTON) {
@@ -264,13 +276,19 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       Promise.resolve(
         selector === ROADMAP_BUTTON && onRoadmap()
           ? MILESTONES
-          : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
-              // The support and appeal pages hold one line above the form, the ticket page none (shyden-labs/ShyTalk#668).
-              (selector === '[data-line]' && /\/(support|appeal)$/.test(visited.at(-1)?.split('#')[0] ?? '')) ||
-              (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
-              (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
+          : onSignUp() && selector.startsWith('#email-flow input[type="checkbox"]')
             ? 1
-            : 0,
+            : onSignUp() && selector === '#terms-accept:checked'
+              ? Number(termsTicked)
+              : onSignUp() && selector === '#terms-accept:invalid'
+                ? Number(!termsTicked)
+                : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
+                    // The support and appeal pages hold one line above the form, the ticket page none (shyden-labs/ShyTalk#668).
+                    (selector === '[data-line]' && /\/(support|appeal)$/.test(visited.at(-1)?.split('#')[0] ?? '')) ||
+                    (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
+                    (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
+                  ? 1
+                  : 0,
       ),
     axeViolations: () => Promise.resolve([]),
     siteLook: () => Promise.resolve(BRAND_LOOK),
@@ -296,7 +314,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
   // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
-  'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
+  'the home page answers 200': { en: 65, id: 65, th: 68, vi: 68, 'zh-Hans': 68 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   // One fewer (shyden-labs/ShyTalk#668): one line above the form, not two; counted, to be confirmed on CI's e2e-totals.
@@ -337,6 +355,9 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // The sign-in page's first step (shyden-labs/ShyTalk#677 AC5): its Playwright twin's 5 checks, its look and axe in
   // light and dark (4) and no CSP refusal (1); counted, to be confirmed on CI's e2e-totals.
   'the sign-in page asks for the address and a mailed code first': { en: 10, id: 10, th: 10, vi: 10, 'zh-Hans': 10 },
+  // The sign-up page's notice and terms box (shyden-labs/ShyTalk#142): its Playwright twin's 15 checks, its look and axe in
+  // both modes included; to be confirmed on CI's e2e-totals.
+  'the sign-up page says what an account keeps and asks for the terms': { en: 15, id: 15, th: 15, vi: 15, 'zh-Hans': 15 },
 };
 
 describe('the iPhone cases', () => {
@@ -1255,6 +1276,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     expect(steps).toEqual([
       'goto /sign-up',
       `type #email-address ${address}`,
+      'tap #terms-accept',
       'tap #email-submit',
       `wait #email-answer ${t('en', 'account.sent')}`,
       'type #email-code 111111',
@@ -1350,8 +1372,9 @@ describe('the iPhone recovery pages', () => {
       'tap #cancel-button',
       `wait #cancel-answer ${t('en', 'account.cancelled')}`,
     ]);
-    // Its twin on CI runs 5: 4 (shyden-labs/ShyTalk#180 AC7) and the form showing before it is typed in (#213).
-    expect(check.count).toBe(5);
+    // Its twin on CI runs 6: 4 (shyden-labs/ShyTalk#180 AC7), the form showing before it is typed in (#213) and no terms
+    // box on a recovery (#142).
+    expect(check.count).toBe(6);
   });
 
   it('waits for the recovery form, which shows once the page has asked whether it is signed in (#213)', async () => {
@@ -1444,8 +1467,8 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    // 67 with the home page's look in both modes (shyden-labs/ShyTalk#586).
-    expect(check.count).toBe(67);
+    // 68 with the home page's look in both modes (shyden-labs/ShyTalk#586) and the acceptance line on the privacy page (#142).
+    expect(check.count).toBe(68);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {

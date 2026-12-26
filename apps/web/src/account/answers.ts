@@ -51,6 +51,8 @@ export function sessionState(status: number): 'signedIn' | 'signedOut' | 'failed
 }
 
 /** What the sign-up and recovery pages say for an email/start answer: a 403 means new sign-ups are closed (#314). */
-export function startMessage(status: number): ApplyMessage | 'signUpsClosed' {
+export function startMessage(status: number): ApplyMessage | 'signUpsClosed' | 'termsChanged' {
+  // 409: the terms changed since the page opened (shyden-labs/ShyTalk#142); the member reloads to read them.
+  if (status === 409) return 'termsChanged';
   return status === 403 ? 'signUpsClosed' : applyMessage(status);
 }

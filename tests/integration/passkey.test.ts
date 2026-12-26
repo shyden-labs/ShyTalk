@@ -113,8 +113,11 @@ const cookiesFrom = (response: Response): string =>
 
 describe('a passkey on D1', () => {
   it('signs up with #133 token and a passkey, refuses a second registration with the spent token, then signs in with the passkey, and refuses the passkey and a recovery code once a suspension blocks the member', async () => {
-    await local.DB.prepare("INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, 'sign-up', NULL, ?, ?)")
-      .bind(await tokenHash('d1-sign-up'), 'passkey-person@example.test', Date.now() + 600_000)
+    // A sign-up token carries the terms its code held (shyden-labs/ShyTalk#142).
+    await local.DB.prepare(
+      "INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at, terms_version, terms_locale, terms_at) VALUES (?, 'sign-up', NULL, ?, ?, '2026-12-27', 'en', ?)",
+    )
+      .bind(await tokenHash('d1-sign-up'), 'passkey-person@example.test', Date.now() + 600_000, Date.now())
       .run();
 
     const options = await call('register/options', { token: 'd1-sign-up' });

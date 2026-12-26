@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import { localePath, t, type Locale } from '../i18n/t.ts';
+import { LEGAL_VERSION, legalPath } from '../legal/legal.ts';
 
 /**
  * Joining and recovering (plan 6 Task 6 and plan 7 Task 7,
@@ -16,7 +17,31 @@ interface Props {
 const { locale, purpose } = Astro.props;
 const line = (key: string): string => t(locale, `account.${key}`);
 const title = line(purpose === 'sign-up' ? 'signUpTitle' : 'recoverTitle');
-const messages = ['sent', 'invalid', 'tooMany', 'sendFailed', 'codeRefused', 'failed', 'signUpConfirmed', 'recoveryStarted', 'passkeyFailed', 'signUpsClosed'];
+const messages = [
+  'sent',
+  'invalid',
+  'tooMany',
+  'sendFailed',
+  'codeRefused',
+  'failed',
+  'signUpConfirmed',
+  'recoveryStarted',
+  'passkeyFailed',
+  'signUpsClosed',
+  'termsChanged',
+];
+/**
+ * The terms line (shyden-labs/ShyTalk#142), split on its `{terms}` and `{privacy}` slots so each becomes a link and no
+ * translation holds markup; a language may put the slots in either order.
+ */
+const LINKS = { terms: { id: 'terms-link', key: 'termsLink' }, privacy: { id: 'privacy-link', key: 'privacyLink' } } as const;
+const termsParts = line('termsAgree')
+  .split(/(\{terms\}|\{privacy\})/)
+  .filter((part) => part !== '')
+  .map((part) => {
+    const slot = part === '{terms}' ? 'terms' : part === '{privacy}' ? 'privacy' : null;
+    return slot === null ? { text: part } : { text: line(LINKS[slot].key), id: LINKS[slot].id, href: legalPath(locale, slot) };
+  });
 const data = Object.fromEntries(messages.map((key) => [`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, line(key)]));
 ---
 
@@ -24,16 +49,43 @@ const data = Object.fromEntries(messages.map((key) => [`data-${key.replace(/[A-Z
   <h1>{title}</h1>
   <p>{line(purpose === 'sign-up' ? 'signUpIntro' : 'recoverIntro')}</p>
   <noscript><p>{line('noScript')}</p></noscript>
-  <div id="email-flow" data-locale={locale} data-purpose={purpose} data-account={localePath(locale, '/account/')} {...data}>
+  <div
+    id="email-flow"
+    data-locale={locale}
+    data-purpose={purpose}
+    data-account={localePath(locale, '/account/')}
+    data-terms={purpose === 'sign-up' ? LEGAL_VERSION : undefined}
+    {...data}
+  >
     <section id="signed-in-first" hidden>
       <p data-testid="signed-in">{line('signedInFirst')}</p>
       <p><button id="signed-in-sign-out" type="button">{line('signOut')}</button></p>
     </section>
     <form id="email-form" hidden>
+      {purpose === 'sign-up' && <p data-testid="sign-up-notice">{line('signUpNotice')}</p>}
       <p>
         <label for="email-address">{line('emailLabel')}</label>
         <input id="email-address" name="email" type="email" autocomplete="email" required />
       </p>
+      {
+        // Joining accepts the terms by an explicit act, never pre-ticked (shyden-labs/ShyTalk#142 AC1, AC4).
+        purpose === 'sign-up' && (
+          <p>
+            <input id="terms-accept" name="terms" type="checkbox" required />
+            <label for="terms-accept">
+              {termsParts.map((part) =>
+                'href' in part ? (
+                  <a id={part.id} href={part.href}>
+                    {part.text}
+                  </a>
+                ) : (
+                  part.text
+                ),
+              )}
+            </label>
+          </p>
+        )
+      }
       <p><button id="email-submit" type="submit">{line('sendCode')}</button></p>
     </form>
     <form id="code-form" hidden>
@@ -187,7 +239,9 @@ const data = Object.fromEntries(messages.map((key) => [`data-${key.replace(/[A-Z
 
     emailForm.addEventListener('submit', (event) => {
       event.preventDefault();
-      void call('email/start', { email: field(emailForm, 'email'), purpose, locale: root.dataset['locale'] }).then(({ status }) => {
+      const terms = root.dataset['terms'];
+      const body = { email: field(emailForm, 'email'), purpose, locale: root.dataset['locale'], ...(terms === undefined ? {} : { terms }) };
+      void call('email/start', body).then(({ status }) => {
         say(startMessage(status));
         if (status === 202) codeForm.hidden = false;
       });
