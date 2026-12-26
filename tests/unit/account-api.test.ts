@@ -46,6 +46,32 @@ describe('call', () => {
     });
   });
 
+  it('reaches the staff API when named (#77 AC4)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"platform":"ios","version":"1.2.0"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(call('floor', { platform: 'ios', version: '1.2.0' }, 'POST', 'staff')).resolves.toEqual({
+      status: 200,
+      body: { platform: 'ios', version: '1.2.0' },
+    });
+    expect(fetchMock).toHaveBeenCalledWith('/api/staff/floor', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'X-ShyTalk-Platform': 'web' },
+      body: '{"platform":"ios","version":"1.2.0"}',
+    });
+  });
+
+  it('reads from the staff API with a GET', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"permissions":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await call('me', undefined, 'GET', 'staff');
+    expect(fetchMock).toHaveBeenCalledWith('/api/staff/me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-ShyTalk-Platform': 'web' },
+    });
+  });
+
   it('answers a body that is not JSON as null', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 405 })));
     await expect(call('sign-out', {})).resolves.toEqual({ status: 405, body: null });

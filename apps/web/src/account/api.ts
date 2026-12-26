@@ -12,14 +12,17 @@ export interface Answer {
   body: unknown;
 }
 
-export async function call(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST'): Promise<Answer> {
+/** `app` is the member API; `staff` the staff API (plan 6.1 Task 4, #77), which the same site session reaches. */
+export type Api = 'app' | 'staff';
+
+export async function call(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST', api: Api = 'app'): Promise<Answer> {
   const init: RequestInit =
     method === 'POST'
       ? { method, credentials: 'same-origin', headers: { 'content-type': 'application/json', ...PLATFORM }, body: JSON.stringify(body) }
       : { method, credentials: 'same-origin', headers: PLATFORM };
   let response: Response;
   try {
-    response = await fetch(`/api/app/${path}`, init);
+    response = await fetch(`/api/${api}/${path}`, init);
   } catch {
     return { status: 0, body: null };
   }
