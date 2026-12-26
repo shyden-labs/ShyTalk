@@ -152,6 +152,8 @@ describe('startMessage', () => {
     [202, 'sent'],
     [400, 'invalid'],
     [403, 'signUpsClosed'],
+    // The terms changed since the page opened (shyden-labs/ShyTalk#142): the member reloads to read them.
+    [409, 'termsChanged'],
     [429, 'tooMany'],
     [500, 'sendFailed'],
   ] as const)('answers %i with %s', (status, message) => {

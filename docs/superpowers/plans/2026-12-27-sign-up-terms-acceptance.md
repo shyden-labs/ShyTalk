@@ -161,3 +161,27 @@ creation (`memberStatements`) writes a `terms_acceptance` row; `GET /api/app/ter
 - [ ] **Step 3:** Green on CI by name in all four browsers; light and dark axe on the step pass (the journey's axe
   check covers the email step too: add it there if it only runs after the code).
 - [ ] **Step 4:** Commit; open the PR (`Refs #142`); tick ACs with evidence after merge.
+
+### Task 6: Google and Apple sign-up accept the terms too
+
+Found by the security review of e0219fa: Better Auth's id-token sign-in makes a member for an unknown identity
+(implicit sign-up), with no terms and without the sign-up switch (#314).
+
+**Files:**
+- Modify: `workers/web/src/auth/better-auth.ts` (`disableImplicitSignUp: true` on `google` and `apple`)
+- Modify: `workers/web/src/app/sign-in.ts` (body's optional `terms`; `requestSignUp`; the acceptance rows)
+- Modify: `docs/api/openapi.yaml` (`terms` on both sign-in bodies; 403 closed, 409 terms_changed, the no-account answer)
+- Test: `tests/unit/sign-in.test.ts` (or the file that holds `handleSignIn`'s tests), `tests/integration/app-sign-in.test.ts`
+
+**Interfaces:**
+- `POST /api/app/sign-in/{google,apple}` with no `terms` for an identity with no member: refused, naming
+  `no_account` (so the app shows the sign-up notice and asks again with `terms`); with `terms` other than
+  `LEGAL_VERSION`: 409 `terms_changed`; with `terms` while sign-ups are closed: 403 `signups_closed`; with the current
+  `terms`: `requestSignUp: true`, and a member made by this call gets its `terms_acceptance` row (locale from the
+  body's `locale`, default `en`) and `terms.accept` audit; if those writes fail, the new user and its session are
+  deleted and the answer is 500.
+- An existing member signs in exactly as before, `terms` or not.
+
+- [ ] **Step 1: Failing tests** (unit: each answer above; integration: a first Google sign-in without terms makes no
+  user, with terms makes one with one acceptance row). Red on CI by name before the code.
+- [ ] **Step 2:** Implement. **Step 3:** Green. **Step 4:** Commit.
