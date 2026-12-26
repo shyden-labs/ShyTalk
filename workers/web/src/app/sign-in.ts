@@ -14,7 +14,10 @@
  * row share one D1 batch, so a chain with no outcome always means the person
  * is still signed in.
  */
-import type { SignUpsEnv } from './signups.ts';
+import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
+import { termsStatements } from './terms.ts';
+import { LOCALES, type Locale } from '../../../../apps/web/src/i18n/t.ts';
+import { LEGAL_VERSION } from '../../../../apps/web/src/legal/legal.ts';
 import { APIError } from 'better-auth/api';
 import { serializeCookie } from 'better-call';
 import { audit, type AuditDatabase } from '../audit.ts';
@@ -63,10 +66,17 @@ const methodNotAllowed = (): Response => new Response(null, { status: 405, heade
 interface Credentials {
   idToken: string;
   nonce?: string;
+  /** The terms a first sign-in accepts (shyden-labs/ShyTalk#142): the current version, or null when none was sent. */
+  terms: string | null;
+  /** The language the app showed the terms in. */
+  locale: Locale;
 }
 
-/** The body's credentials, or null when it is not what `provider` needs. */
-async function credentials(request: Request, provider: Provider): Promise<Credentials | null> {
+/**
+ * The body's credentials; null when it is not what `provider` needs, or names terms or a language that are not
+ * well formed; `terms_changed` when it names terms other than the current ones.
+ */
+async function credentials(request: Request, provider: Provider): Promise<Credentials | null | 'terms_changed'> {
   let body: unknown;
   try {
     body = await request.json();
@@ -74,12 +84,20 @@ async function credentials(request: Request, provider: Provider): Promise<Creden
     return null;
   }
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
-  const { idToken, nonce } = body as Record<string, unknown>;
+  const { idToken, nonce, terms, locale = 'en' } = body as Record<string, unknown>;
   if (typeof idToken !== 'string' || idToken === '') return null;
-  if (provider === 'google') return { idToken };
+  if (!LOCALES.includes(locale as Locale)) return null;
+  if (terms !== undefined && (typeof terms !== 'string' || terms === '')) return null;
+  if (terms !== undefined && terms !== LEGAL_VERSION) return 'terms_changed';
+  const accepted = { terms: terms ?? null, locale: locale as Locale };
+  if (provider === 'google') return { idToken, ...accepted };
   if (typeof nonce !== 'string' || nonce === '') return null;
-  return { idToken, nonce };
+  return { idToken, nonce, ...accepted };
 }
+
+/** Better Auth's refusal when an unknown identity did not ask to sign up (implicit sign-up is off). */
+const isSignUpRefused = (error: APIError): boolean =>
+  [error.message, (error.body as { message?: unknown } | undefined)?.message].includes('signup disabled');
 
 const configured = (env: AuthEnv, provider: Provider): boolean =>
   listOf(provider === 'google' ? env.GOOGLE_CLIENT_IDS : env.APPLE_AUDIENCES).length > 0;
@@ -91,16 +109,28 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
   if (!configured(env, provider)) return json(503, { error: 'sign_in_unavailable' });
   const given = await credentials(request, provider);
   if (given === null) return json(400, { error: 'bad_request' });
+  if (given === 'terms_changed') return json(409, { error: 'terms_changed' });
 
-  let signedIn: { token: string; user: { id: string; email: string } };
+  // A member is made only by a request naming the current terms while sign-ups are open (shyden-labs/ShyTalk#142, #314).
+  const requestSignUp = given.terms !== null && signUpsOpen(env);
+  const started = Date.now();
+  let signedIn: { token: string; user: { id: string; email: string; createdAt: Date | string } };
   try {
     const answer = await auth.api.signInSocial({
-      body: { provider, idToken: { token: given.idToken, ...(given.nonce === undefined ? {} : { nonce: given.nonce }) } },
+      body: {
+        provider,
+        idToken: { token: given.idToken, ...(given.nonce === undefined ? {} : { nonce: given.nonce }) },
+        requestSignUp,
+      },
     });
     if (!('token' in answer)) throw new Error('Better Auth answered an ID-token sign-in without a session');
     signedIn = answer;
   } catch (error) {
     if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
+    if (error instanceof APIError && isSignUpRefused(error)) {
+      // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
+      return given.terms === null ? json(401, { error: 'no_account' }) : json(403, SIGN_UPS_CLOSED);
+    }
     if (error instanceof APIError) return json(401, { error: 'sign_in_refused' });
     throw error;
   }
@@ -109,6 +139,16 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
   // Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
   const context = await auth.$context;
   const actor = `user:${signedIn.user.id}`;
+  // A member this call made keeps the terms they accepted; if that cannot be written, the member and session go.
+  if (given.terms !== null && requestSignUp && new Date(signedIn.user.createdAt).getTime() >= started) {
+    try {
+      await env.DB.batch(termsStatements(env, signedIn.user.id, { version: given.terms, locale: given.locale, at: started }));
+    } catch {
+      await context.internalAdapter.deleteSession(signedIn.token);
+      await context.internalAdapter.deleteUser(signedIn.user.id);
+      return json(500, { error: 'sign_in_failed' });
+    }
+  }
   try {
     const methods = await secondStepsOf(env, signedIn.user.id);
     if (methods.length > 0) {
