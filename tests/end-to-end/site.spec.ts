@@ -146,12 +146,24 @@ async function brandLookInDark(page: Page, path: string): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-/** Every console line the browser writes about the CSP refusing something. */
-function cspRefusals(page: Page): string[] {
+/** The name the page calls to hand each Content Security Policy violation back to the test. */
+const VIOLATION_BINDING = '__shytalkCspViolation';
+
+/**
+ * Every Content Security Policy refusal on every page the test opens from here on: each `securitypolicyviolation`
+ * event, as "<directive> <blocked>", recorded before the page's own scripts run (all three engines fire it; their
+ * console wording differs, so the console alone missed Firefox's, shyden-labs/ShyTalk#329), and each console line
+ * naming the policy.
+ */
+async function cspRefusals(page: Page): Promise<string[]> {
   const refusals: string[] = [];
   page.on('console', (message) => {
     if (/Content Security Policy/i.test(message.text())) refusals.push(message.text());
   });
+  await page.exposeFunction(VIOLATION_BINDING, (violation: string) => refusals.push(violation));
+  await page.addInitScript(`document.addEventListener('securitypolicyviolation', (event) => {
+  window.${VIOLATION_BINDING}(event.effectiveDirective + ' ' + (event.blockedURI || 'inline'));
+});`);
   return refusals;
 }
 
@@ -163,7 +175,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -238,7 +250,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   });
 
   test(`${lang}: an unknown page answers 404 in ${lang}, with no CSP refusal`, async ({ page }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/no-such-page`, { waitUntil: 'load' });
     expect(response?.status()).toBe(404);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
@@ -257,7 +269,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the holding page shows ShyTalk's brand, the language menu and the hellos, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, its menu opening, shutting and changing the language, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/holding`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -317,7 +329,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the closed-testing page shows the form and every statement in ${lang}, passes axe, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/closed-testing`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -338,7 +350,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the confirm page passes axe, and its button with a dead link shows link-expired in ${lang}, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     await page.goto(`${prefix}/closed-testing/confirm?t=no-such-link`, { waitUntil: 'load' });
     // Each page's look in both modes (shyden-labs/ShyTalk#410, #586).
     await brandLook(page, `${prefix}/closed-testing/confirm light`);
@@ -378,7 +390,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -450,7 +462,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/roadmap`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -603,7 +615,7 @@ test.describe('in a Thai browser', () => {
   test('the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${TICKET_PATH}#t=${E2E_TICKET_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="ticket"]');
@@ -630,7 +642,7 @@ test.describe('in a Thai browser', () => {
   test('the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${APPEAL_PATH}#appeal=${E2E_APPEAL_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="appeal"]');

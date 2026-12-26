@@ -58,7 +58,26 @@ export interface SelectorReadyCheck {
 
 export type ReadyCheck = RoleReadyCheck | SelectorReadyCheck;
 
-export type Check = PageCheck | SigninCheck | ReadyCheck;
+/**
+ * In a real browser, in light and in dark mode, an element matching this CSS selector is attached (another product's
+ * piece has drawn its view), the field matching `filled`, when given, holds a value (Turnstile's token, once its
+ * check answers), and the page fires no Content Security Policy violation (shyden-labs/ShyTalk#700).
+ */
+export interface DrawnCheck {
+  kind: 'drawn';
+  name: string;
+  path: string;
+  selector: string;
+  filled?: string;
+}
+
+/** What went wrong in one colour scheme: nothing, when the piece drew, its field filled and no policy was broken. */
+export interface DrawnResult {
+  scheme: 'light' | 'dark';
+  problems: string[];
+}
+
+export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck;
 
 export interface Plan {
   ceilingSeconds: number;
@@ -67,6 +86,7 @@ export interface Plan {
 
 export interface Browser {
   ready(url: URL, check: ReadyCheck, timeoutMs: number): Promise<{ ok: boolean; got: string }>;
+  drawn(url: URL, check: DrawnCheck, timeoutMs: number): Promise<DrawnResult[]>;
   close(): Promise<void>;
 }
 
@@ -82,6 +102,7 @@ const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
   page: ['marker'],
   signin: ['marker'],
   ready: ['role', 'label', 'text'],
+  drawn: ['selector'],
 };
 
 /** A ready check takes one form: a selector, or role, label and text (shyden-labs/repo-template#246). */
@@ -97,7 +118,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 function checkErrors(check: unknown, where: string, names: Set<string>): string[] {
   if (!isRecord(check) || !(typeof check.kind === 'string' && check.kind in KIND_FIELDS)) {
-    return [`${where}: kind must be page, signin or ready`];
+    return [`${where}: kind must be page, signin, ready or drawn`];
   }
   const errors: string[] = [];
   if (!isText(check.name)) errors.push(`${where}: name must be a non-empty string`);
@@ -108,6 +129,9 @@ function checkErrors(check: unknown, where: string, names: Set<string>): string[
   if (readyForm !== undefined) return [...errors, ...readyForm];
   for (const field of KIND_FIELDS[check.kind as Check['kind']]) {
     if (!isText(check[field])) errors.push(`${where}: ${field} must be a non-empty string`);
+  }
+  if (check.kind === 'drawn' && 'filled' in check && !isText(check.filled)) {
+    errors.push(`${where}: filled, when given, must be a non-empty string`);
   }
   return errors;
 }
@@ -180,6 +204,22 @@ async function readyCheck(check: ReadyCheck, url: URL, browser: Promise<Browser>
     : `${check.name}: the ${check.role} "${check.label}" on ${url.href} never read "${check.text}"; it read "${result.got}"`;
 }
 
+async function drawnCheck(check: DrawnCheck, url: URL, browser: Promise<Browser>, timeoutMs: number): Promise<string[]> {
+  let opened: Browser;
+  try {
+    opened = await browser;
+  } catch (error) {
+    return [`${check.name}: the browser did not start (${reason(error)})`];
+  }
+  let results: DrawnResult[];
+  try {
+    results = await opened.drawn(url, check, timeoutMs);
+  } catch (error) {
+    return [`${check.name}: ${url.href} did not load in the browser (${reason(error)})`];
+  }
+  return results.flatMap(({ scheme, problems }) => problems.map((problem) => `${check.name} (${scheme}) on ${url.href}: ${problem}`));
+}
+
 /** The browser gives up this long before the ceiling, so a ready check that never comes names what it read. */
 const BROWSER_MARGIN_MS = 2_000;
 
@@ -198,25 +238,29 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
       resolve('ceiling');
     }, ceilingMs);
   });
-  const needsBrowser = plan.checks.some((check) => check.kind === 'ready');
+  const needsBrowser = plan.checks.some((check) => check.kind === 'ready' || check.kind === 'drawn');
   const passFor = target.pass === undefined ? undefined : { host: target.address.host, value: target.pass };
   const browser = needsBrowser ? deps.openBrowser(passFor) : undefined;
   // A browser that fails to start is named by each ready check, not thrown here.
   browser?.catch(() => undefined);
-  const run = (check: Check): Promise<string | undefined> => {
+  const browserTime = () => Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS);
+  const run = async (check: Check): Promise<string[]> => {
     const url = new URL(check.path, target.address);
-    return check.kind === 'ready'
-      ? readyCheck(check, url, browser as Promise<Browser>, Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS))
-      : httpCheck(check, url, target.pass, controller.signal, deps);
+    if (check.kind === 'drawn') return drawnCheck(check, url, browser as Promise<Browser>, browserTime());
+    const outcome =
+      check.kind === 'ready'
+        ? await readyCheck(check, url, browser as Promise<Browser>, browserTime())
+        : await httpCheck(check, url, target.pass, controller.signal, deps);
+    return outcome === undefined ? [] : [outcome];
   };
   try {
     const results = await Promise.all(
       plan.checks.map(async (check) => {
         const outcome = await Promise.race([run(check), ceiling]);
-        return outcome === 'ceiling' ? `${check.name}: no result within the ${plan.ceilingSeconds} s ceiling` : outcome;
+        return outcome === 'ceiling' ? [`${check.name}: no result within the ${plan.ceilingSeconds} s ceiling`] : outcome;
       }),
     );
-    return results.filter((failure): failure is string => failure !== undefined);
+    return results.flat();
   } finally {
     clearTimeout(timer);
     if (browser !== undefined)
@@ -238,11 +282,68 @@ export const LIVE: Deps = {
   readFile: (file) => readFileSync(file, 'utf8'),
 };
 
+/** Every check of every file listed, under the longest ceiling, or each reason a file or a name is refused. */
+function readPlans(files: string[], deps: Deps): { plan: Plan; fileOf: Map<string, string> } | string[] {
+  const errors: string[] = [];
+  const checks: Check[] = [];
+  const fileOf = new Map<string, string>();
+  let ceilingSeconds = 0;
+  for (const file of files) {
+    const plan = parsePlan(deps.readFile(file), file);
+    if (Array.isArray(plan)) {
+      errors.push(...plan);
+      continue;
+    }
+    ceilingSeconds = Math.max(ceilingSeconds, plan.ceilingSeconds);
+    for (const check of plan.checks) {
+      const first = fileOf.get(check.name);
+      if (first === undefined) fileOf.set(check.name, file);
+      else errors.push(`${file}: name "${check.name}" is also used in ${first}`);
+      checks.push(check);
+    }
+  }
+  return errors.length > 0 ? errors : { plan: { ceilingSeconds, checks }, fileOf };
+}
+
+/** A placeholder in a check's path: `${SMOKE_<NAME>}`, filled from the environment. */
+const PLACEHOLDER = /\$\{([^}]*)\}/g;
+const PLACEHOLDER_NAME = /^SMOKE_[A-Z0-9_]+$/;
+
+/**
+ * Each path with its placeholders filled, and every value filled in (to be kept out of the output), or each
+ * placeholder refused: one not named SMOKE_, so a checks file reads no other variable, or one whose variable is unset.
+ */
+function fillPaths(plan: Plan, fileOf: Map<string, string>, env: Record<string, string | undefined>) {
+  const errors: string[] = [];
+  const filled = new Map<string, string>();
+  const where = (name: string) => fileOf.get(name) as string;
+  const checks = plan.checks.map((check) => ({
+    ...check,
+    path: check.path.replaceAll(PLACEHOLDER, (placeholder, name: string) => {
+      if (!PLACEHOLDER_NAME.test(name)) {
+        errors.push(`${where(check.name)}: ${check.name} names ${placeholder}; a placeholder is \${SMOKE_<NAME>}`);
+        return placeholder;
+      }
+      const value = env[name] ?? '';
+      if (value === '') {
+        errors.push(`${where(check.name)}: ${check.name} needs ${name}, which is not set`);
+        return placeholder;
+      }
+      filled.set(value, `[${name}]`);
+      return value;
+    }),
+  }));
+  return { errors, plan: { ...plan, checks }, filled };
+}
+
 /** Each check's result printed, and 1 if any failed. */
 export async function main(_args: string[], env: Record<string, string | undefined> = process.env, deps: Deps = LIVE): Promise<number> {
-  let pass: string | undefined;
+  // What is never printed: the DEV pass, and each value a placeholder filled.
+  const hidden = new Map<string, string>();
   const say = (line: string) => {
-    deps.log(pass === undefined ? line : line.replaceAll(pass, '[the DEV pass]'));
+    let shown = line;
+    for (const [value, label] of hidden) shown = shown.replaceAll(value, label);
+    deps.log(shown);
   };
   const fail = (failures: string[]) => {
     for (const text of failures) say(failure(text));
@@ -250,18 +351,27 @@ export async function main(_args: string[], env: Record<string, string | undefin
   };
   const address = addressOf(env.SMOKE_ADDRESS);
   if (typeof address === 'string') return fail([address]);
-  const file = env.SMOKE_CHECKS ?? 'smoke-checks.json';
-  const plan = parsePlan(deps.readFile(file), file);
-  if (Array.isArray(plan)) return fail(plan);
+  // Comma separated: DEV adds its own file (shyden-labs/ShyTalk#700).
+  const files = (env.SMOKE_CHECKS ?? 'smoke-checks.json').split(',');
+  const read = readPlans(files, deps);
+  if (Array.isArray(read)) return fail(read);
+  const { errors, plan, filled } = fillPaths(read.plan, read.fileOf, env);
+  if (errors.length > 0) return fail(errors);
+  for (const [value, label] of filled) hidden.set(value, label);
+  let pass: string | undefined;
   if (behindDevDoor(env)) {
-    if ((env.DEV_PASS ?? '') === '') {
+    const minted = env.DEV_PASS ?? '';
+    if (minted === '') {
       return fail([`${address.host} is a DEV door, but no DEV_PASS was minted: scripts/smoke-pass.ts runs first (docs/dev-pass.md)`]);
     }
-    pass = env.DEV_PASS;
+    pass = minted;
+    hidden.set(minted, '[the DEV pass]');
   }
   say(`Smoke checks on ${address.href}, ceiling ${plan.ceilingSeconds} s:`);
   const failures = await runChecks(plan, { address, pass }, deps);
-  for (const check of plan.checks) if (!failures.some((failure) => failure.startsWith(`${check.name}: `))) say(`ok: ${check.name}`);
+  // A drawn check's failures name the colour scheme: `<name> (dark) on <url>: ...`.
+  const failed = (name: string) => failures.some((failure) => failure.startsWith(`${name}: `) || failure.startsWith(`${name} (`));
+  for (const check of plan.checks) if (!failed(check.name)) say(`ok: ${check.name}`);
   return failures.length > 0 ? fail(failures) : 0;
 }
 
