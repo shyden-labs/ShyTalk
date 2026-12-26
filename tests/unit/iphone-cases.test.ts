@@ -311,7 +311,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Four more each for the support and ticket pages (#37), to be confirmed on CI's e2e-totals.
   // Two more each for the appeal page (#310 AC4), to be confirmed on CI's e2e-totals.
   // Two more each for the roadmap page (#321 AC3), to be confirmed on CI's e2e-totals.
-  'every page carries its link preview and its language menu': { en: 38, id: 38, th: 32, vi: 32, 'zh-Hans': 32 },
+  'every page carries its link preview and its language menu': { en: 40, id: 40, th: 34, vi: 34, 'zh-Hans': 34 },
   // One test per page (#410: every page in one test outgrew the 30 s timeout): its look and axe in light and dark.
   'the navy brand look': { en: 4, id: 4, th: 4, vi: 4, 'zh-Hans': 4 },
   // The roadmap page (shyden-labs/ShyTalk#321 AC3): its Playwright twin's 18 checks (two fewer once Escape left it, #381), plus 4 per colour mode (#364),
