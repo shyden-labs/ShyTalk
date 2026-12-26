@@ -81,37 +81,44 @@ export async function handlePasskey(request: Request, operation: PasskeyOperatio
       const options = await api.generatePasskeyRegistrationOptions({ headers, query, returnHeaders: true });
       return withCookies(options.response, options.headers);
     }
-
-    // A passkey signs in only as a second step: no live challenge, no WebAuthn challenge and no session.
-    const secondStep = operation.startsWith('sign-in/') ? await deps.secondStep.take(body['challenge']) : null;
-    if (operation.startsWith('sign-in/') && secondStep === null) return refused();
-
-    if (operation === 'sign-in/options') {
-      const options = await api.generatePasskeyAuthenticationOptions({ headers, returnHeaders: true });
-      return withCookies(options.response, options.headers);
-    }
-
-    if (operation === 'sign-in/verify') {
-      const verified = await api.verifyPasskeyAuthentication({
-        headers,
-        body: { response: body['response'] as never },
-        returnHeaders: true,
-      });
-      const { session } = verified.response as { session: { token: string; userId: string } };
-      // Another member's passkey, or a challenge another answer spent first: the plugin's session goes.
-      if (session.userId !== secondStep?.userId || !(await deps.secondStep.spend(body['challenge'] as string))) {
-        await deps.endSession(session.token);
-        return refused();
-      }
-      const failed = await deps.signedIn(session.userId, session.token);
-      if (failed !== null) return failed;
-      return withCookies({ token: session.token, userId: session.userId }, verified.headers);
-    }
-
+    if (operation === 'sign-in/options' || operation === 'sign-in/verify') return await signIn(request, operation, body, deps);
     return await registerVerify(request, body, token, deps);
   } catch (error) {
     return fromPlugin(error);
   }
+}
+
+/** A passkey signs in only as a second step: no live challenge, no WebAuthn challenge and no session (#677). */
+async function signIn(
+  request: Request,
+  operation: 'sign-in/options' | 'sign-in/verify',
+  body: Record<string, unknown>,
+  deps: PasskeyRouteDeps,
+): Promise<Response> {
+  const secondStep = await deps.secondStep.take(body['challenge']);
+  if (secondStep === null) return refused();
+  const { api } = deps.auth;
+  const headers = request.headers;
+
+  if (operation === 'sign-in/options') {
+    const options = await api.generatePasskeyAuthenticationOptions({ headers, returnHeaders: true });
+    return withCookies(options.response, options.headers);
+  }
+
+  const verified = await api.verifyPasskeyAuthentication({
+    headers,
+    body: { response: body['response'] as never },
+    returnHeaders: true,
+  });
+  const { session } = verified.response as { session: { token: string; userId: string } };
+  // Another member's passkey, or a challenge another answer spent first: the plugin's session goes.
+  if (session.userId !== secondStep.userId || !(await deps.secondStep.spend(body['challenge'] as string))) {
+    await deps.endSession(session.token);
+    return refused();
+  }
+  const failed = await deps.signedIn(session.userId, session.token);
+  if (failed !== null) return failed;
+  return withCookies({ token: session.token, userId: session.userId }, verified.headers);
 }
 
 async function registerVerify(

@@ -62,7 +62,7 @@ export function emailDeps(env: EmailEnv, signIn: EmailDeps['signIn']): EmailDeps
 
 /** A sign-in code (shyden-labs/ShyTalk#677) is the first step, as Google and Apple are. */
 export type Purpose = 'sign-up' | 'recovery' | 'sign-in';
-const PURPOSES: readonly Purpose[] = ['sign-up', 'recovery', 'sign-in'];
+const PURPOSES: ReadonlySet<unknown> = new Set<Purpose>(['sign-up', 'recovery', 'sign-in']);
 
 /** Every start answers no sooner than this, so whether a mail was due cannot be timed. */
 export const START_ANSWER_FLOOR_MS = 3_000;
@@ -106,7 +106,7 @@ function startFrom(body: Record<string, unknown> | null): Start | null {
   if (body === null) return null;
   const email = normaliseAddress(body['email']);
   const { purpose, locale = 'en' } = body;
-  if (email === null || !PURPOSES.includes(purpose as Purpose) || !LOCALES.includes(locale as Locale)) return null;
+  if (email === null || !PURPOSES.has(purpose) || !LOCALES.includes(locale as Locale)) return null;
   return { email, purpose: purpose as Purpose, locale: locale as Locale };
 }
 
