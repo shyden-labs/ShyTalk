@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { finishSetup } from '../../workers/web/src/app/finish-setup.ts';
 import { appSession } from '../../workers/web/src/app/session.ts';
@@ -48,13 +49,16 @@ const bearer = (token: string): Request =>
 describe('finishSetup on D1', () => {
   it('makes a sign-up a member Better Auth reads back through the new session', async () => {
     const hash = await tokenHash('sign-up-finish');
-    await local.DB.prepare("INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, 'sign-up', ?, ?, ?)")
-      .bind(hash, 'u-finish', 'finish@example.test', Date.now() + 600_000)
+    const terms = { version: LEGAL_VERSION, locale: 'th', at: Date.now() - 1_000 } as const;
+    await local.DB.prepare(
+      "INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at, terms_version, terms_locale, terms_at) VALUES (?, 'sign-up', ?, ?, ?, ?, ?, ?)",
+    )
+      .bind(hash, 'u-finish', 'finish@example.test', Date.now() + 600_000, terms.version, terms.locale, terms.at)
       .run();
     const finished = await finishSetup(
       env,
       auth,
-      { kind: 'sign-up', userId: 'u-finish', email: 'finish@example.test', tokenHash: hash },
+      { kind: 'sign-up', userId: 'u-finish', email: 'finish@example.test', tokenHash: hash, terms },
       'totp',
       Date.now(),
     );
@@ -63,6 +67,11 @@ describe('finishSetup on D1', () => {
     expect(session?.userId).toBe('u-finish');
     expect(session?.email).toBe('finish@example.test');
     expect(finished.recoveryCodes).toHaveLength(10);
+    // The member's acceptance is kept with them (shyden-labs/ShyTalk#142 AC3).
+    const accepted = await local.DB.prepare('SELECT version, locale, accepted_at FROM terms_acceptance WHERE user_id = ?')
+      .bind('u-finish')
+      .all();
+    expect(accepted.results).toEqual([{ version: LEGAL_VERSION, locale: 'th', accepted_at: terms.at }]);
   });
 
   it('ends every older session of a recovering member', async () => {
@@ -135,7 +144,13 @@ describe('finishSetup on D1', () => {
     await local.DB.prepare("INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, 'sign-up', ?, ?, ?)")
       .bind(hash, 'u-twice', 'twice@example.test', Date.now() + 600_000)
       .run();
-    const identity = { kind: 'sign-up', userId: 'u-twice', email: 'twice@example.test', tokenHash: hash } as const;
+    const identity = {
+      kind: 'sign-up',
+      userId: 'u-twice',
+      email: 'twice@example.test',
+      tokenHash: hash,
+      terms: { version: LEGAL_VERSION, locale: 'en', at: Date.now() },
+    } as const;
     const answers = await Promise.all([
       finishSetup(env, auth, identity, 'totp', Date.now()),
       finishSetup(env, auth, identity, 'totp', Date.now()),

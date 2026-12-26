@@ -11,6 +11,7 @@ import type { AuditDatabase } from '../audit.ts';
 import { json } from '../http.ts';
 import { tokenHash } from './email-code.ts';
 import type { AppSession } from './session.ts';
+import type { Locale } from '../../../../apps/web/src/i18n/t.ts';
 
 interface D1Answer {
   meta: { changes: number };
@@ -22,9 +23,16 @@ export interface SetupEnv extends SignUpsEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<D1Answer[]> };
 }
 
+/** The terms a sign-up accepted (shyden-labs/ShyTalk#142): the legal pages' version, the page's language, when. */
+export interface TermsAccepted {
+  version: string;
+  locale: Locale;
+  at: number;
+}
+
 export type SetupIdentity =
   | { kind: 'session'; userId: string }
-  | { kind: 'sign-up'; userId: string; email: string; tokenHash: string }
+  | { kind: 'sign-up'; userId: string; email: string; tokenHash: string; terms: TermsAccepted }
   | { kind: 'recovery'; userId: string; recoveryId: number; tokenHash: string };
 
 export interface SetupDeps {
@@ -35,14 +43,21 @@ export interface SetupDeps {
 
 /** A sign-up token holds its confirmed address (and its member id once claimed); a recovery token, its member (#133). */
 type TokenRow = { expires_at: number; used_at: number | null } & (
-  | { purpose: 'sign-up'; email: string; user_id: string | null }
+  | {
+      purpose: 'sign-up';
+      email: string;
+      user_id: string | null;
+      terms_version: string | null;
+      terms_locale: string | null;
+      terms_at: number | null;
+    }
   | { purpose: 'recovery'; email: null; user_id: string }
   | { purpose: 'second-step'; email: string; user_id: string }
 );
 
 /** Only the two setup purposes: a second step's challenge sets up nothing (shyden-labs/ShyTalk#677). */
 const TOKEN_SQL =
-  "SELECT purpose, user_id, email, expires_at, used_at FROM one_time_token WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery')";
+  "SELECT purpose, user_id, email, expires_at, used_at, terms_version, terms_locale, terms_at FROM one_time_token WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery')";
 /** Sets the member id only while none is set, so two setups at one moment name one member. */
 const CLAIM_SQL = 'UPDATE one_time_token SET user_id = ? WHERE token_hash = ? AND user_id IS NULL';
 const CLAIMED_SQL = 'SELECT user_id FROM one_time_token WHERE token_hash = ?';
@@ -81,15 +96,19 @@ export async function setupIdentityByHash(env: SetupEnv, hash: string, deps: Set
   if (row?.used_at !== null || row.expires_at < now) return refused();
 
   if (row.purpose === 'sign-up') {
+    // No member is made without proof of the terms they accepted (shyden-labs/ShyTalk#142).
+    const { terms_version: version, terms_locale: locale, terms_at: at } = row;
+    if (version === null || locale === null || at === null) return refused();
+    const terms: TermsAccepted = { version, locale: locale as Locale, at };
     // A sign-up token from before the switch was turned off finishes nothing (shyden-labs/ShyTalk#314).
     if (!signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
     const [existing] = await DB.batch([DB.prepare(USER_SQL).bind(row.email)]);
     if (firstRow(existing) !== undefined) return json(409, { error: 'account_exists' });
-    if (row.user_id !== null) return { kind: 'sign-up', userId: row.user_id, email: row.email, tokenHash: hash };
+    if (row.user_id !== null) return { kind: 'sign-up', userId: row.user_id, email: row.email, tokenHash: hash, terms };
     const [, claimed] = await DB.batch([DB.prepare(CLAIM_SQL).bind(deps.newId(), hash), DB.prepare(CLAIMED_SQL).bind(hash)]);
     // The read-back names whichever setup claimed first: this one, or another at the same moment.
     const { user_id: userId } = firstRow(claimed) as { user_id: string };
-    return { kind: 'sign-up', userId, email: row.email, tokenHash: hash };
+    return { kind: 'sign-up', userId, email: row.email, tokenHash: hash, terms };
   }
 
   // Fails closed: only a recovery token reaches a recovery, whatever else the table holds.

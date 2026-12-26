@@ -86,6 +86,11 @@
   "account": {
     "signUpTitle": "Tham gia ShyTalk",
     "signUpIntro": "Nhập địa chỉ email của bạn. Một mã gồm 6 chữ số sẽ được gửi đến địa chỉ đó để xác nhận địa chỉ này là của bạn.",
+    "signUpNotice": "Tài khoản của bạn lưu địa chỉ email của bạn, các cách bạn đăng nhập và bản ghi những gì đã làm với tài khoản, để bạn có thể đăng nhập và tài khoản luôn an toàn.",
+    "termsAgree": "Chấp nhận {terms} và xác nhận đã đọc {privacy}.",
+    "termsLink": "Điều khoản sử dụng",
+    "privacyLink": "Chính sách quyền riêng tư",
+    "termsChanged": "Điều khoản đã thay đổi kể từ khi trang này được mở. Hãy tải lại trang để đọc, rồi thử lại.",
     "recoverTitle": "Khôi phục tài khoản của bạn",
     "recoverIntro": "Nếu đã mất mọi cách đăng nhập, một mã được gửi đến địa chỉ email của bạn sẽ bắt đầu quá trình khôi phục. Có thể thêm một cách đăng nhập mới sau 24 giờ, và có thể hủy việc khôi phục cho đến lúc đó.",
     "emailLabel": "Địa chỉ email",

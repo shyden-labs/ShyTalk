@@ -116,7 +116,7 @@ describe('the privacy policy on accounts', () => {
 
   it('puts what an account keeps, and what is kept briefly, after what the form collects', () => {
     const keys = Object.keys(legalLines('en').privacy);
-    expect(keys.slice(keys.indexOf('whatAddress') + 1, keys.indexOf('whyH'))).toEqual(ACCOUNT_PRIVACY_KEYS.slice(0, 19));
+    expect(keys.slice(keys.indexOf('whatAddress') + 1, keys.indexOf('whyH'))).toEqual(ACCOUNT_PRIVACY_KEYS.slice(0, 20));
     expect(keys[keys.indexOf('kept3') + 1]).toBe('keptAccount');
     expect(keys[keys.indexOf('others') + 1]).toBe('othersSignIn');
     expect(keys[keys.indexOf('staff') + 1]).toBe('staffAccount');

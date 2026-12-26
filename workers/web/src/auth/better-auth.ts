@@ -93,12 +93,16 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     database: deps.database,
     telemetry: { enabled: false },
     socialProviders: {
+      // No implicit sign-up (shyden-labs/ShyTalk#142): an unknown identity becomes a member only when the request asks for
+      // it, which app/sign-in.ts does with the current terms while sign-ups are open.
       google: {
+        disableImplicitSignUp: true,
         clientId: googleIds,
         verifyIdToken: (token, nonce) =>
           verifyIdToken(token, { keys: deps.googleKeys, issuer: GOOGLE_ISSUERS, audience: googleIds }, nonce),
       },
       apple: {
+        disableImplicitSignUp: true,
         clientId: appleIds,
         verifyIdToken: (token, nonce) =>
           verifyIdToken(token, { keys: deps.appleKeys, issuer: APPLE_ISSUERS, audience: appleIds, nonce: 'required' }, nonce),

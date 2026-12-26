@@ -30,6 +30,7 @@ interface Rows {
   exists?: boolean;
   ended?: number;
   failOn?: string;
+  acceptances?: { version: string; locale: string; accepted_at: number }[];
 }
 
 function setting(rows: Rows = {}) {
@@ -42,6 +43,7 @@ function setting(rows: Rows = {}) {
     if (sql.startsWith('SELECT COUNT(*) AS n FROM recovery_code')) return rowsOf([{ n: rows.codesLeft ?? 0 }]);
     if (sql.startsWith('SELECT id, "createdAt", "userAgent" FROM session')) return rowsOf(rows.sessions ?? []);
     if (sql.startsWith('SELECT 1 FROM')) return rowsOf(rows.exists === false ? [] : [{ 1: 1 }]);
+    if (sql.startsWith('SELECT version, locale, accepted_at FROM terms_acceptance')) return rowsOf(rows.acceptances ?? []);
     if (sql.startsWith('DELETE FROM passkey') || sql.startsWith('DELETE FROM sign_in_method'))
       return { meta: { changes: rows.removed ?? 1 }, results: [] };
     if (sql.startsWith('DELETE FROM session')) return { meta: { changes: rows.ended ?? 1 }, results: [] };
@@ -90,6 +92,53 @@ describe('GET /api/app/sign-in-methods', () => {
   it('answers 401 signed_out without a session', async () => {
     const { env } = setting();
     expect((await handleMethods(request('GET', 'sign-in-methods'), env, signedOut)).status).toBe(401);
+  });
+});
+
+/** The member reads back the terms they accepted (shyden-labs/ShyTalk#142 AC3; UU 27/2022 Art. 24). */
+describe('GET /api/app/terms-acceptances', () => {
+  it("lists the member's acceptances, oldest first, each with its time, version and language", async () => {
+    const { env, all } = setting({
+      acceptances: [
+        { version: '2026-12-27', locale: 'id', accepted_at: Date.parse('2026-12-27T01:02:03.000Z') },
+        { version: '2027-03-01', locale: 'en', accepted_at: Date.parse('2027-03-02T00:00:00.000Z') },
+      ],
+    });
+    expect(await answerOf(await handleMethods(request('GET', 'terms-acceptances'), env, signedIn))).toEqual({
+      status: 200,
+      body: {
+        acceptances: [
+          { acceptedAt: '2026-12-27T01:02:03.000Z', version: '2026-12-27', locale: 'id' },
+          { acceptedAt: '2027-03-02T00:00:00.000Z', version: '2027-03-01', locale: 'en' },
+        ],
+      },
+    });
+    const read = all().find(({ sql }) => sql.startsWith('SELECT version, locale, accepted_at FROM terms_acceptance'));
+    expect(read?.sql).toContain('ORDER BY accepted_at');
+    expect(read?.values).toEqual(['u-1']);
+  });
+
+  it('answers an empty list for a member with none', async () => {
+    const { env } = setting();
+    expect(await answerOf(await handleMethods(request('GET', 'terms-acceptances'), env, signedIn))).toEqual({
+      status: 200,
+      body: { acceptances: [] },
+    });
+  });
+
+  it('answers 404 to a path under it, reading nothing', async () => {
+    const { env, all } = setting();
+    expect((await handleMethods(request('GET', 'terms-acceptances/1'), env, signedIn)).status).toBe(404);
+    expect(all()).toHaveLength(0);
+  });
+
+  it('answers 401 without a session and 405 to anything but GET', async () => {
+    const { env, all } = setting();
+    expect((await handleMethods(request('GET', 'terms-acceptances'), env, signedOut)).status).toBe(401);
+    const posted = await handleMethods(jsonPost('terms-acceptances'), env, signedIn);
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get('allow')).toBe('GET');
+    expect(all()).toHaveLength(0);
   });
 });
 
