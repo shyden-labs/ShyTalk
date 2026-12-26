@@ -369,7 +369,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the sign-in page asks for the address and a mailed code first in ${lang}, with no second step shown, passes axe, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
     await expect.soft(page.getByLabel(t(locale, 'account.emailLabel'))).toBeVisible();
     await expect.soft(page.getByRole('button', { name: t(locale, 'account.sendCode') })).toBeVisible();
