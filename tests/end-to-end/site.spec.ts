@@ -989,7 +989,7 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
  * site's own 404 page for the page and for the spec it reads, with nothing of either in the answer.
  */
 test('the private API docs answer a signed-out visitor with the 404 page, the spec included', async ({ page, request }) => {
-  const refusals = cspRefusals(page);
+  const refusals = await cspRefusals(page);
   for (const path of ['/staff/api-docs/', '/staff/api-docs']) {
     const response = await page.goto(path, { waitUntil: 'load' });
     expect.soft(response?.status(), path).toBe(404);
@@ -1054,7 +1054,7 @@ test('signed in as staff, the API docs and the floor page pass axe in light and 
   // longer: on PR #697 run 51918875896 Firefox took 132 s and WebKit ran past 150 s (66 clicks 80 s, their checks 46 s,
   // axe 23 s, in its blob report) with every other step done. Playwright's per-test timeout, about 1.7 times that.
   test.setTimeout(300_000);
-  const refusals = cspRefusals(page);
+  const refusals = await cspRefusals(page);
   await signInAs(page, 'staff');
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
