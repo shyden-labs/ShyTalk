@@ -5,7 +5,7 @@
  * configuration. An admin holds every permission; plan 10 adds other roles.
  */
 
-export const PERMISSIONS = ['floor.manage'] as const;
+export const PERMISSIONS = ['floor.manage', 'docs.read'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export type Role = 'admin';
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = { admin: PERMISSIONS };

@@ -7,6 +7,7 @@ import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { API_ROUTES } from '../../workers/web/src/api-routes.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
 import { PLATFORM_HEADER, VERSION_HEADER } from '../../workers/web/src/app/floor.ts';
+import { PERMISSIONS } from '../../workers/web/src/staff/permissions.ts';
 
 /**
  * ShyTalk's API docs (shyden-labs/ShyTalk#100): `docs/api/openapi.yaml` is hand-written, and this contract test holds
@@ -107,6 +108,10 @@ const operations = Object.entries(spec.paths).flatMap(([path, item]) =>
 describe('docs/api/openapi.yaml', () => {
   it('is OpenAPI 3.1', () => {
     expect(spec.openapi).toMatch(/^3\.1\.\d+$/);
+  });
+
+  it('lists every staff permission the Worker grants', () => {
+    expect(spec.components?.schemas?.['StaffPermission']).toEqual({ enum: [...PERMISSIONS] });
   });
 
   it.each([...API_ROUTES])('documents %s, a route the Worker declares', (path) => {
