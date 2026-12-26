@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
@@ -30,7 +31,17 @@ interface Rows {
   blocked?: boolean;
 }
 
-const LIVE = { purpose: 'sign-up', user_id: null, email: EMAIL, expires_at: NOW + 60_000, used_at: null };
+const LIVE = {
+  purpose: 'sign-up',
+  user_id: null,
+  email: EMAIL,
+  expires_at: NOW + 60_000,
+  used_at: null,
+  // The terms its code carried (shyden-labs/ShyTalk#142).
+  terms_version: LEGAL_VERSION,
+  terms_locale: 'zh',
+  terms_at: NOW - 9_000,
+};
 
 function world(rows: Rows = {}) {
   const statements: Bound[] = [];
@@ -97,6 +108,14 @@ describe('POST /api/app/sign-up/finish', () => {
     expect(w.statements[spend]?.values).toEqual([NOW, await tokenHash('sign-up-token')]);
     expect(w.statements[made]?.values.slice(0, 3)).toEqual(['u-new', '', EMAIL]);
     expect(w.statements.some(({ values }) => values.includes('user.create'))).toBe(true);
+    // The acceptance is kept with the member made (#142 AC3).
+    expect(w.statements.find(({ sql }) => sql.startsWith('INSERT INTO terms_acceptance'))?.values).toEqual([
+      'u-new',
+      LEGAL_VERSION,
+      'zh',
+      NOW - 9_000,
+    ]);
+    expect(w.statements.some(({ values }) => values.includes('terms.accept'))).toBe(true);
     // No method is added: none was chosen.
     expect(w.statements.some(({ values }) => values.includes('method.add'))).toBe(false);
   });

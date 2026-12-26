@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import type { MailMessage } from '../../packages/mail/index.ts';
 import { addressHash, newToken } from '../../workers/web/src/app/email-code.ts';
 import { handleEmailStart, handleEmailVerify, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
@@ -73,7 +74,8 @@ const start = (email: string, purpose: string): Request =>
   new Request('https://site.example.test/api/app/email/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
-    body: JSON.stringify({ email, purpose }),
+    // A sign-up accepts the current terms (shyden-labs/ShyTalk#142), as the sign-up page sends them.
+    body: JSON.stringify({ email, purpose, ...(purpose === 'sign-up' ? { terms: LEGAL_VERSION, locale: 'id' } : {}) }),
   });
 
 describe('POST /api/app/email/start on D1', () => {
@@ -92,6 +94,11 @@ describe('POST /api/app/email/start on D1', () => {
     const stored = await local.DB.prepare('SELECT * FROM email_code').all();
     expect.soft(JSON.stringify(stored.results)).not.toContain(email);
     expect.soft(JSON.stringify(stored.results)).not.toContain('222222');
+    // The acceptance travels with the code (#142 AC3): the version, the page's language and the start's time.
+    const terms = await local.DB.prepare('SELECT terms_version, terms_locale, terms_at FROM email_code WHERE address_hash = ?')
+      .bind(hash)
+      .first<{ terms_version: string | null; terms_locale: string | null; terms_at: number | null }>();
+    expect.soft([terms?.terms_version, terms?.terms_locale, typeof terms?.terms_at]).toEqual([LEGAL_VERSION, 'id', 'number']);
 
     const users = await count('"user"');
     const sessions = await count('session');

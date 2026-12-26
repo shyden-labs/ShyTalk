@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LOCALES, t } from '../../apps/web/src/i18n/t.ts';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import type { MailMessage, MailResult } from '../../packages/mail/index.ts';
 import { addressHash, CODE_TTL_MS, LIMIT_15_MIN, LIMIT_24_H } from '../../workers/web/src/app/email-code.ts';
 import { pause } from '../../workers/web/src/api/closed-testing.ts';
@@ -82,11 +83,21 @@ function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId
   return { env, deps, batches, mails, pauses };
 }
 
+/** A sign-up body accepts the current terms (shyden-labs/ShyTalk#142) unless it says otherwise: `terms: undefined` sends none. */
+const withTerms = (body: unknown): unknown =>
+  typeof body === 'object' &&
+  body !== null &&
+  !Array.isArray(body) &&
+  (body as { purpose?: unknown }).purpose === 'sign-up' &&
+  !('terms' in body)
+    ? { ...body, terms: LEGAL_VERSION }
+    : body;
+
 const start = (body: unknown, method = 'POST', type = 'application/json'): Request =>
   new Request(`${ORIGIN}/api/app/email/start`, {
     method,
     headers: { 'content-type': type, 'cf-connecting-ip': '203.0.113.9' },
-    ...(method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    ...(method === 'GET' ? {} : { body: typeof body === 'string' ? body : JSON.stringify(withTerms(body)) }),
   });
 
 const answerOf = async (response: Response) => ({ status: response.status, body: await response.json() });
@@ -125,6 +136,51 @@ describe('POST /api/app/email/start: refusals', () => {
     const { env, deps } = setting();
     const response = await handleEmailStart(start({ email: 'a@example.test', purpose: 'sign-up' }, 'POST', 'text/plain'), env, deps);
     expect(response.status).toBe(400);
+  });
+});
+
+/**
+ * Joining accepts the terms first (shyden-labs/ShyTalk#142 AC1, AC3; Shyden 2026-12-26, contract basis): a sign-up
+ * names the version of the legal pages its page showed, and nothing is read or sent without the current one.
+ */
+describe('POST /api/app/email/start: the terms', () => {
+  it('refuses a sign-up without terms as a bad request, before anything is read or sent', async () => {
+    const { env, deps, batches, mails } = setting();
+    const body = { email: 'new@example.test', purpose: 'sign-up', terms: undefined };
+    expect(await answerOf(await handleEmailStart(start(body), env, deps))).toEqual({ status: 400, body: { error: 'bad_request' } });
+    expect(batches).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+  });
+
+  it.each([
+    ['a number', 20261227],
+    ['an empty string', ''],
+    ['a list', [LEGAL_VERSION]],
+  ])('refuses a sign-up whose terms are %s as a bad request', async (_name, terms) => {
+    const { env, deps, batches } = setting();
+    const answer = await answerOf(await handleEmailStart(start({ email: 'new@example.test', purpose: 'sign-up', terms }), env, deps));
+    expect(answer).toEqual({ status: 400, body: { error: 'bad_request' } });
+    expect(batches).toHaveLength(0);
+  });
+
+  it('answers terms_changed to a sign-up naming other terms, reading and sending nothing', async () => {
+    const { env, deps, batches, mails } = setting();
+    const body = { email: 'new@example.test', purpose: 'sign-up', terms: '2026-11-23' };
+    expect(await answerOf(await handleEmailStart(start(body), env, deps))).toEqual({ status: 409, body: { error: 'terms_changed' } });
+    expect(batches).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+  });
+
+  it("stores the page's language with the terms on the code", async () => {
+    const { env, deps, batches } = setting();
+    await handleEmailStart(start({ email: 'new@example.test', purpose: 'sign-up', locale: 'th' }), env, deps);
+    expect(batches[1]?.[1]?.values.slice(5)).toEqual([LEGAL_VERSION, 'th', NOW]);
+  });
+
+  it.each(['sign-in', 'recovery'])('needs no terms for a %s', async (purpose) => {
+    const { env, deps, mails } = setting({ userId: 'u-1' });
+    expect(await answerOf(await handleEmailStart(start({ email: 'old@example.test', purpose }), env, deps))).toEqual(SENT);
+    expect(mails[0]?.text).toContain(CODE);
   });
 });
 
@@ -176,7 +232,17 @@ describe('POST /api/app/email/start: what is mailed', () => {
     ]);
     const hash = await addressHash(SECRET, 'new@example.test');
     expect(stored[0]?.values).toEqual([hash, 'sign-up']);
-    expect(stored[1]?.values).toEqual([hash, 'sign-up', expect.stringMatching(/^[0-9a-f]{64}$/), NOW + CODE_TTL_MS, NOW]);
+    // The acceptance travels with the code (shyden-labs/ShyTalk#142 AC3): the version, the page's language, the time.
+    expect(stored[1]?.values).toEqual([
+      hash,
+      'sign-up',
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      NOW + CODE_TTL_MS,
+      NOW,
+      LEGAL_VERSION,
+      'en',
+      NOW,
+    ]);
     // Only the account lookup reads the plain address; no write holds it or the code.
     const writes = batches.flat().filter(({ sql }) => !sql.startsWith('SELECT'));
     expect(JSON.stringify(writes)).not.toContain('new@example.test');
@@ -203,6 +269,8 @@ describe('POST /api/app/email/start: what is mailed', () => {
     expect(await answerOf(await handleEmailStart(start({ email: 'old@example.test', purpose: 'recovery' }), env, deps))).toEqual(SENT);
     expect(mails[0]?.text).toContain(CODE);
     expect(batches[1]?.[1]?.values[1]).toBe('recovery');
+    // A recovery accepts nothing: no terms on its code.
+    expect(batches[1]?.[1]?.values.slice(5)).toEqual([null, null, null]);
   });
 
   // An email code signs in (shyden-labs/ShyTalk#677 AC3), under its own purpose.
@@ -213,6 +281,7 @@ describe('POST /api/app/email/start: what is mailed', () => {
     expect(mails[0]?.text).toContain(CODE);
     expect(mails[0]?.text).toContain(t('en', 'email.signInIntro'));
     expect(batches[1]?.map(({ values }) => values[1])).toEqual(['sign-in', 'sign-in']);
+    expect(batches[1]?.[1]?.values.slice(5)).toEqual([null, null, null]);
   });
 
   it('mails an address with no account a note with no code, answering the same, after the same floor', async () => {

@@ -12,8 +12,9 @@ import type { ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { startSession } from './code-sign-in.ts';
 import { replaceRecoveryCodes, type CodeSignInEnv } from './recovery-codes.ts';
-import type { SetupIdentity } from './setup-identity.ts';
+import type { SetupIdentity, TermsAccepted } from './setup-identity.ts';
 import type { SignInEnv } from './sign-in.ts';
+import { termsStatements } from './terms.ts';
 
 export type MethodKind = 'passkey' | 'totp';
 
@@ -107,14 +108,21 @@ export async function spendSetupToken(env: SignInEnv, hash: string, now: number)
 }
 
 /** What makes a sign-up's member: the user row and its audit row. */
-export function memberStatements(env: SignInEnv, identity: { userId: string; email: string }, now: number): unknown[] {
+export function memberStatements(
+  env: SignInEnv,
+  identity: { userId: string; email: string; terms: TermsAccepted },
+  now: number,
+): unknown[] {
   const { DB } = env;
-  const actor = `user:${identity.userId}`;
+  const { userId, email, terms } = identity;
+  const actor = `user:${userId}`;
   const at = new Date(now).toISOString();
   return [
     // No name until the member chooses one: the address's local part often holds a real name.
-    DB.prepare(CREATE_USER_SQL).bind(identity.userId, '', identity.email, at, at),
+    DB.prepare(CREATE_USER_SQL).bind(userId, '', email, at, at),
     audit(env, { actor, action: 'user.create', subject: actor, detail: { via: 'email' } }),
+    // The proof of the terms the member accepted (shyden-labs/ShyTalk#142), kept with the member.
+    ...termsStatements(env, userId, terms),
   ];
 }
 
