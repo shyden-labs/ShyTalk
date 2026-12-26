@@ -83,6 +83,7 @@ describe('fieldFindings', () => {
 
   it('names a probe that sampled fewer fields than the page holds, so a silent probe never passes', () => {
     expect(fieldFindings([], 2)).toEqual(['sampled 0 of the 2 fields the page holds']);
+    expect(fieldFindings([field({ fill: NAVY }), field({ fill: NAVY })], 1)).toEqual(['sampled 2 of the 1 fields the page holds']);
   });
 
   it('names a count that differs and every weak field together', () => {
