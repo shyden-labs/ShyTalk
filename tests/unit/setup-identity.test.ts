@@ -140,6 +140,22 @@ describe('setupIdentity', () => {
     });
   });
 
+  // A second step's challenge holds a member too, but sets up nothing, even beside a matured recovery (shyden-labs/ShyTalk#677).
+  it('refuses a second-step challenge with 401 when that member has a recovery whose time has come, reading no recovery', async () => {
+    const { env, all } = setting({
+      token: { purpose: 'second-step', user_id: 'u-1', email: 'm@example.test', expires_at: NOW + 600_000, used_at: null },
+      recovery: { id: 3, completes_at: NOW },
+    });
+    expect(await refusal(await setupIdentity(env, null, 'tok', deps))).toEqual({ status: 401, body: { error: 'sign_in_refused' } });
+    expect(all().some(({ sql }) => sql.startsWith('SELECT id, completes_at'))).toBe(false);
+  });
+
+  it('looks up only sign-up and recovery tokens', async () => {
+    const { env, all } = setting({ token: null });
+    await setupIdentity(env, null, 'tok', deps);
+    expect(all().find(({ sql }) => sql.startsWith('SELECT purpose'))?.sql).toMatch(/purpose IN \('sign-up', 'recovery'\)/);
+  });
+
   it('refuses a recovery token whose recovery was cancelled with 401', async () => {
     const { env } = setting({
       token: { purpose: 'recovery', user_id: 'u-1', email: null, expires_at: NOW + 86_400_000, used_at: null },

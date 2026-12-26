@@ -26,7 +26,8 @@ export interface Finished {
 }
 
 const CREATE_USER_SQL = 'INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)';
-const SPEND_TOKEN_SQL = 'UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL';
+const SPEND_TOKEN_SQL =
+  "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL";
 const COMPLETE_RECOVERY_SQL = "UPDATE account_recovery SET state = 'completed', ended_at = ? WHERE id = ? AND state = 'pending'";
 const END_SESSIONS_SQL = 'DELETE FROM session WHERE "userId" = ?';
 /** One `session.end` row per session a recovery ends, naming the session, never its token (shyden-labs/ShyTalk#177). */
