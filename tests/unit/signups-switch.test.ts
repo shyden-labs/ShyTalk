@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { signUpsOpen } from '../../workers/web/src/app/signups.ts';
 import { handleEmailStart, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
 import { setupIdentityByHash, type SetupEnv } from '../../workers/web/src/app/setup-identity.ts';
@@ -70,7 +71,7 @@ function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined
   const request = new Request('https://site.example.test/api/app/email/start', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email: 'new@example.test', purpose, locale: 'en' }),
+    body: JSON.stringify({ email: 'new@example.test', purpose, locale: 'en', ...(purpose === 'sign-up' ? { terms: LEGAL_VERSION } : {}) }),
   });
   return { answer: handleEmailStart(request, env, deps), mails, statements };
 }

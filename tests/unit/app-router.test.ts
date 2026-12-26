@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
 import { isAppApi, readyForSignIn } from '../../workers/web/src/app/router.ts';
@@ -127,7 +128,7 @@ describe('/api/app/sign-in and sign-out', () => {
   const signUpStart = (): Request =>
     new Request('https://site.example.test/api/app/email/start', {
       method: 'POST',
-      body: JSON.stringify({ email: 'new@example.test', purpose: 'sign-up', locale: 'en' }),
+      body: JSON.stringify({ email: 'new@example.test', purpose: 'sign-up', locale: 'en', terms: LEGAL_VERSION }),
       headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
     });
   /** As `ready`, with a database whose send-limit insert changes nothing, so a start that passes the switch answers 429. */
