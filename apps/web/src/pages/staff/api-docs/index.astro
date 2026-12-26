@@ -19,9 +19,9 @@ import swaggerUi from 'swagger-ui-dist/swagger-ui-bundle.js?url';
 
 <script>
   /** The part of Swagger UI's bundle used here, which it puts on `window` as it loads. */
-  type SwaggerUi = (options: { dom_id: string; spec: object; supportedSubmitMethods: string[] }) => unknown;
+  type SwaggerUi = (options: { dom_id: string; spec: object; supportedSubmitMethods: string[]; plugins: unknown[] }) => unknown;
   const { SwaggerUIBundle } = window as unknown as { SwaggerUIBundle: SwaggerUi };
-  import { environmentOf, forThisSite } from '../../../staff/api-docs.ts';
+  import { docsLayout, environmentOf, forThisSite, nameControls } from '../../../staff/api-docs.ts';
 
   /** The health answer's environment, or null when it cannot be read, so nothing is offered to try. */
   async function environment(): Promise<ReturnType<typeof environmentOf>> {
@@ -38,7 +38,10 @@ import swaggerUi from 'swagger-ui-dist/swagger-ui-bundle.js?url';
     environment(),
   ]);
   const shown = forThisSite(spec, location.origin, where);
-  SwaggerUIBundle({ dom_id: '#swagger-ui', spec: shown.spec, supportedSubmitMethods: shown.supportedSubmitMethods });
+  // Swagger UI draws its fields, samples and response tables as operations open: each is named as it appears (#696).
+  const docs = document.querySelector('#swagger-ui');
+  if (docs !== null) new MutationObserver(() => nameControls(docs)).observe(docs, { childList: true, subtree: true });
+  SwaggerUIBundle({ dom_id: '#swagger-ui', spec: shown.spec, supportedSubmitMethods: shown.supportedSubmitMethods, plugins: [docsLayout] });
 </script>
 
 <style>

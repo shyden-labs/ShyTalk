@@ -57,3 +57,50 @@ describe('environmentOf', () => {
     expect(environmentOf(status, body)).toBeNull();
   });
 });
+
+describe('forThisSite, the shared parameters', () => {
+  const SHARED = {
+    ...SPEC,
+    components: { parameters: { Platform: { name: 'X-ShyTalk-Platform', in: 'header', required: true } } },
+    paths: {
+      '/api/app/health': {
+        parameters: [{ $ref: '#/components/parameters/Platform' }],
+        get: { parameters: [{ $ref: '#/components/parameters/Platform' }, { name: 'id', in: 'path' }] },
+      },
+      '/api/app/plain': { post: {} },
+    },
+  };
+
+  it('writes the shared parameters out in full, for the path and each operation', () => {
+    // Swagger UI loses path-level `$ref` parameters, drawing them empty, when many operations open at once (#696).
+    const { spec } = forThisSite(SHARED, 'https://site.example', 'prod');
+    const platform = SHARED.components.parameters.Platform;
+    expect(spec.paths['/api/app/health'].parameters).toEqual([platform]);
+    expect(spec.paths['/api/app/health'].get.parameters).toEqual([platform, { name: 'id', in: 'path' }]);
+    expect(spec.paths['/api/app/plain']).toEqual({ post: {} });
+  });
+
+  it('leaves the spec it was given as it was', () => {
+    forThisSite(SHARED, 'https://site.example', 'prod');
+    expect(SHARED.paths['/api/app/health'].parameters).toEqual([{ $ref: '#/components/parameters/Platform' }]);
+  });
+
+  it('keeps a spec with no paths, and parameters that are not a list, as they are', () => {
+    const { paths: _paths, ...pathless } = SPEC;
+    expect(forThisSite(pathless, 'https://site.example', 'prod').spec).not.toHaveProperty('paths');
+    const odd = { ...SPEC, paths: { '/a': { parameters: 'none', get: { parameters: null }, summary: 'A' } } };
+    expect(forThisSite(odd, 'https://site.example', 'prod').spec.paths).toEqual(odd.paths);
+  });
+
+  it('keeps a reference to something other than a shared parameter', () => {
+    const other = { ...SPEC, paths: { '/a': { parameters: [{ $ref: '#/components/schemas/Platform' }, { name: 'q', in: 'query' }] } } };
+    expect(forThisSite(other, 'https://site.example', 'prod').spec.paths).toEqual(other.paths);
+  });
+
+  it('keeps a reference it cannot write out', () => {
+    const unknown = { ...SPEC, paths: { '/a': { parameters: [{ $ref: '#/components/parameters/Missing' }] } } };
+    expect(forThisSite(unknown, 'https://site.example', 'prod').spec.paths['/a'].parameters).toEqual([
+      { $ref: '#/components/parameters/Missing' },
+    ]);
+  });
+});
