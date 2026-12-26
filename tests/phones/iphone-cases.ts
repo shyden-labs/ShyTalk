@@ -12,7 +12,7 @@ import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
 import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN, builtShydeskOrigin } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
-import { LEGAL_DOCS, legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
+import { LEGAL_DOCS, legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { codeIn, envMailboxPassword, MAIL_CEILING_MS, plusAddress, waitForAnyMail, waitForMail } from './test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
@@ -435,6 +435,31 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         await brandLookInDark(page, check, `${prefix}/sign-in/`);
       },
     ),
+    // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5). A phone
+    // cannot watch the page's requests, so where its Playwright twin checks that no code was asked for, this checks
+    // that the code step never showed.
+    counted(
+      `${lang}: the sign-up page says what an account keeps and asks for the terms in ${lang} by one unticked box, linking the legal pages in its language, sending nothing until ticked, passes axe, with no CSP refusal`,
+      async (page, check) => {
+        await page.goto(`${prefix}/sign-up/`);
+        check.ok(await visibleWithin(page, '#email-address'), 'no visible address field');
+        check.equal(await page.text('[data-testid="sign-up-notice"]'), t(locale, 'account.signUpNotice'));
+        check.equal(await page.count('#email-flow input[type="checkbox"]'), 1);
+        check.equal(await page.count('#terms-accept:checked'), 0);
+        check.equal(await page.attribute('#terms-link', 'href'), legalPath(locale, 'terms'));
+        check.equal(await page.attribute('#privacy-link', 'href'), legalPath(locale, 'privacy'));
+        await page.type('#email-address', 'nobody@example.test');
+        await page.tap('#email-submit');
+        check.equal(await page.count('#terms-accept:invalid'), 1);
+        check.equal(await page.isVisible('#email-answer'), false, 'an answer shows while the box is unticked');
+        await page.tap('#terms-accept');
+        check.equal(await page.count('#terms-accept:checked'), 1);
+        await brandLook(page, check, `${prefix}/sign-up light`);
+        await brandLookInDark(page, check, `${prefix}/sign-up/`);
+        check.equal(await page.isVisible('#code-form'), false, 'the code step showed while the box was unticked');
+        check.deepEqual(await page.cspRefusals(), []);
+      },
+    ),
     counted(
       `${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`,
       async (page, check) => {
@@ -816,6 +841,8 @@ async function joinOnIphone(page: SafariPage, check: Check, tag: string, address
   // The form shows once the page has asked whether it is signed in (#213): 0 typed on both phones before this wait.
   check.ok(await visibleWithin(page, '#email-address'), 'no visible sign-up form');
   await page.type('#email-address', address);
+  // The terms first, by a tap on the unticked box (shyden-labs/ShyTalk#142 AC1).
+  await page.tap('#terms-accept');
   await page.tap('#email-submit');
   await check.waitForText(page, '#email-answer', t('en', 'account.sent'));
   check.ok(await page.isVisible('#email-answer'), 'no visible answer');
@@ -1094,6 +1121,8 @@ const SKIP_JOURNEY: IphoneCase = counted(
     await page.goto('/sign-up');
     check.ok(await visibleWithin(page, '#email-address'), 'no visible sign-up form');
     await page.type('#email-address', address);
+    // The terms first, by a tap on the unticked box (shyden-labs/ShyTalk#142 AC1).
+    await page.tap('#terms-accept');
     await page.tap('#email-submit');
     await check.waitForText(page, '#email-answer', t('en', 'account.sent'));
     const codeMail = await waitForAnyMail(tag, { password: envMailboxPassword() });
@@ -1122,6 +1151,8 @@ const RECOVERY_PAGES: IphoneCase = counted(
     await page.goto('/recover');
     // The form shows once the page has asked whether it is signed in (#213).
     check.ok(await visibleWithin(page, '#email-address'), 'no visible recovery form');
+    // A recovery accepts nothing new: no terms box (shyden-labs/ShyTalk#142).
+    check.equal(await page.count('#email-flow input[type="checkbox"]'), 0);
     await page.type('#email-address', plusAddress(`iphone-air-recover-${String(Date.now())}`));
     await page.tap('#email-submit');
     await check.waitForText(page, '#email-answer', t('en', 'account.sent'));

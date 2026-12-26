@@ -13,6 +13,7 @@ export const ACCOUNT_PRIVACY_KEYS = [
   'account6',
   'account7',
   'account8',
+  'account9',
   'accountWhy',
   'briefH',
   'brief1',

@@ -9,7 +9,13 @@ import type { SetupIdentity } from '../../workers/web/src/app/setup-identity.ts'
  * tests); this pins what the routes do with them.
  */
 
-const SIGN_UP: SetupIdentity = { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: 'th' };
+const SIGN_UP: SetupIdentity = {
+  kind: 'sign-up',
+  userId: 'u-new',
+  email: 'new@example.test',
+  tokenHash: 'th',
+  terms: { version: '2026-12-27', locale: 'en', at: 1 },
+};
 const MEMBER: SetupIdentity = { kind: 'session', userId: 'u-1' };
 
 function deps(overrides: Partial<TotpRouteDeps> = {}): TotpRouteDeps & { calls: string[] } {

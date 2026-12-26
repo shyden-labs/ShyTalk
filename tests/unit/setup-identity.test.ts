@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { setupIdentity, setupIdentityByHash, type SetupEnv } from '../../workers/web/src/app/setup-identity.ts';
 import type { AppSession } from '../../workers/web/src/app/session.ts';
@@ -18,7 +19,16 @@ interface Recorded {
 }
 
 interface Rows {
-  token?: { purpose: string; user_id: string | null; email: string | null; expires_at: number; used_at: number | null } | null;
+  token?: {
+    purpose: string;
+    user_id: string | null;
+    email: string | null;
+    expires_at: number;
+    used_at: number | null;
+    terms_version?: string | null;
+    terms_locale?: string | null;
+    terms_at?: number | null;
+  } | null;
   /** The user id the read-back after the claim finds (another setup may have claimed first). */
   claimed?: string;
   userWithEmail?: boolean;
@@ -49,7 +59,17 @@ function setting(rows: Rows) {
 }
 
 const deps = { now: () => NOW, newId: () => 'u-new' };
-const LIVE_SIGN_UP = { purpose: 'sign-up', user_id: null, email: 'new@example.test', expires_at: NOW + 60_000, used_at: null };
+/** The terms a sign-up token carries from its code (shyden-labs/ShyTalk#142), and the identity's copy of them. */
+const TOKEN_TERMS = { terms_version: LEGAL_VERSION, terms_locale: 'vi', terms_at: NOW - 5_000 };
+const TERMS = { version: LEGAL_VERSION, locale: 'vi', at: NOW - 5_000 };
+const LIVE_SIGN_UP = {
+  purpose: 'sign-up',
+  user_id: null,
+  email: 'new@example.test',
+  expires_at: NOW + 60_000,
+  used_at: null,
+  ...TOKEN_TERMS,
+};
 
 async function refusal(answer: unknown): Promise<{ status: number; body: unknown }> {
   if (!(answer instanceof Response)) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
@@ -97,10 +117,17 @@ describe('setupIdentity', () => {
       userId: 'u-first',
       email: 'new@example.test',
       tokenHash: await tokenHash('tok'),
+      terms: TERMS,
     });
     const claim = all().find(({ sql }) => sql.startsWith('UPDATE one_time_token SET user_id'));
     expect(claim?.sql).toContain('user_id IS NULL');
     expect(claim?.values).toEqual(['u-new', await tokenHash('tok')]);
+  });
+
+  it('refuses a sign-up token holding no terms, claiming no member id (#142)', async () => {
+    const { env, all } = setting({ token: { ...LIVE_SIGN_UP, terms_version: null, terms_locale: null, terms_at: null } });
+    expect(await refusal(await setupIdentity(env, null, 'tok', deps))).toEqual({ status: 401, body: { error: 'sign_in_refused' } });
+    expect(all().some(({ sql }) => sql.startsWith('UPDATE'))).toBe(false);
   });
 
   it('keeps the member id of a sign-up token once set', async () => {
@@ -174,6 +201,7 @@ describe('setupIdentityByHash (the passkey plugin keeps the hash, never the toke
       userId: 'u-set',
       email: 'new@example.test',
       tokenHash: hash,
+      terms: TERMS,
     });
     expect(all().find(({ sql }) => sql.startsWith('SELECT purpose'))?.values).toEqual([hash]);
   });

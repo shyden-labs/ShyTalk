@@ -383,6 +383,44 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(refusals).toEqual([]);
   });
 
+  // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5): the notice
+  // and the legal links in this language, one unticked box and no other (no consent is asked), and no code sent until
+  // the box is ticked, the browser's own check stopping the form.
+  test(`${lang}: the sign-up page says what an account keeps and asks for the terms in ${lang} by one unticked box, linking the legal pages in its language, sending nothing until ticked, passes axe, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = await cspRefusals(page);
+    const starts: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/app/email/start') starts.push(request.method());
+    });
+    await page.goto(`${prefix}/sign-up/`, { waitUntil: 'load' });
+    const flow = page.locator('#email-flow');
+    const email = page.getByLabel(t(locale, 'account.emailLabel'));
+    await expect.soft(email).toBeVisible();
+    await expect.soft(page.getByTestId('sign-up-notice')).toHaveText(t(locale, 'account.signUpNotice'));
+    const box = flow.getByRole('checkbox');
+    await expect.soft(box).toHaveCount(1);
+    await expect.soft(box).not.toBeChecked();
+    await expect
+      .soft(flow.getByRole('link', { name: t(locale, 'account.termsLink'), exact: true }))
+      .toHaveAttribute('href', legalPath(locale, 'terms'));
+    await expect
+      .soft(flow.getByRole('link', { name: t(locale, 'account.privacyLink'), exact: true }))
+      .toHaveAttribute('href', legalPath(locale, 'privacy'));
+    await email.pressSequentially('nobody@example.test');
+    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+    await expect.soft(box).toHaveJSProperty('validity.valueMissing', true);
+    await expect.soft(page.getByRole('status')).toBeHidden();
+    await box.click();
+    await expect.soft(box).toBeChecked();
+    // The page's look in both modes (global rule 2026-11-25).
+    await brandLook(page, `${prefix}/sign-up light`);
+    await brandLookInDark(page, `${prefix}/sign-up/`);
+    expect.soft(starts, 'no code asked for while the box was unticked').toEqual([]);
+    expect(refusals).toEqual([]);
+  });
+
   // Link previews (shyden-labs/ShyTalk#198 AC1, AC3): every page the site builds in this language, read as a preview
   // fetcher reads it (its HTML as served, no scripts run, so a page that sends a signed-out visitor on still counts),
   // its tags in this language with addresses on the built environment's origin, and its picture 1200 by 630 and more
@@ -750,6 +788,8 @@ async function joinWithAuthenticator(page: Page, mailbox: Mailbox): Promise<{ se
   // The form shows once the page has asked whether it is signed in (#213): typing waits for it, as a person does.
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  // The terms first, by a real click on the unticked box (shyden-labs/ShyTalk#142 AC1).
+  await page.locator('#email-flow').getByRole('checkbox').click();
   await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   const answer = page.getByRole('status');
@@ -939,6 +979,8 @@ test('joining with the mailed code and skipping the second step, then signing ba
   await page.goto('/sign-up', { waitUntil: 'load' });
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  // The terms first, by a real click on the unticked box (shyden-labs/ShyTalk#142 AC1).
+  await page.locator('#email-flow').getByRole('checkbox').click();
   await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
@@ -973,6 +1015,8 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
   await page.goto('/recover', { waitUntil: 'load' });
   // The form shows once the page has asked whether it is signed in (#213).
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
+  // A recovery accepts nothing new: no terms box (shyden-labs/ShyTalk#142).
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
   await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
