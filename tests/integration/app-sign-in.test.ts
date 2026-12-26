@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { END_SESSION_SQL, handleSignIn, handleSignOut, type SignInEnv } from '../../workers/web/src/app/sign-in.ts';
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
@@ -31,6 +32,7 @@ beforeAll(async () => {
   env = {
     ...settings,
     DB: local.DB,
+    SIGNUPS_OPEN: 'true',
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   };
@@ -69,8 +71,18 @@ const post = (path: string, body: unknown, token?: string): Request =>
 describe('app sign-in on D1', () => {
   it('a Google sign-in makes one user, one session and one audit row; again reuses the user; sign-out deletes the session row on one chain, and the old token then gets 401', async () => {
     const email = 'google-person@example.test';
-    const first = await handleSignIn(
+    // Without the terms, an unknown identity becomes no member (shyden-labs/ShyTalk#142): the app shows the notice first.
+    const unaccepted = await handleSignIn(
       post('sign-in/google', { idToken: await provider.idToken({ email, sub: 'g-1' }) }),
+      env,
+      auth,
+      'google',
+    );
+    expect.soft(unaccepted.status, 'a first sign-in without terms').toBe(401);
+    expect.soft(await unaccepted.json()).toEqual({ error: 'no_account' });
+    expect.soft(await count('user WHERE email = ?', email), 'no member without terms').toBe(0);
+    const first = await handleSignIn(
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-1' }) }),
       env,
       auth,
       'google',
@@ -80,9 +92,16 @@ describe('app sign-in on D1', () => {
     expect.soft(await count('user WHERE email = ?', email)).toBe(1);
     expect.soft(await count('session WHERE token = ? AND userId = ?', token, userId)).toBe(1);
     expect.soft(await count("audit WHERE action = 'session.start' AND actor = ?", `user:${userId}`)).toBe(1);
+    // The acceptance is kept with the new member, in English when the app names no language (#142 AC3).
+    expect.soft(await count("terms_acceptance WHERE user_id = ? AND version = ? AND locale = 'en'", userId, LEGAL_VERSION)).toBe(1);
 
     const again = (await (
-      await handleSignIn(post('sign-in/google', { idToken: await provider.idToken({ email, sub: 'g-1' }) }), env, auth, 'google')
+      await handleSignIn(
+        post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-1' }) }),
+        env,
+        auth,
+        'google',
+      )
     ).json()) as {
       userId: string;
     };
@@ -108,7 +127,7 @@ describe('app sign-in on D1', () => {
   it('an Apple sign-in signs in and keeps no provider token on its account row', async () => {
     const email = 'apple-person@example.test';
     const response = await handleSignIn(
-      post('sign-in/apple', { idToken: await provider.appleToken('n-a', { email, sub: 'a-1' }), nonce: 'n-a' }),
+      post('sign-in/apple', { terms: LEGAL_VERSION, idToken: await provider.appleToken('n-a', { email, sub: 'a-1' }), nonce: 'n-a' }),
       env,
       auth,
       'apple',
@@ -121,7 +140,7 @@ describe('app sign-in on D1', () => {
   it('an Apple sign-in with a wrong nonce is refused and writes nothing', async () => {
     const email = 'apple-wrong@example.test';
     const response = await handleSignIn(
-      post('sign-in/apple', { idToken: await provider.appleToken('n-1', { email }), nonce: 'n-2' }),
+      post('sign-in/apple', { terms: LEGAL_VERSION, idToken: await provider.appleToken('n-1', { email }), nonce: 'n-2' }),
       env,
       auth,
       'apple',
@@ -151,14 +170,14 @@ describe('app sign-in on D1', () => {
       ),
     ]);
     const linked = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email: 'verified@example.test', sub: 'g-v' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email: 'verified@example.test', sub: 'g-v' }) }),
       env,
       auth,
       'google',
     );
     expect(((await linked.json()) as { userId: string }).userId).toBe('verified-1');
     const refused = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email: 'unverified@example.test', sub: 'g-u' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email: 'unverified@example.test', sub: 'g-u' }) }),
       env,
       auth,
       'google',
@@ -174,7 +193,7 @@ describe('app sign-in on D1', () => {
       DB: { prepare: (sql) => local.DB.prepare(sql), batch: () => Promise.reject(new Error('audit write failed')) },
     };
     const response = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email, sub: 'g-f' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-f' }) }),
       failing,
       auth,
       'google',
@@ -185,7 +204,7 @@ describe('app sign-in on D1', () => {
 
   it('a sign-out whose end batch fails on D1 keeps the session row and logs the failure on the chain', async () => {
     const signedIn = await handleSignIn(
-      post('sign-in/google', { idToken: await provider.idToken({ email: 'stayer@example.test', sub: 'g-s' }) }),
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email: 'stayer@example.test', sub: 'g-s' }) }),
       env,
       auth,
       'google',

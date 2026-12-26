@@ -8,7 +8,7 @@
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixture.ts';
+import { test, expect, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
@@ -149,12 +149,24 @@ async function brandLookInDark(page: Page, path: string): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-/** Every console line the browser writes about the CSP refusing something. */
-function cspRefusals(page: Page): string[] {
+/** The name the page calls to hand each Content Security Policy violation back to the test. */
+const VIOLATION_BINDING = '__shytalkCspViolation';
+
+/**
+ * Every Content Security Policy refusal on every page the test opens from here on: each `securitypolicyviolation`
+ * event, as "<directive> <blocked>", recorded before the page's own scripts run (all three engines fire it; their
+ * console wording differs, so the console alone missed Firefox's, shyden-labs/ShyTalk#329), and each console line
+ * naming the policy.
+ */
+async function cspRefusals(page: Page): Promise<string[]> {
   const refusals: string[] = [];
   page.on('console', (message) => {
     if (/Content Security Policy/i.test(message.text())) refusals.push(message.text());
   });
+  await page.exposeFunction(VIOLATION_BINDING, (violation: string) => refusals.push(violation));
+  await page.addInitScript(`document.addEventListener('securitypolicyviolation', (event) => {
+  window.${VIOLATION_BINDING}(event.effectiveDirective + ' ' + (event.blockedURI || 'inline'));
+});`);
   return refusals;
 }
 
@@ -166,7 +178,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the home page answers 200 in ${lang}, shows its heading, its roadmap link and no closed-testing link, passes axe, each footer legal link opens the right page, with its note if any, passing axe, and its language menu opens, shuts and changes the language, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -241,7 +253,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   });
 
   test(`${lang}: an unknown page answers 404 in ${lang}, with no CSP refusal`, async ({ page }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/no-such-page`, { waitUntil: 'load' });
     expect(response?.status()).toBe(404);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
@@ -260,7 +272,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the holding page shows ShyTalk's brand, the language menu and the hellos, in ${lang}, passing axe, keeping still for reduced motion and fitting a phone, its menu opening, shutting and changing the language, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/holding`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -320,7 +332,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the closed-testing page shows the form and every statement in ${lang}, passes axe, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/closed-testing`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -341,7 +353,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the confirm page passes axe, and its button with a dead link shows link-expired in ${lang}, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     await page.goto(`${prefix}/closed-testing/confirm?t=no-such-link`, { waitUntil: 'load' });
     // Each page's look in both modes (shyden-labs/ShyTalk#410, #586).
     await brandLook(page, `${prefix}/closed-testing/confirm light`);
@@ -356,6 +368,61 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(refusals).toEqual([]);
   });
 
+  // The sign-in page starts with the address and a mailed code; the second step shows only after it (shyden-labs/ShyTalk#677 AC5).
+  test(`${lang}: the sign-in page asks for the address and a mailed code first in ${lang}, with no second step shown, passes axe, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = await cspRefusals(page);
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    await expect.soft(page.getByLabel(t(locale, 'account.emailLabel'))).toBeVisible();
+    await expect.soft(page.getByRole('button', { name: t(locale, 'account.sendCode') })).toBeVisible();
+    await expect.soft(page.getByTestId('second-step')).toBeHidden();
+    await expect.soft(page.getByLabel(t(locale, 'account.authenticatorCodeLabel'))).toBeHidden();
+    await expect.soft(page.getByRole('button', { name: t(locale, 'account.signInWithPasskey') })).toBeHidden();
+    // The page's look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${prefix}/sign-in light`);
+    await brandLookInDark(page, `${prefix}/sign-in/`);
+    expect(refusals).toEqual([]);
+  });
+
+  // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5): the notice
+  // and the legal links in this language, one unticked box and no other (no consent is asked), and no code sent until
+  // the box is ticked, the browser's own check stopping the form.
+  test(`${lang}: the sign-up page says what an account keeps and asks for the terms in ${lang} by one unticked box, linking the legal pages in its language, sending nothing until ticked, passes axe, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = await cspRefusals(page);
+    const starts: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/app/email/start') starts.push(request.method());
+    });
+    await page.goto(`${prefix}/sign-up/`, { waitUntil: 'load' });
+    const flow = page.locator('#email-flow');
+    const email = page.getByLabel(t(locale, 'account.emailLabel'));
+    await expect.soft(email).toBeVisible();
+    await expect.soft(page.getByTestId('sign-up-notice')).toHaveText(t(locale, 'account.signUpNotice'));
+    const box = flow.getByRole('checkbox');
+    await expect.soft(box).toHaveCount(1);
+    await expect.soft(box).not.toBeChecked();
+    await expect
+      .soft(flow.getByRole('link', { name: t(locale, 'account.termsLink'), exact: true }))
+      .toHaveAttribute('href', legalPath(locale, 'terms'));
+    await expect
+      .soft(flow.getByRole('link', { name: t(locale, 'account.privacyLink'), exact: true }))
+      .toHaveAttribute('href', legalPath(locale, 'privacy'));
+    await email.pressSequentially('nobody@example.test');
+    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+    await expect.soft(box).toHaveJSProperty('validity.valueMissing', true);
+    await expect.soft(page.getByRole('status')).toBeHidden();
+    await box.click();
+    await expect.soft(box).toBeChecked();
+    // The page's look in both modes (global rule 2026-11-25).
+    await brandLook(page, `${prefix}/sign-up light`);
+    await brandLookInDark(page, `${prefix}/sign-up/`);
+    expect.soft(starts, 'no code asked for while the box was unticked').toEqual([]);
+    expect(refusals).toEqual([]);
+  });
+
   // Link previews (shyden-labs/ShyTalk#198 AC1, AC3): every page the site builds in this language, read as a preview
   // fetcher reads it (its HTML as served, no scripts run, so a page that sends a signed-out visitor on still counts),
   // its tags in this language with addresses on the built environment's origin, and its picture 1200 by 630 and more
@@ -364,7 +431,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the support page shows its heading and lines, and embeds ShyDesk's contact piece in ${lang}, passes axe, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -429,7 +496,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
   test(`${lang}: the roadmap page shows the board at once in ${lang}, its heading, a button named with its state for each milestone, the bar and when it was last read; a press opens that milestone's panel and Close shuts it; it passes axe and fits a phone's width, with no CSP refusal`, async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${prefix}/roadmap`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
@@ -582,7 +649,7 @@ test.describe('in a Thai browser', () => {
   test('the ticket page opens the ticket view in the browser’s language, keeping the emailed token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${TICKET_PATH}#t=${E2E_TICKET_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="ticket"]');
@@ -609,7 +676,7 @@ test.describe('in a Thai browser', () => {
   test('the appeal page opens the appeal view in the browser’s language, keeping the notice’s token, which its language menu keeps, English staying English, passes axe, with no CSP refusal', async ({
     page,
   }) => {
-    const refusals = cspRefusals(page);
+    const refusals = await cspRefusals(page);
     const response = await page.goto(`${APPEAL_PATH}#appeal=${E2E_APPEAL_TOKEN}`, { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
     const piece = page.locator('shydesk-support[view="appeal"]');
@@ -656,21 +723,69 @@ test('applying and following the mailed link confirms the address', async ({ pag
 });
 
 /**
- * Joining, in English, once per browser (shyden-labs/ShyTalk#133, #134): the
- * real form with real typing; the code read from the mail the site sent; an
- * authenticator app set up from the key the page shows (its code computed as
- * the member's app would); the ten recovery codes shown once; the account page;
- * sign-out; signing back in with the app's next code; the sign-up and recovery
- * pages saying signed in (#213); and a recovery, seen after signing in with a
- * saved recovery code. The authenticator
- * path runs unchanged in every browser; passkeys are proven on the phones by
- * real touches (spec 2026-11-09, Proof).
+ * The site mails at most 10 codes a minute to one connection (`SIGN_IN_LIMIT` in workers/web/wrangler.json), and this
+ * file's journeys run one after another from CI's one connection, as a class on one school's connection would. Since a
+ * sign-in mails a code too (shyden-labs/ShyTalk#677) they start about 11 in a minute, so each start first waits for a
+ * free place in that minute instead of meeting "Too many tries": a busy resource is waited for, the wait said and
+ * bounded by the minute, and the test's time grows by it. The phones need none: each mail takes them up to 48 s
+ * (2026-11-13).
  */
-test('joining with the mailed code and an authenticator app, then signing back in with it', async ({ page, mailbox }) => {
+const MAIL_STARTS_PER_MINUTE = 10;
+const MINUTE_MS = 60_000;
+const mailStarts: number[] = [];
+async function mailSlot(): Promise<void> {
+  const now = Date.now();
+  const recent = mailStarts.filter((at) => now - at < MINUTE_MS);
+  const oldest = recent.at(-MAIL_STARTS_PER_MINUTE);
+  if (recent.length >= MAIL_STARTS_PER_MINUTE && oldest !== undefined) {
+    // A second past the minute, for the limiter's own clock.
+    const wait = MINUTE_MS - (now - oldest) + 1_000;
+    console.log(
+      `waiting ${String(Math.ceil(wait / 1_000))} s for the connection's mail limit (${String(MAIL_STARTS_PER_MINUTE)} a minute)`,
+    );
+    test.info().setTimeout(test.info().timeout + wait);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  mailStarts.push(Date.now());
+}
+
+/**
+ * The first step on the sign-in page (shyden-labs/ShyTalk#677): the address typed, a new sign-in code mailed and typed.
+ * Each mail source answers only the newest mail, which may be a notice with no code (a recovery's), so it waits for a
+ * code mail other than the newest one before the send.
+ */
+async function firstStepByCode(page: Page, mailbox: Mailbox): Promise<void> {
+  const before = (await mailbox.anyMail()).text;
+  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await expect
+    .poll(
+      async () => {
+        const newest = await mailbox.anyMail();
+        return newest.subject === t('en', 'email.codeSubject') && newest.text !== before;
+      },
+      { timeout: MAIL_CEILING_MS },
+    )
+    .toBe(true);
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
+  await page.getByRole('button', { name: t('en', 'account.signInWithCode'), exact: true }).click();
+}
+
+/**
+ * Joining, in English (shyden-labs/ShyTalk#133, #134): the real form with real typing; the code read from the mail the
+ * site sent; an authenticator app set up from the key the page shows (its code computed as the member's app would); the
+ * ten recovery codes shown once; then the account page. Answers the authenticator's secret and the recovery codes.
+ */
+async function joinWithAuthenticator(page: Page, mailbox: Mailbox): Promise<{ secret: Uint8Array; codes: string[] }> {
   await page.goto('/sign-up', { waitUntil: 'load' });
   // The form shows once the page has asked whether it is signed in (#213): typing waits for it, as a person does.
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  // The terms first, by a real click on the unticked box (shyden-labs/ShyTalk#142 AC1).
+  await page.locator('#email-flow').getByRole('checkbox').click();
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   const answer = page.getByRole('status');
   await expect(answer).toBeVisible();
@@ -693,26 +808,44 @@ test('joining with the mailed code and an authenticator app, then signing back i
   const codes = page.getByTestId('recovery-codes').getByRole('listitem');
   await expect(codes).toHaveCount(10);
   await expect(codes.first()).toHaveText(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
-  const savedCode = (await codes.first().textContent()) ?? '';
-  const appCode = (await codes.nth(1).textContent()) ?? '';
-  const blockedCode = (await codes.nth(2).textContent()) ?? '';
+  const saved = await codes.allTextContents();
   await page.getByRole('button', { name: t('en', 'account.codesSaved') }).click();
 
   await page.waitForURL('**/account/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
   await expect(page.getByTestId('method-authenticator')).toHaveText(t('en', 'account.authenticatorOn'));
   await expect(page.getByTestId('devices').getByRole('listitem')).toHaveCount(1);
-  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
+  return { secret, codes: saved };
+}
 
+/**
+ * Each journey below joins with its own address: a sign-in mails a code too (#677), and one address may be mailed 3
+ * times in 15 minutes (LIMIT_15_MIN), so no journey mails one address more than that. The authenticator path runs
+ * unchanged in every browser; passkeys are proven on the phones by real touches (spec 2026-11-09, Proof).
+ */
+test('joining with the mailed code and an authenticator app, then signing back in with it', async ({ page, mailbox }) => {
+  const { secret } = await joinWithAuthenticator(page, mailbox);
+  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
   await page.waitForURL('**/sign-in/');
-  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await firstStepByCode(page, mailbox);
+  // The member holds an authenticator and recovery codes, no passkey: only those are asked for, before any account page (#677 AC2).
+  await expect(page.getByTestId('second-step')).toBeVisible();
+  await expect(page.getByRole('button', { name: t('en', 'account.signInWithPasskey') })).toBeHidden();
+  await expect(page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true })).toBeVisible();
   await page.getByLabel(t('en', 'account.authenticatorCodeLabel')).pressSequentially(await totpAt(secret, 1));
   await page.getByRole('button', { name: t('en', 'account.signInWithAuthenticator'), exact: true }).click();
   await page.waitForURL('**/account/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
-  const pending = page.getByTestId('recovery-pending');
-  await expect(pending).toBeHidden();
+  await expect(page.getByTestId('recovery-pending')).toBeHidden();
+});
 
+test('a recovery started for an address shows once the member signs in with a saved recovery code, and is cancelled there', async ({
+  page,
+  mailbox,
+}) => {
+  const { codes } = await joinWithAuthenticator(page, mailbox);
+  const answer = page.getByRole('status');
+  const pending = page.getByTestId('recovery-pending');
   // Signed in, the sign-up and recovery pages say so and offer Sign out before anything else (#213).
   const signedIn = page.getByTestId('signed-in');
   const emailField = page.getByLabel(t('en', 'account.emailLabel'));
@@ -729,8 +862,9 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(signedIn).toBeHidden();
 
   // A recovery started for this address shows on a signed-in device, which cancels it there (#133 AC3).
-  const signUpCode = codeIn(mail);
+  const signUpCode = codeIn(await mailbox.anyMail());
   await emailField.pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(answer).toHaveText(t('en', 'account.sent'));
   // Each mail source answers only the newest mail: wait until the recovery code has replaced the sign-up one.
@@ -742,9 +876,9 @@ test('joining with the mailed code and an authenticator app, then signing back i
 
   // Signing back in with a recovery code: the authenticator's next steps may not have come round yet.
   await page.goto('/sign-in', { waitUntil: 'load' });
+  await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await emailField.pressSequentially(mailbox.address);
-  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(savedCode);
+  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(codes[0] ?? '');
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   // A recovery code's sign-in says how many are left before going on: ten were made, one is now used.
   await expect(answer).toHaveText(t('en', 'account.codesLeftAfterSignIn').replace('{count}', '9'));
@@ -758,14 +892,28 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await expect(page.getByTestId('recovery-pending-text')).toHaveText(filled(t('en', 'account.recoveryPending'), '{startedAt}'));
   await page.getByRole('button', { name: t('en', 'account.cancelButton'), exact: true }).click();
   await expect(pending).toBeHidden();
+});
 
+test('a ShyDesk suspension blocks the member, whose sign-in then says so and links the appeal page', async ({ page, mailbox }) => {
+  const { codes } = await joinWithAuthenticator(page, mailbox);
+  const answer = page.getByRole('status');
   // A ShyDesk suspension blocks the member (#343 AC2): the app's sign-in names the member, ShyDesk's signed delivery
   // suspends them and ends their sessions, and the sign-in page then says the account is blocked and links the appeal page.
   // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
-  // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
+  // spends this member's own tries, not the connection's, so other journeys keep their own. No
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
+  // The app's first step is an email code too, then the second step with its challenge (#677).
+  const lastCode = codeIn(await mailbox.anyMail());
+  await mailSlot();
+  expect((await page.request.post('/api/app/email/start', { data: { email: mailbox.address, purpose: 'sign-in' } })).status()).toBe(202);
+  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(lastCode);
+  const firstStep = await page.request.post('/api/app/email/verify', {
+    data: { email: mailbox.address, purpose: 'sign-in', code: codeIn(await mailbox.anyMail()) },
+  });
+  expect(firstStep.status()).toBe(200);
+  const { secondStep } = (await firstStep.json()) as { secondStep: { challenge: string } };
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
-    data: { email: mailbox.address, code: appCode },
+    data: { challenge: secondStep.challenge, code: codes[1] ?? '' },
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };
@@ -773,9 +921,9 @@ test('joining with the mailed code and an authenticator app, then signing back i
   const delivered = await page.request.post('/api/shydesk/callback', { data: suspension.body, headers: suspension.headers });
   expect(delivered.status()).toBe(200);
   await page.goto('/sign-in', { waitUntil: 'load' });
+  await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await emailField.pressSequentially(mailbox.address);
-  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(blockedCode);
+  await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(codes[2] ?? '');
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   await expect(answer).toHaveText(t('en', 'account.memberBlocked'));
   // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
@@ -807,11 +955,55 @@ function filled(line: string, placeholder: string): RegExp {
  * shows the code step whether or not the address has an account, and the
  * notice's cancel page answers by its button only.
  */
+/**
+ * Joining without a second step (shyden-labs/ShyTalk#677 AC7, Shyden 2026-12-26: offered at sign-up, never required):
+ * the mailed code, then "Skip for now"; the account page; sign-out; and signing back in with a mailed code alone,
+ * straight to the account page with no second step asked.
+ */
+test('joining with the mailed code and skipping the second step, then signing back in with a code alone', async ({ page, mailbox }) => {
+  await page.goto('/sign-up', { waitUntil: 'load' });
+  await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
+  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  // The terms first, by a real click on the unticked box (shyden-labs/ShyTalk#142 AC1).
+  await page.locator('#email-flow').getByRole('checkbox').click();
+  await mailSlot();
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
+  await page.getByRole('button', { name: t('en', 'account.confirmCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.signUpConfirmed'));
+  // In each colour mode (global rule 2026-11-25): the second step's offer and its Skip button pass axe, contrast included.
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect
+      .soft(
+        violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+        `axe, second step offered, ${scheme}`,
+      )
+      .toEqual([]);
+  }
+  await page.getByRole('button', { name: t('en', 'account.skipSecondStep'), exact: true }).click();
+
+  await page.waitForURL('**/account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
+  await expect(page.getByTestId('method-authenticator')).toHaveText(t('en', 'account.authenticatorOff'));
+  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
+
+  await page.waitForURL('**/sign-in/');
+  await firstStepByCode(page, mailbox);
+  await page.waitForURL('**/account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
+});
+
 test('asking to recover shows the code step, and a cancel link answers on its press', async ({ page, mailbox }) => {
   await page.goto('/recover', { waitUntil: 'load' });
   // The form shows once the page has asked whether it is signed in (#213).
   await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
+  // A recovery accepts nothing new: no terms box (shyden-labs/ShyTalk#142).
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await mailSlot();
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   const answer = page.getByRole('status');
   await expect(answer).toHaveText(t('en', 'account.sent'));

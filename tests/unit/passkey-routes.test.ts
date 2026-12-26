@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+
+/** The terms a sign-up carries to its member (shyden-labs/ShyTalk#142). */
+const TERMS = { version: '2026-12-27', locale: 'en', at: 1 } as const;
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { APIError } from 'better-auth/api';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
@@ -69,6 +72,8 @@ function world(
     },
   );
   let session: AppSession | null = null;
+  /** Live second-step challenges and the member each names (shyden-labs/ShyTalk#677); spent once. */
+  const secondSteps = new Map<string, string>();
   // Stands in for D1 failing as the plugin writes the passkey: the real call (and its hook) runs, then it fails.
   const failingWrites = {
     ...auth,
@@ -105,6 +110,17 @@ function world(
       );
     },
     sessionCookie: (token) => Promise.resolve(`session_token=${token}; HttpOnly`),
+    secondStep: {
+      take: (challenge) => {
+        const userId = typeof challenge === 'string' ? secondSteps.get(challenge) : undefined;
+        return Promise.resolve(userId === undefined ? null : { userId, email: `${userId}@example.test` });
+      },
+      spend: (challenge) => Promise.resolve(secondSteps.delete(challenge)),
+    },
+    endSession: async (token) => {
+      events.push('end-session');
+      await (await auth.$context).internalAdapter.deleteSession(token);
+    },
     undoSignUp: (userId) => {
       events.push(`undo:${userId}`);
       return Promise.resolve();
@@ -113,7 +129,7 @@ function world(
   const signIn = (as: AppSession | null) => {
     session = as;
   };
-  return { auth, store, prepared, events, deps, signIn };
+  return { auth, store, prepared, events, deps, signIn, secondSteps };
 }
 
 const call = (deps: PasskeyRouteDeps, operation: PasskeyOperation, body: unknown, cookie = ''): Promise<Response> =>
@@ -146,17 +162,19 @@ async function registerThrough(deps: PasskeyRouteDeps, token?: string): Promise<
 // file's first test paid and which reached the 1 s limit on a busy Mac (shyden-labs/ShyTalk#264). One sign-up here,
 // while the file loads, pays it outside every test's time.
 await registerThrough(
-  world({ identity: { kind: 'sign-up', userId: 'u-warm', email: 'warm@example.test', tokenHash: await tokenHash('warm') } }).deps,
+  world({ identity: { kind: 'sign-up', userId: 'u-warm', email: 'warm@example.test', tokenHash: await tokenHash('warm'), terms: TERMS } })
+    .deps,
   'warm',
 );
 
-async function signInThrough(deps: PasskeyRouteDeps, credential: SoftCredential): Promise<Response> {
-  const options = await call(deps, 'sign-in/options', {});
+/** Signs in with `credential` as the second step that the challenge `secondStep` (shyden-labs/ShyTalk#677) asks for. */
+async function signInThrough(deps: PasskeyRouteDeps, credential: SoftCredential, secondStep = 'c-new'): Promise<Response> {
+  const options = await call(deps, 'sign-in/options', { challenge: secondStep });
   const { challenge } = (await options.json()) as { challenge: string };
   return call(
     deps,
     'sign-in/verify',
-    { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge }) },
+    { response: await assert(credential, { rpId: RP, origin: ORIGIN, challenge }), challenge: secondStep },
     cookiesFrom(options),
   );
 }
@@ -164,7 +182,7 @@ async function signInThrough(deps: PasskeyRouteDeps, credential: SoftCredential)
 describe('registering a passkey', () => {
   it("makes a sign-up's member, their passkey and a session, answering the recovery codes", async () => {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash } });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
     const { answer } = await registerThrough(w.deps, 'sign-up-token');
     expect(answer.status).toBe(200);
     const body = (await answer.json()) as { userId: string; token: string; recoveryCodes: string[] };
@@ -261,7 +279,7 @@ describe('registering a passkey', () => {
 
   it('answers 401 to an answer the plugin cannot verify', async () => {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash } });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
     const options = await call(w.deps, 'register/options', { token: 'sign-up-token' });
     const { challenge } = (await options.json()) as { challenge: string };
     const { response } = await register({ rpId: 'another.example', origin: ORIGIN, challenge });
@@ -273,7 +291,7 @@ describe('registering a passkey', () => {
   it("undoes a sign-up's member when the passkey cannot be written after the member was made", async () => {
     const hash = await tokenHash('sign-up-token');
     const w = world({
-      identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash },
+      identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS },
       passkeyWritesFail: true,
     });
     const { answer } = await registerThrough(w.deps, 'sign-up-token');
@@ -320,7 +338,7 @@ describe('registering a passkey: the rest of its paths', () => {
 
   it('answers 500 when the registration succeeded but left no prepared setup', async () => {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash } });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
     const forgetful = { ...w.deps, prepared: new Map() as PreparedPasskeys };
     const options = await call(forgetful, 'register/options', { token: 'sign-up-token' });
     const { challenge } = (await options.json()) as { challenge: string };
@@ -330,7 +348,7 @@ describe('registering a passkey: the rest of its paths', () => {
 
   it('passes a session that cannot start straight through', async () => {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash } });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
     const failing = { ...w.deps, startSession: () => Promise.resolve(new Response(null, { status: 500 })) };
     expect((await registerThrough(failing, 'sign-up-token')).answer.status).toBe(500);
   });
@@ -339,22 +357,24 @@ describe('registering a passkey: the rest of its paths', () => {
 describe("the plugin's errors", () => {
   it("answers 500 to the plugin's own failure, and lets anything else through as the Worker's error", async () => {
     const w = world();
+    w.secondSteps.set('c-new', 'u-new');
     const failing = (error: Error) =>
       ({
         ...w.deps,
         auth: { ...w.auth, api: { ...w.auth.api, generatePasskeyAuthenticationOptions: () => Promise.reject(error) } },
       }) as unknown as PasskeyRouteDeps;
-    expect((await call(failing(new APIError('INTERNAL_SERVER_ERROR')), 'sign-in/options', {})).status).toBe(500);
-    await expect(call(failing(new Error('D1 is down')), 'sign-in/options', {})).rejects.toThrow('D1 is down');
+    expect((await call(failing(new APIError('INTERNAL_SERVER_ERROR')), 'sign-in/options', { challenge: 'c-new' })).status).toBe(500);
+    await expect(call(failing(new Error('D1 is down')), 'sign-in/options', { challenge: 'c-new' })).rejects.toThrow('D1 is down');
   });
 });
 
 describe('signing in with a passkey', () => {
   async function registered() {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash } });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
     const { credential } = await registerThrough(w.deps, 'sign-up-token');
     w.events.length = 0;
+    w.secondSteps.set('c-new', 'u-new');
     return { w, credential };
   }
 
@@ -370,12 +390,14 @@ describe('signing in with a passkey', () => {
 
   it('answers 401 sign_in_refused to an answer replayed against a fresh challenge', async () => {
     const { w, credential } = await registered();
-    const options = await call(w.deps, 'sign-in/options', {});
+    const options = await call(w.deps, 'sign-in/options', { challenge: 'c-new' });
     const { challenge } = (await options.json()) as { challenge: string };
     const response = await assert(credential, { rpId: RP, origin: ORIGIN, challenge });
-    expect((await call(w.deps, 'sign-in/verify', { response }, cookiesFrom(options))).status).toBe(200);
-    const fresh = await call(w.deps, 'sign-in/options', {});
-    const replayed = await call(w.deps, 'sign-in/verify', { response }, cookiesFrom(fresh));
+    expect((await call(w.deps, 'sign-in/verify', { response, challenge: 'c-new' }, cookiesFrom(options))).status).toBe(200);
+    // A second step's own challenge, so only the passkey's answer is replayed.
+    w.secondSteps.set('c-again', 'u-new');
+    const fresh = await call(w.deps, 'sign-in/options', { challenge: 'c-again' });
+    const replayed = await call(w.deps, 'sign-in/verify', { response, challenge: 'c-again' }, cookiesFrom(fresh));
     expect(replayed.status).toBe(401);
     expect(await replayed.json()).toEqual({ error: 'sign_in_refused' });
   });
@@ -383,10 +405,11 @@ describe('signing in with a passkey', () => {
   it('refuses a member a ShyDesk punishment blocks with 403 member_blocked, writing no session and no audit (#343)', async () => {
     const blocked = new Set<string>();
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash }, blocked });
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS }, blocked });
     const { credential } = await registerThrough(w.deps, 'sign-up-token');
     const sessions = w.store['session']?.length;
     w.events.length = 0;
+    w.secondSteps.set('c-new', 'u-new');
     blocked.add('u-new');
     const answer = await signInThrough(w.deps, credential);
     expect(answer.status).toBe(403);
@@ -398,9 +421,62 @@ describe('signing in with a passkey', () => {
 
   it('passes a failed audit straight through', async () => {
     const hash = await tokenHash('sign-up-token');
-    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash }, auditFails: true });
+    const w = world({
+      identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS },
+      auditFails: true,
+    });
     const { credential } = await registerThrough(w.deps, 'sign-up-token');
+    w.secondSteps.set('c-new', 'u-new');
     expect((await signInThrough(w.deps, credential)).status).toBe(500);
+  });
+});
+
+describe('a passkey is only a second step (shyden-labs/ShyTalk#677 AC1, AC2)', () => {
+  async function registered() {
+    const hash = await tokenHash('sign-up-token');
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
+    const { credential } = await registerThrough(w.deps, 'sign-up-token');
+    w.events.length = 0;
+    return { w, credential, sessions: w.store['session']?.length ?? 0 };
+  }
+
+  it('answers 401 to sign-in/options with no challenge, giving no WebAuthn challenge', async () => {
+    const { w } = await registered();
+    const answer = await call(w.deps, 'sign-in/options', {});
+    expect(answer.status).toBe(401);
+    expect(await answer.json()).toEqual({ error: 'sign_in_refused' });
+  });
+
+  it('answers 401 to sign-in/verify with no challenge, making no session', async () => {
+    const { w, credential, sessions } = await registered();
+    w.secondSteps.set('c-new', 'u-new');
+    const options = await call(w.deps, 'sign-in/options', { challenge: 'c-new' });
+    const { challenge } = (await options.json()) as { challenge: string };
+    const response = await assert(credential, { rpId: RP, origin: ORIGIN, challenge });
+    const answer = await call(w.deps, 'sign-in/verify', { response }, cookiesFrom(options));
+    expect(answer.status).toBe(401);
+    expect(w.store['session']).toHaveLength(sessions);
+    expect(w.events).toEqual([]);
+  });
+
+  it("answers 401 to another member's passkey and deletes the session the plugin made", async () => {
+    const { w, credential, sessions } = await registered();
+    w.secondSteps.set('c-other', 'u-other');
+    const answer = await signInThrough(w.deps, credential, 'c-other');
+    expect(answer.status).toBe(401);
+    expect(answer.headers.getSetCookie().some((cookie) => cookie.includes('session_token=') && !cookie.includes('session_token=;'))).toBe(
+      false,
+    );
+    expect(w.store['session']).toHaveLength(sessions);
+    expect(w.events).toEqual(['end-session']);
+    expect(w.secondSteps.has('c-other')).toBe(true);
+  });
+
+  it("spends the challenge with the member's own passkey", async () => {
+    const { w, credential } = await registered();
+    w.secondSteps.set('c-new', 'u-new');
+    expect((await signInThrough(w.deps, credential)).status).toBe(200);
+    expect(w.secondSteps.has('c-new')).toBe(false);
   });
 });
 

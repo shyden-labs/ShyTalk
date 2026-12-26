@@ -3,14 +3,14 @@ import { FIELD_SELECTOR, type FieldSample } from '../support/control-contrast.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { IPHONE_CASES, type SafariPage } from '../phones/iphone-cases.ts';
-import { countingCheck } from '../phones/check.ts';
+import { countingCheck, type Check } from '../phones/check.ts';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { nextLocale, wantedLive } from '../support/language-menu.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
 import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN } from '../support/support-page.ts';
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { wantedFacts } from '../support/holding-facts.ts';
-import { legalLines, legalLocale } from '../../apps/web/src/legal/legal.ts';
+import { legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, wantedPreview } from '../support/link-preview.ts';
 import { MILESTONES, boardDelivery, type RoadmapFacts } from '../support/roadmap-page.ts';
@@ -71,11 +71,15 @@ function selectorText(locale: Locale, selector: string, holding = false): string
   if (selector === 'label[for="apply-adult"]') return t(locale, 'closedTesting.adultLabel');
   if (selector === '#apply-submit') return t(locale, 'closedTesting.submit');
   if (selector === '#confirm-button') return t(locale, 'closedTesting.confirmButton');
+  if (selector === '#signin-send') return t(locale, 'account.sendCode');
   if (selector === '[data-governs]') return legalLines(legalLocale(locale)).common.governs;
   if (selector.startsWith('[data-english-only')) return t(locale, 'footer.englishOnly');
   if (selector === 'main') return Object.values(legalLines(legalLocale(locale)).privacy).join(' ');
   return t(locale, 'home.heading');
 }
+
+/** What the sign-in page shows only once the first step is done (shyden-labs/ShyTalk#677). */
+const SECOND_STEP_ONLY = ['[data-testid="second-step"]', '#signin-code', '#passkey-sign-in'];
 
 /** The viewport tag every page carries: the keyboard resizes the page, never pans over it (shyden-labs/ShyTalk#189). */
 const VIEWPORT_TAG = 'meta[name="viewport"]';
@@ -134,7 +138,11 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
   let marked = false;
   // The phone's appearance (shyden-labs/ShyTalk#364): what the drawing check then reads it in.
   let scheme = 'light';
+  // The sign-up page (shyden-labs/ShyTalk#142): one terms box, unticked until tapped, and the browser's own check
+  // stopping the form while it is; this Safari sends no code, so no answer or code step shows.
+  let termsTicked = false;
   const onRoadmap = (): boolean => visited.at(-1)?.endsWith('/roadmap') === true;
+  const onSignUp = (): boolean => /\/sign-up\/?$/.test(visited.at(-1) ?? '');
   return {
     visited,
     appearances,
@@ -144,6 +152,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       panelOpen = false;
       marked = false;
       picked = null;
+      termsTicked = false;
       return Promise.resolve(path.endsWith('/no-such-page') ? 404 : 200);
     },
     freshStart: () => Promise.resolve(),
@@ -184,12 +193,22 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
                         ? `${SHYDESK}/embed.js`
                         : selector === ROADMAP_BUTTON && name === 'aria-expanded'
                           ? String(panelOpen)
-                          : null,
+                          : selector === '#terms-link' && name === 'href'
+                            ? legalPath(locale, 'terms')
+                            : selector === '#privacy-link' && name === 'href'
+                              ? legalPath(locale, 'privacy')
+                              : null,
       ),
-    isVisible: (selector) => Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])'),
+    isVisible: (selector) => {
+      // The sign-in page as it should be (shyden-labs/ShyTalk#677): the second step stays hidden until the first is done.
+      if ((visited.at(-1) ?? '').includes('/sign-in') && SECOND_STEP_ONLY.includes(selector)) return Promise.resolve(false);
+      if (onSignUp() && (selector === '#email-answer' || selector === '#code-form')) return Promise.resolve(false);
+      return Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])');
+    },
     text: (selector) => {
       const at = visited.at(-1) ?? '';
       if (selector === 'footer a[data-support]') return Promise.resolve(t(locale, 'footer.contact'));
+      if (selector === '[data-testid="sign-up-notice"]') return Promise.resolve(t(locale, 'account.signUpNotice'));
       if (onRoadmap()) {
         const roadmapText = ROADMAP_TEXT[selector];
         if (roadmapText !== undefined) return Promise.resolve(roadmapText(locale));
@@ -216,6 +235,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     roadmapDrawing: () => Promise.resolve({ scheme, covered: [], seeThrough: [], lowContrast: [] }),
     menuLive: () => Promise.resolve(wantedLive(locale, 420, menuOpen)),
     tap: (selector) => {
+      if (selector === '#terms-accept' && onSignUp()) termsTicked = !termsTicked;
       if (selector === 'a.roadmap-link') {
         picked = { path: localePath(locale, '/roadmap'), lang: langTag(locale) };
       } else if (selector === ROADMAP_BUTTON) {
@@ -252,13 +272,19 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       Promise.resolve(
         selector === ROADMAP_BUTTON && onRoadmap()
           ? MILESTONES
-          : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
-              // The support and appeal pages hold one line above the form, the ticket page none (shyden-labs/ShyTalk#668).
-              (selector === '[data-line]' && /\/(support|appeal)$/.test(visited.at(-1)?.split('#')[0] ?? '')) ||
-              (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
-              (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
+          : onSignUp() && selector.startsWith('#email-flow input[type="checkbox"]')
             ? 1
-            : 0,
+            : onSignUp() && selector === '#terms-accept:checked'
+              ? Number(termsTicked)
+              : onSignUp() && selector === '#terms-accept:invalid'
+                ? Number(!termsTicked)
+                : (selector === 'shydesk-support[data-language-kept]' && picked?.locale === 'en') ||
+                    // The support and appeal pages hold one line above the form, the ticket page none (shyden-labs/ShyTalk#668).
+                    (selector === '[data-line]' && /\/(support|appeal)$/.test(visited.at(-1)?.split('#')[0] ?? '')) ||
+                    (selector === 'shydesk-support[view="ticket"]' && visited.at(-1)?.includes('/ticket') === true) ||
+                    (selector === 'shydesk-support[view="appeal"]' && visited.at(-1)?.includes('/appeal') === true)
+                  ? 1
+                  : 0,
       ),
     axeViolations: () => Promise.resolve([]),
     siteLook: () => Promise.resolve(BRAND_LOOK),
@@ -284,7 +310,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
   // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
-  'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
+  'the home page answers 200': { en: 65, id: 65, th: 68, vi: 68, 'zh-Hans': 68 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   // One fewer (shyden-labs/ShyTalk#668): one line above the form, not two; counted, to be confirmed on CI's e2e-totals.
@@ -322,6 +348,12 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // estimated launch line; counted, to be confirmed on CI.
   // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
   'the roadmap page shows the board at once': { en: 37, id: 37, th: 37, vi: 37, 'zh-Hans': 37 },
+  // The sign-in page's first step (shyden-labs/ShyTalk#677 AC5): its Playwright twin's 5 checks, its look and axe in
+  // light and dark (4) and no CSP refusal (1); counted, to be confirmed on CI's e2e-totals.
+  'the sign-in page asks for the address and a mailed code first': { en: 10, id: 10, th: 10, vi: 10, 'zh-Hans': 10 },
+  // The sign-up page's notice and terms box (shyden-labs/ShyTalk#142): its Playwright twin's 15 checks, its look and axe in
+  // both modes included; to be confirmed on CI's e2e-totals.
+  'the sign-up page says what an account keeps and asks for the terms': { en: 15, id: 15, th: 15, vi: 15, 'zh-Hans': 15 },
 };
 
 describe('the iPhone cases', () => {
@@ -740,17 +772,70 @@ describe('the iPhone closed-testing journey', () => {
 });
 
 describe('the iPhone joining journey: a recovery shows on the signed-in device (shyden-labs/ShyTalk#180)', () => {
-  const TITLE = 'joining with the mailed code and an authenticator app, then signing back in with it';
+  // Joining went into three journeys, each with its own address (shyden-labs/ShyTalk#677: one address may be mailed
+  // 3 times in 15 minutes); the model runs them in order, each from a fresh start, as tests/phones/run.ts does.
+  const TITLES = [
+    'joining with the mailed code and an authenticator app, then signing back in with it',
+    'a recovery started for an address shows once the member signs in with a saved recovery code, and is cancelled there',
+    'a ShyDesk suspension blocks the member, whose sign-in then says so and links the appeal page',
+  ];
   const journey = () => {
-    const found = IPHONE_CASES.find(({ title }) => title === TITLE);
-    if (found === undefined) throw new Error(`no case titled ${TITLE}`);
-    return found;
+    const found = TITLES.map((wanted) => {
+      const named = IPHONE_CASES.find(({ title }) => title === wanted);
+      if (named === undefined) throw new Error(`no case titled ${wanted}`);
+      return named;
+    });
+    return {
+      run: async (page: SafariPage, check: Check): Promise<void> => {
+        for (const each of found) {
+          await page.freshStart();
+          await each.run(page, check);
+        }
+      },
+    };
   };
   const NOTICE = '#recovery-pending';
   const SIGNED_IN = '[data-testid="signed-in"]';
   const H1 = 'h1, [role="heading"][aria-level="1"]';
   const CODES = '[data-testid="recovery-codes"] li, [data-testid="recovery-codes"] [role="listitem"]';
   const DEVICES = '[data-testid="devices"] li, [data-testid="devices"] [role="listitem"]';
+  const SECOND_STEP = '[data-testid="second-step"]';
+
+  /**
+   * The mailbox as it should be: each send (the sign-up and recovery forms, the sign-in page, the app's start) makes
+   * a new code, 111111 times its number; the first read after a send still finds the one before, as real mail lags.
+   */
+  const mail = { sends: 0, stale: false, sentAt: 0, notice: false };
+  function mailed(): void {
+    mail.sends += 1;
+    // The first read after a send answers the mail before it, which is a recovery's notice when one was mailed last.
+    mail.stale = mail.sends > 1 || mail.notice;
+    mail.sentAt = Date.now();
+  }
+  const mailNumbered = (n: number) => ({ subject: t('en', 'email.codeSubject'), text: `code ${String(111111 * Math.max(n, 1))}` });
+  function newestMail(): ReturnType<typeof mailNumbered> {
+    // A recovery's start mails its notice, with no code (shyden-labs/ShyTalk#677): it is the newest mail until a send's
+    // code lands, so the first read after that send still answers it.
+    if (mail.notice) {
+      if (mail.stale) mail.notice = false;
+      mail.stale = false;
+      return { subject: t('en', 'email.recoveryStartedSubject'), text: 'no code here' };
+    }
+    const n = mail.stale ? mail.sends - 1 : mail.sends;
+    mail.stale = false;
+    return mailNumbered(n);
+  }
+  /** The app's routes as they should be: a sign-in code sent, a challenge for this member, then a session (#677). */
+  function appAnswer(url: string): Response {
+    if (url.endsWith('/api/app/email/start')) {
+      mailed();
+      return Response.json({ sent: true }, { status: 202 });
+    }
+    if (url.endsWith('/api/app/email/verify'))
+      return Response.json({ secondStep: { challenge: 'c-iphone', methods: ['totp', 'recovery-code'] } });
+    if (url.endsWith('/api/app/sign-in/recovery-code')) return Response.json({ token: 't', userId: 'u-iphone', left: 8 });
+    return Response.json({ applied: true });
+  }
 
   /** Safari on the account pages as they should be: the notice shows once a recovery started, until it is cancelled. */
   function accountPages(
@@ -767,7 +852,17 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     let started = false;
     let pending = false;
     let signedOut = false;
+    // What the page shows comes from the steps since the last fresh start: each journey has its own browser and address.
+    const since = (): string[] => steps.slice(steps.lastIndexOf('fresh start') + 1);
     const page = safari('en', {
+      freshStart: () => {
+        steps.push('fresh start');
+        started = false;
+        pending = false;
+        signedOut = false;
+        Object.assign(mail, { sends: 0, stale: false, sentAt: 0, notice: false });
+        return Promise.resolve();
+      },
       goto: (path) => {
         steps.push(`goto ${path}`);
         return Promise.resolve(200);
@@ -775,7 +870,11 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
       type: (selector, text) => (steps.push(`type ${selector} ${text}`), Promise.resolve()),
       tap: (selector) => {
         steps.push(`tap ${selector}`);
-        if (selector === '#code-submit' && steps.includes('goto /recover')) started = true;
+        if (selector === '#email-submit' || selector === '#signin-send') mailed();
+        if (selector === '#code-submit' && since().includes('goto /recover')) {
+          started = true;
+          mail.notice = true;
+        }
         if (selector === '#signed-in-sign-out') signedOut = true;
         if (selector === '#signin-recovery-submit' && started) pending = true;
         if (selector === '#recovery-cancel') pending = false;
@@ -789,7 +888,10 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
         // The address form shows once the page has asked whether it is signed in, until its code is accepted;
         // signed in, it shows only after Sign out (#213).
         if (selector === '#email-address')
-          return Promise.resolve((signedOut || !steps.includes('tap #code-submit')) && overrides.shown?.(selector) !== false);
+          return Promise.resolve((signedOut || !since().includes('tap #code-submit')) && overrides.shown?.(selector) !== false);
+        // The second step shows once the first step's code is sent (#677); this member holds no passkey.
+        if (selector === SECOND_STEP || selector === '#use-recovery-code')
+          return Promise.resolve(since().includes('tap #signin-code-submit') && overrides.shown?.(selector) !== false);
         return Promise.resolve(
           ['#email-answer', '[data-testid="totp-secret"]', H1].includes(selector) && overrides.shown?.(selector) !== false,
         );
@@ -837,18 +939,11 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     // The app's sign-in names the member; ShyDesk's suspension is applied (#343 AC2).
     vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
       sent.push({ url: String(url), init });
-      return Promise.resolve(
-        String(url).endsWith('/api/app/sign-in/recovery-code')
-          ? Response.json({ token: 't', userId: 'u-iphone', left: 8 })
-          : Response.json({ applied: true }),
-      );
+      return Promise.resolve(appAnswer(String(url)));
     });
+    Object.assign(mail, { sends: 0, stale: false, sentAt: 0, notice: false });
     mailbox.waitForAnyMail.mockReset();
-    // The sign-up code; then the same mail while the recovery mail has not yet arrived; then the recovery code.
-    mailbox.waitForAnyMail
-      .mockResolvedValueOnce({ subject: t('en', 'email.codeSubject'), text: 'code 111111' })
-      .mockResolvedValueOnce({ subject: t('en', 'email.codeSubject'), text: 'code 111111' })
-      .mockResolvedValue({ subject: t('en', 'email.codeSubject'), text: 'code 222222' });
+    mailbox.waitForAnyMail.mockImplementation(() => Promise.resolve(newestMail()));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -860,52 +955,96 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     const { page, steps } = accountPages();
     const check = countingCheck();
     await run(page, check);
-    // Its twin on CI runs 30: 19 (shyden-labs/ShyTalk#180 AC7), 9 for the signed-in pages and the sign-in, 1 for the
-    // codes left and 1 for the sign-up form showing before it is typed in (#213), and 6 for the blocked member (#343).
-    expect(check.count).toBe(36);
+    // Its twin on CI runs 48: 19 (shyden-labs/ShyTalk#180 AC7), 9 for the signed-in pages and the sign-in, 1 for the
+    // codes left and 1 for the sign-up form showing before it is typed in (#213), 6 for the blocked member (#343), and
+    // 12 for the code-first sign-in (#677): 2 for each of the page's three first steps, 3 for the second step shown,
+    // and 3 for the app's first step. Its three journeys (#677) each join with their own address, so the 12 joining
+    // checks run twice more: 72.
+    expect(check.count).toBe(72);
     const address = 'box+iphone-air-1700000000000@mail.test';
-    expect(steps.slice(steps.indexOf('goto /sign-up', 1))).toEqual([
+    const firstStep = (code: string, at = address) => [
+      `type #signin-email ${at}`,
+      'tap #signin-send',
+      `wait #signin-answer ${t('en', 'account.sent')}`,
+      `type #signin-email-code ${code}`,
+      'tap #signin-code-submit',
+    ];
+    // Each journey from its fresh start, its codes numbered by its own mailbox's sends.
+    const [, joining, recovering, suspended] = steps
+      .join('\n')
+      .split('fresh start')
+      .map((each) => each.split('\n').filter(Boolean));
+    if (joining === undefined || recovering === undefined || suspended === undefined) throw new Error('three journeys did not run');
+    // Each journey types its own address, as each Playwright test's mailbox has its own.
+    const typed = (journey: string[]): string => journey.find((step) => step.startsWith('type #email-address '))?.slice(20) ?? '';
+    const addresses = [joining, recovering, suspended].map(typed);
+    expect(addresses[0]).toBe(address);
+    expect(new Set(addresses).size).toBe(3);
+    for (const each of addresses) expect(each).toMatch(/^box\+iphone-air-\d+@mail\.test$/u);
+    // One address may be mailed 3 times in 15 minutes (LIMIT_15_MIN): joining 2, recovering 3, and the suspended
+    // member's 2 on the page plus the app's start.
+    const mailings = (journey: string[]): number =>
+      journey.filter((step) => step === 'tap #email-submit' || step === 'tap #signin-send').length;
+    expect([mailings(joining), mailings(recovering), mailings(suspended) + 1]).toEqual([2, 3, 3]);
+    expect(joining.slice(joining.indexOf('tap #sign-out'))).toEqual([
+      'tap #sign-out',
+      `wait ${H1} ${t('en', 'account.signInTitle')}`,
+      ...firstStep('222222'),
+      'type #signin-code 123456',
+      'tap #signin-submit',
+      `wait ${H1} ${t('en', 'account.accountTitle')}`,
+    ]);
+    expect(recovering.slice(recovering.indexOf('goto /sign-up', 1))).toEqual([
       'goto /sign-up',
       `wait ${SIGNED_IN} ${t('en', 'account.signedInFirst')}`,
       'goto /recover',
       `wait ${SIGNED_IN} ${t('en', 'account.signedInFirst')}`,
       'tap #signed-in-sign-out',
-      `type #email-address ${address}`,
+      `type #email-address ${typed(recovering)}`,
       'tap #email-submit',
       `wait #email-answer ${t('en', 'account.sent')}`,
       'type #email-code 222222',
       'tap #code-submit',
       'goto /sign-in',
+      ...firstStep('333333', typed(recovering)),
       'tap #use-recovery-code',
-      `type #signin-email ${address}`,
       'type #signin-recovery-code AB12-CD34-EF56-GH78',
       'tap #signin-recovery-submit',
       `wait #signin-answer ${t('en', 'account.codesLeftAfterSignIn').replace('{count}', '9')}`,
       'tap #signin-continue a',
       `wait ${H1} ${t('en', 'account.accountTitle')}`,
       'tap #recovery-cancel',
+    ]);
+    expect(suspended.slice(suspended.indexOf('goto /sign-in'))).toEqual([
       'goto /sign-in',
+      ...firstStep('333333', typed(suspended)),
       'tap #use-recovery-code',
-      `type #signin-email ${address}`,
       'type #signin-recovery-code BLK3-CD34-EF56-GH78',
       'tap #signin-recovery-submit',
       `wait #signin-answer ${t('en', 'account.memberBlocked')}`,
       'tap #signin-appeal a',
       `wait ${H1} ${t('en', 'support.appealTitle')}`,
     ]);
-    expect(mailbox.waitForAnyMail).toHaveBeenCalledTimes(3);
-    // The app's sign-in, through DEV's password, with the second code; then ShyDesk's suspension of that member.
+    // Read once for each sign-up, then twice for each later code (the stale mail, then the new one): 3, 5 and 5.
+    expect(mailbox.waitForAnyMail).toHaveBeenCalledTimes(13);
+    // The app's first step and second step, through DEV's password; then ShyDesk's suspension of that member.
     expect(sent.map(({ url }) => url)).toEqual([
+      'https://dev.example/api/app/email/start',
+      'https://dev.example/api/app/email/verify',
       'https://dev.example/api/app/sign-in/recovery-code',
       'https://dev.example/api/shydesk/callback',
     ]);
     // shyden-labs/ShyTalk#314: DEV's door takes the run's machine pass in its header; no site password is sent.
-    expect(new Headers(sent[0]?.init.headers).get('x-dev-pass')).toBe('the-dev-pass');
-    expect(new Headers(sent[0]?.init.headers).get('authorization')).toBeNull();
-    expect(JSON.parse(sent[0]?.init.body as string)).toEqual({ email: address, code: 'APP2-CD34-EF56-GH78' });
-    const suspension = JSON.parse(sent[1]?.init.body as string) as { subject_user_id: string };
+    for (const { init } of sent.slice(0, 3)) {
+      expect(new Headers(init.headers).get('x-dev-pass')).toBe('the-dev-pass');
+      expect(new Headers(init.headers).get('authorization')).toBeNull();
+    }
+    expect(JSON.parse(sent[0]?.init.body as string)).toEqual({ email: typed(suspended), purpose: 'sign-in' });
+    expect(JSON.parse(sent[1]?.init.body as string)).toEqual({ email: typed(suspended), purpose: 'sign-in', code: '222222' });
+    expect(JSON.parse(sent[2]?.init.body as string)).toEqual({ challenge: 'c-iphone', code: 'APP2-CD34-EF56-GH78' });
+    const suspension = JSON.parse(sent[3]?.init.body as string) as { subject_user_id: string };
     expect(suspension.subject_user_id).toBe('u-iphone');
-    expect(new Headers(sent[1]?.init.headers).get('shydesk-signature')).toMatch(/^v1=[0-9a-f]{64}$/u);
+    expect(new Headers(sent[3]?.init.headers).get('shydesk-signature')).toMatch(/^v1=[0-9a-f]{64}$/u);
   });
 
   it('waits for the authenticator key, which the page shows once its setup fetch answers (1.1 s on the iPhone Air, 2026-11-14)', async () => {
@@ -919,7 +1058,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
   });
 
   it('waits for the recovery codes, which show once the confirm answers: their hidden heading already holds its text', async () => {
@@ -934,7 +1073,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
   });
 
   it('waits for the authenticator to read On, which the account page fills in after its heading shows (#190 run 8)', async () => {
@@ -943,7 +1082,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     page.text = (selector) => (selector === '[data-testid="method-authenticator"]' ? Promise.resolve('') : text(selector));
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
     expect(steps).toContain(`wait [data-testid="method-authenticator"] ${t('en', 'account.authenticatorOn')}`);
   });
 
@@ -959,7 +1098,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
   });
 
   it('fails naming the count when no recovery codes show within 15 s', async () => {
@@ -1053,11 +1192,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     ['the suspension', '/api/shydesk/callback'],
   ])('fails when %s is refused (#343)', async (_name, path) => {
     vi.stubGlobal('fetch', (url: URL) =>
-      Promise.resolve(
-        String(url).endsWith(path)
-          ? Response.json({ error: 'refused' }, { status: 401 })
-          : Response.json({ token: 't', userId: 'u-iphone', applied: true }),
-      ),
+      Promise.resolve(String(url).endsWith(path) ? Response.json({ error: 'refused' }, { status: 401 }) : appAnswer(String(url))),
     );
     const { page, steps } = accountPages();
     await expect(run(page)).rejects.toThrow(/401/u);
@@ -1089,7 +1224,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await run(page, check);
     expect(typedWhileHidden).toBe(false);
     expect(steps).toContain('type #email-address box+iphone-air-1700000000000@mail.test');
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
   });
 
   it('waits for the signed-in line, which shows once the page has asked whether it is signed in (#213 run 4: read hidden on the recovery page)', async () => {
@@ -1102,7 +1237,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     };
     const check = countingCheck();
     await run(page, check);
-    expect(check.count).toBe(36);
+    expect(check.count).toBe(72);
   });
 
   it('fails naming the page when its signed-in line never shows', async () => {
@@ -1115,22 +1250,72 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     await expect(run(page)).rejects.toThrow('no visible sign-up form');
   });
 
-  it('fails naming the recovery mail when it never replaces the sign-up one', async () => {
+  // Joining without a second step (shyden-labs/ShyTalk#677 AC7): it shares this journey's pages and mailbox.
+  it('joins with the mailed code, skips the second step, and signs back in with a code alone, as many checks as its twin on CI', async () => {
+    const skip = IPHONE_CASES.find(
+      ({ title }) => title === 'joining with the mailed code and skipping the second step, then signing back in with a code alone',
+    );
+    if (skip === undefined) throw new Error('no skip journey');
+    const { page, steps } = accountPages();
+    const check = countingCheck();
+    const state = { settled: false };
+    const running = skip.run(page, check).finally(() => {
+      state.settled = true;
+    });
+    running.catch(() => undefined);
+    for (let second = 0; second < 130 && !state.settled; second += 1) await vi.advanceTimersByTimeAsync(1_000);
+    await running;
+    // Its twin on CI runs 10: the form, the sent and confirmed answers, axe in light and dark with the second step
+    // offered, the account page and its authenticator Off, the first step's 2, and the account page again.
+    expect(check.count).toBe(10);
+    const address = 'box+iphone-air-skip-1700000000000@mail.test';
+    expect(steps).toEqual([
+      'goto /sign-up',
+      `type #email-address ${address}`,
+      'tap #terms-accept',
+      'tap #email-submit',
+      `wait #email-answer ${t('en', 'account.sent')}`,
+      'type #email-code 111111',
+      'tap #code-submit',
+      `wait #email-answer ${t('en', 'account.signUpConfirmed')}`,
+      'tap #skip-second-step',
+      `wait ${H1} ${t('en', 'account.accountTitle')}`,
+      `wait [data-testid="method-authenticator"] ${t('en', 'account.authenticatorOff')}`,
+      'tap #sign-out',
+      `wait ${H1} ${t('en', 'account.signInTitle')}`,
+      `type #signin-email ${address}`,
+      'tap #signin-send',
+      `wait #signin-answer ${t('en', 'account.sent')}`,
+      'type #signin-email-code 222222',
+      'tap #signin-code-submit',
+      `wait ${H1} ${t('en', 'account.accountTitle')}`,
+    ]);
+  });
+
+  it('fails naming the sign-in code mail when it never replaces the sign-up one', async () => {
     mailbox.waitForAnyMail.mockReset();
-    mailbox.waitForAnyMail.mockResolvedValue({ subject: t('en', 'email.codeSubject'), text: 'code 111111' });
+    mailbox.waitForAnyMail.mockResolvedValue(mailNumbered(1));
     const { page } = accountPages();
+    await expect(run(page)).rejects.toThrow('waited 120 s for the sign-in code mail');
+  });
+
+  it('fails naming the recovery mail when it never replaces the sign-up one', async () => {
+    const { page, steps } = accountPages();
+    const recovering = (): boolean => steps.slice(steps.lastIndexOf('fresh start') + 1).includes('goto /recover');
+    mailbox.waitForAnyMail.mockReset();
+    // In the recovery journey, mail stops after the sign-up code: the recovery's never comes.
+    mailbox.waitForAnyMail.mockImplementation(() => Promise.resolve(recovering() && mail.sends >= 2 ? mailNumbered(1) : newestMail()));
     await expect(run(page)).rejects.toThrow('waited 120 s for the recovery code mail');
   });
 
   it('waits as long as the mail reader for the recovery code: real mail took 48 s (shyden-labs/ShyTalk#185)', async () => {
-    mailbox.waitForAnyMail.mockReset();
-    const sent = Date.now();
-    mailbox.waitForAnyMail
-      .mockResolvedValueOnce({ subject: t('en', 'email.codeSubject'), text: 'code 111111' })
-      .mockImplementation(() =>
-        Promise.resolve({ subject: t('en', 'email.codeSubject'), text: Date.now() - sent < 90_000 ? 'code 111111' : 'code 222222' }),
-      );
     const { page, steps } = accountPages();
+    const recovering = (): boolean => steps.slice(steps.lastIndexOf('fresh start') + 1).includes('goto /recover');
+    mailbox.waitForAnyMail.mockReset();
+    // The recovery's mail, its journey's second, comes 90 s after it was asked for.
+    mailbox.waitForAnyMail.mockImplementation(() =>
+      Promise.resolve(recovering() && mail.sends === 2 && Date.now() - mail.sentAt < 90_000 ? mailNumbered(1) : newestMail()),
+    );
     await run(page);
     expect(steps).toContain('type #email-code 222222');
   });
@@ -1183,8 +1368,9 @@ describe('the iPhone recovery pages', () => {
       'tap #cancel-button',
       `wait #cancel-answer ${t('en', 'account.cancelled')}`,
     ]);
-    // Its twin on CI runs 5: 4 (shyden-labs/ShyTalk#180 AC7) and the form showing before it is typed in (#213).
-    expect(check.count).toBe(5);
+    // Its twin on CI runs 6: 4 (shyden-labs/ShyTalk#180 AC7), the form showing before it is typed in (#213) and no terms
+    // box on a recovery (#142).
+    expect(check.count).toBe(6);
   });
 
   it('waits for the recovery form, which shows once the page has asked whether it is signed in (#213)', async () => {
@@ -1277,8 +1463,8 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    // 67 with the home page's look in both modes (shyden-labs/ShyTalk#586).
-    expect(check.count).toBe(67);
+    // 68 with the home page's look in both modes (shyden-labs/ShyTalk#586) and the acceptance line on the privacy page (#142).
+    expect(check.count).toBe(68);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
