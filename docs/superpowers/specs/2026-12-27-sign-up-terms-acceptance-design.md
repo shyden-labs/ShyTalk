@@ -12,8 +12,8 @@ account the member asked for"), so consent is asked only for optional purposes, 
 
 ## Goals
 
-- The website's sign-up step (all five languages) shows the notice and an unticked, required box: "I agree to the
-  Terms of use and have read the Privacy policy", each name a link (`legalPath`: `/id/...` for `id`, English otherwise).
+- The website's sign-up step (all five languages) shows the notice and an unticked, required box: "Accept the Terms of
+  use and confirm the Privacy policy has been read" (no first person, as public copy asks), each name a link (`legalPath`: `/id/...` for `id`, English otherwise).
 - `POST /api/app/email/start` with purpose `sign-up` is refused unless it carries `terms: <LEGAL_VERSION>`.
 - The acceptance (time, version, the language of the page) travels with the emailed code, then the sign-up token, and
   is stored in a new `terms_acceptance` table when the member is made, in the same batch as `CREATE_USER_SQL`.
