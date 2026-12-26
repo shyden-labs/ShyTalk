@@ -3,18 +3,16 @@
  * site is built from, the origin the build wrote into each page's addresses, and one check, run inside the browser,
  * that reads a page the way Facebook, WhatsApp and X do (its HTML as served, no scripts run) and loads its picture.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LOCALES, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { SHOW_CLOSED_TESTING } from '../../apps/web/src/site.ts';
 import { PREVIEW_HEIGHT, PREVIEW_WIDTH, previewImageUrl, sharedUrl, siteOrigin, type WranglerOrigins } from '../../apps/web/src/preview.ts';
+import { SITE_PAGE_FILES } from './site-pages.ts';
 import { MENU_STRUCTURE, samePageIn, wantedMenu, type MenuStructure } from './language-menu.ts';
 
-/** Every page file the site is built from, as `readdirSync(…, { recursive: true })` lists them. */
-export const PAGE_FILES: string[] = readdirSync(fileURLToPath(new URL('../../apps/web/src/pages', import.meta.url)), {
-  recursive: true,
-  encoding: 'utf8',
-});
+/** Every page file the site is built from: the declared list (shyden-labs/ShyTalk#685). */
+export const PAGE_FILES: readonly string[] = SITE_PAGE_FILES;
 
 /**
  * The origin of the environment the site was built for (`SITE_ENVIRONMENT`), as the build reads it: called when a
