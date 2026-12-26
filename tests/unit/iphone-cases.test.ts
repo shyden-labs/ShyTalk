@@ -74,6 +74,8 @@ function selectorText(locale: Locale, selector: string, holding = false): string
   if (selector === '#apply-submit') return t(locale, 'closedTesting.submit');
   if (selector === '#confirm-button') return t(locale, 'closedTesting.confirmButton');
   if (selector === '#signin-send') return t(locale, 'account.sendCode');
+  // The sign-in page's answer once a code is sent (shyden-labs/ShyTalk#677).
+  if (selector === '#signin-answer') return t(locale, 'account.sent');
   if (selector === '[data-governs]') return legalLines(legalLocale(locale)).common.governs;
   if (selector.startsWith('[data-english-only')) return t(locale, 'footer.englishOnly');
   if (selector === 'main') return Object.values(legalLines(legalLocale(locale)).privacy).join(' ');
@@ -2223,9 +2225,12 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     // The quarter-second looks pass on fake time, so no test waits on a ceiling (shyden-labs/ShyTalk#264).
     vi.useFakeTimers({ now: NOW });
     vi.stubEnv('PHONE_BASE_URL', DEV);
-    vi.stubEnv('E2E_STAFF_EMAIL', 'staff@example.com');
+    // Test-mailbox plus addresses: the sign-in code is read by the tag (shyden-labs/ShyTalk#677).
+    vi.stubEnv('E2E_STAFF_EMAIL', 'box+staff-phone@mail.test');
     vi.stubEnv('E2E_STAFF_AUTHENTICATOR_KEY', STAFF_KEY);
-    vi.stubEnv('E2E_MEMBER_EMAIL', 'member@example.com');
+    vi.stubEnv('E2E_MEMBER_EMAIL', 'box+member-phone@mail.test');
+    mailbox.waitForAnyMail.mockReset();
+    mailbox.waitForAnyMail.mockImplementation(() => Promise.resolve({ subject: t('en', 'email.codeSubject'), text: '482915' }));
     vi.stubEnv('E2E_MEMBER_AUTHENTICATOR_KEY', MEMBER_KEY);
   });
   afterEach(() => {
@@ -2237,12 +2242,13 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     const { page, typed, tapped } = staffPages();
     await settled(named(STAFF_TITLE).run(page, countingCheck()));
     // totpAt stands in for the authenticator here (the mock above): the code typed is the one it made for this key, now.
-    expect(typed).toEqual(['#signin-email staff@example.com', '#signin-code 123456']);
+    expect(typed).toEqual(['#signin-email box+staff-phone@mail.test', '#signin-email-code 482915', '#signin-code 123456']);
+    expect(mailbox.waitForAnyMail.mock.calls.map(([tag]) => tag)).toContain('staff-phone');
     expect(vi.mocked(totpAt)).toHaveBeenLastCalledWith(base32(STAFF_KEY), 0);
     expect(page.visited).toEqual(['/sign-in/', '/staff/api-docs/', '/staff/floor', '/staff/api-docs/', '/staff/floor']);
     expect(page.appearances).toEqual(['light', 'dark', 'light']);
     const opened = OPERATIONS.map((id) => `#${id} .opblock-summary-control`);
-    expect(tapped).toEqual(['#signin-submit', ...opened, ...opened]);
+    expect(tapped).toEqual(['#signin-send', '#signin-code-submit', '#signin-submit', ...opened, ...opened]);
   });
 
   it.each([
@@ -2290,7 +2296,7 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     const rows = page.rows.bind(page);
     page.rows = (selector, attributes) => (selector === '.opblock' ? Promise.resolve([[null, '']]) : rows(selector, attributes));
     await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow('an operation without an id');
-    expect(tapped).toEqual(['#signin-submit']);
+    expect(tapped).toEqual(['#signin-send', '#signin-code-submit', '#signin-submit']);
   });
 
   it('fails when the docs list a second server', async () => {
@@ -2319,7 +2325,10 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     const page = safari('en', {
       type: (selector, text) => (typed.push(`${selector} ${text}`), Promise.resolve()),
       goto: (path) => (page.visited.push(path), Promise.resolve(path.startsWith('/staff/api-docs') ? 404 : 200)),
-      isVisible: (selector) => Promise.resolve(selector === 'nav' || selector === '#signin-email' || selector === FLOOR_ANSWER),
+      isVisible: (selector) =>
+        Promise.resolve(
+          selector === 'nav' || selector === '#signin-email' || selector === '[data-testid="second-step"]' || selector === FLOOR_ANSWER,
+        ),
       // As Safari's own wait does: it holds until the element shows the line, and fails naming what it found instead.
       waitForText: (selector, text) => {
         waited.push(`${selector} ${text}`);
@@ -2335,7 +2344,7 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     await settled(named(MEMBER_TITLE).run(page, countingCheck()));
     expect(waited.at(-1)).toBe(`${FLOOR_ANSWER} ${t('en', 'staff.floor.notAllowed')}`);
     // totpAt stands in for the authenticator here (the mock above): the code typed is the one it made for this key, now.
-    expect(typed).toEqual(['#signin-email member@example.com', '#signin-code 123456']);
+    expect(typed).toEqual(['#signin-email box+member-phone@mail.test', '#signin-email-code 482915', '#signin-code 123456']);
     expect(vi.mocked(totpAt)).toHaveBeenLastCalledWith(base32(MEMBER_KEY), 0);
     expect(page.visited).toEqual(['/sign-in/', '/staff/api-docs/', '/staff/api-docs/openapi.json', '/staff/floor']);
   });
