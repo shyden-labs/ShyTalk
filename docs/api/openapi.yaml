@@ -197,7 +197,9 @@ paths:
       summary: Email a 6-digit code to sign up, to sign in or to recover an account.
       description: >-
         Answers no sooner than 3 seconds, whether or not an account exists. An address may be sent 3 codes in 15
-        minutes and 10 in 24 hours. A sign-in to an address with no account mails a note linking sign-up instead.
+        minutes and 10 in 24 hours. A sign-in to an address with no account mails a note linking sign-up instead. A
+        sign-up names the version of the legal pages it accepted, `terms`, which must be the current one; it is kept,
+        with the page's language and the time, as the member's proof of acceptance.
       requestBody:
         required: true
         content:
@@ -209,6 +211,7 @@ paths:
                 email: { type: string, format: email }
                 purpose: { $ref: '#/components/schemas/Purpose' }
                 locale: { $ref: '#/components/schemas/Locale' }
+                terms: { type: string, description: 'Required for a sign-up: the legal pages version the page showed.' }
       responses:
         '202':
           description: The code was sent, if it could be.
@@ -222,6 +225,11 @@ paths:
                   sent: { const: true }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/SignUpsClosed' }
+        '409':
+          description: A sign-up named terms that are no longer current; the page reloads to show the new ones.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: terms_changed } } }
         '429': { $ref: '#/components/responses/SlowDown' }
         '502':
           description: The mail service refused the message.
@@ -670,6 +678,35 @@ paths:
                 properties:
                   recoveryCodes: { $ref: '#/components/schemas/RecoveryCodes' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/terms-acceptances:
+    get:
+      tags: [account]
+      summary: The terms the member accepted, oldest first.
+      description: Each acceptance's time, the legal pages version and the sign-up page's language.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: The member's acceptances.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acceptances]
+                additionalProperties: false
+                properties:
+                  acceptances:
+                    type: array
+                    items:
+                      type: object
+                      required: [acceptedAt, version, locale]
+                      additionalProperties: false
+                      properties:
+                        acceptedAt: { type: string, format: date-time }
+                        version: { type: string }
+                        locale: { $ref: '#/components/schemas/Locale' }
         '401': { $ref: '#/components/responses/SignedOut' }
         '503': { $ref: '#/components/responses/SignInUnavailable' }
 
