@@ -206,3 +206,17 @@
 | milestones.m17Name | Launch | Ra mắt | Launch |
 | milestones.m17Summary | ShyTalk on the App Store and Google Play. | ShyTalk trên App Store và Google Play. | ShyTalk is available on the App Store and Google Play. |
 | milestones.m17Brings1 | Download ShyTalk on iPhone and Android | Tải ShyTalk trên iPhone và Android | Download ShyTalk on iPhone and Android |
+| staff.floor.title | App version floor | Phiên bản ứng dụng tối thiểu | Minimum app version |
+| staff.floor.intro | Set the oldest app version each phone may use. Anyone on an older app is asked to update. | Đặt phiên bản ứng dụng cũ nhất được phép dùng trên mỗi điện thoại. Người dùng ứng dụng cũ hơn sẽ được yêu cầu cập nhật. | Set the oldest version of an app that is allowed on each phone. Users with older apps will be prompted to update. |
+| staff.floor.android | Android | Android | Android |
+| staff.floor.ios | iPhone and iPad | iPhone và iPad | iPhone and iPad |
+| staff.floor.current | Current floor: {version} | Mức tối thiểu hiện tại: {version} | Current minimum level: {version} |
+| staff.floor.none | No floor is set. | Chưa đặt mức tối thiểu. | No minimum level has been set. |
+| staff.floor.versionLabel | New floor, for example 1.4.0 | Mức tối thiểu mới, ví dụ 1.4.0 | New minimum level, for example 1.4.0 |
+| staff.floor.set | Set floor | Đặt mức tối thiểu | Set a minimum level. |
+| staff.floor.saved | The floor is set. | Đã đặt mức tối thiểu. | A minimum has been set. |
+| staff.floor.invalid | Enter a version as three numbers, such as 1.4.0. | Hãy nhập phiên bản gồm ba số, ví dụ 1.4.0. | Please enter the three-digit version number, for example 1.4.0. |
+| staff.floor.notAllowed | Only staff can use this page. | Chỉ nhân viên mới có thể dùng trang này. | Only employees can use this page. |
+| staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | Mức này thấp hơn mức tối thiểu hiện tại ({current}), nên các phiên bản ứng dụng cũ sẽ lại dùng được. | This level is lower than the current minimum ( {current} ), so older versions of the application will work again. |
+| staff.floor.setAnyway | Set it anyway | Áp dụng phiên bản này dù thấp hơn | Apply this version, even if it's lower. |
+| staff.floor.failed | Something went wrong. Please try again later. | Đã xảy ra lỗi. Vui lòng thử lại sau. | An error occurred. Please try again later. |

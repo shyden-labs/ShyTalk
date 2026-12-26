@@ -206,3 +206,17 @@
 | milestones.m17Name | Launch | 发布 | release |
 | milestones.m17Summary | ShyTalk on the App Store and Google Play. | ShyTalk 登陆 App Store 和 Google Play。 | ShyTalk is now available on the App Store and Google Play. |
 | milestones.m17Brings1 | Download ShyTalk on iPhone and Android | 在 iPhone 和 Android 上下载 ShyTalk | Download ShyTalk on iPhone and Android |
+| staff.floor.title | App version floor | 应用最低版本 | Minimum application version |
+| staff.floor.intro | Set the oldest app version each phone may use. Anyone on an older app is asked to update. | 设置每部手机可使用的最旧应用版本。使用更旧版本的人会被要求更新。 | Set the oldest app version that each phone can use. People using older versions will be asked to update. |
+| staff.floor.android | Android | Android | Android |
+| staff.floor.ios | iPhone and iPad | iPhone 和 iPad | iPhone and iPad |
+| staff.floor.current | Current floor: {version} | 当前最低版本：{version} | Current minimum version: {version} |
+| staff.floor.none | No floor is set. | 尚未设置最低版本。 | The minimum version has not been set. |
+| staff.floor.versionLabel | New floor, for example 1.4.0 | 新的最低版本，例如 1.4.0 | The new minimum version, such as 1.4.0 |
+| staff.floor.set | Set floor | 设置最低版本 | Set minimum version |
+| staff.floor.saved | The floor is set. | 最低版本已设置。 | The minimum version has been set. |
+| staff.floor.invalid | Enter a version as three numbers, such as 1.4.0. | 请输入由三个数字组成的版本，例如 1.4.0。 | Please enter a version consisting of three numbers, such as 1.4.0. |
+| staff.floor.notAllowed | Only staff can use this page. | 只有工作人员可以使用此页面。 | This page is only accessible to staff. |
+| staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | 此版本低于当前最低版本（{current}），旧版应用将可以再次使用。 | This version is lower than the current minimum version ( {current} ), and older versions of the application can be used again. |
+| staff.floor.setAnyway | Set it anyway | 仍然设置 | Still set |
+| staff.floor.failed | Something went wrong. Please try again later. | 出现问题。请稍后再试。 | There was a problem. Please try again later. |

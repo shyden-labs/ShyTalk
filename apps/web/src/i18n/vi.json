@@ -228,5 +228,23 @@
     "m17Name": "Ra mắt",
     "m17Summary": "ShyTalk trên App Store và Google Play.",
     "m17Brings1": "Tải ShyTalk trên iPhone và Android"
+  },
+  "staff": {
+    "floor": {
+      "title": "Phiên bản ứng dụng tối thiểu",
+      "intro": "Đặt phiên bản ứng dụng cũ nhất được phép dùng trên mỗi điện thoại. Người dùng ứng dụng cũ hơn sẽ được yêu cầu cập nhật.",
+      "android": "Android",
+      "ios": "iPhone và iPad",
+      "current": "Mức tối thiểu hiện tại: {version}",
+      "none": "Chưa đặt mức tối thiểu.",
+      "versionLabel": "Mức tối thiểu mới, ví dụ 1.4.0",
+      "set": "Đặt mức tối thiểu",
+      "saved": "Đã đặt mức tối thiểu.",
+      "invalid": "Hãy nhập phiên bản gồm ba số, ví dụ 1.4.0.",
+      "notAllowed": "Chỉ nhân viên mới có thể dùng trang này.",
+      "lower": "Mức này thấp hơn mức tối thiểu hiện tại ({current}), nên các phiên bản ứng dụng cũ sẽ lại dùng được.",
+      "setAnyway": "Áp dụng phiên bản này dù thấp hơn",
+      "failed": "Đã xảy ra lỗi. Vui lòng thử lại sau."
+    }
   }
 }

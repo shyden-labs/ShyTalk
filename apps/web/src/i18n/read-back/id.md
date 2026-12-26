@@ -206,3 +206,17 @@
 | milestones.m17Name | Launch | Peluncuran | Launch |
 | milestones.m17Summary | ShyTalk on the App Store and Google Play. | ShyTalk di App Store dan Google Play. | ShyTalk on the App Store and Google Play. |
 | milestones.m17Brings1 | Download ShyTalk on iPhone and Android | Unduh ShyTalk di iPhone dan Android | Download ShyTalk on iPhone and Android |
+| staff.floor.title | App version floor | Batas versi aplikasi | Application version limits |
+| staff.floor.intro | Set the oldest app version each phone may use. Anyone on an older app is asked to update. | Tetapkan versi aplikasi tertua yang boleh digunakan di setiap ponsel. Siapa pun yang memakai aplikasi yang lebih lama akan diminta memperbaruinya. | Set the oldest version of an app that can be used on each phone. Anyone using an older app will be prompted to update it. |
+| staff.floor.android | Android | Android | Android |
+| staff.floor.ios | iPhone and iPad | iPhone dan iPad | iPhone and iPad |
+| staff.floor.current | Current floor: {version} | Batas saat ini: {version} | Current limit: {version} |
+| staff.floor.none | No floor is set. | Belum ada batas yang ditetapkan. | There is no set limit yet. |
+| staff.floor.versionLabel | New floor, for example 1.4.0 | Batas baru, misalnya 1.4.0 | New limit, for example 1.4.0 |
+| staff.floor.set | Set floor | Tetapkan batas | Set limits |
+| staff.floor.saved | The floor is set. | Batas sudah ditetapkan. | The limit has been set. |
+| staff.floor.invalid | Enter a version as three numbers, such as 1.4.0. | Masukkan versi berupa tiga angka, seperti 1.4.0. | Enter the version as three numbers, such as 1.4.0. |
+| staff.floor.notAllowed | Only staff can use this page. | Hanya staf yang dapat menggunakan halaman ini. | Only staff can use this page. |
+| staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | Ini lebih rendah dari batas saat ini ({current}), sehingga aplikasi lama dapat digunakan lagi. | This is lower than the current limit ( {current} ), so old applications can be used again. |
+| staff.floor.setAnyway | Set it anyway | Tetapkan versi ini meskipun lebih rendah | Set this version even if it is lower |
+| staff.floor.failed | Something went wrong. Please try again later. | Terjadi kesalahan. Silakan coba lagi nanti. | An error occurred. Please try again later. |
