@@ -10,12 +10,17 @@ on:
 permissions: {}
 
 jobs:
+  # A push cancels the checks on the pull request's older commits; a title edit, which starts a run on the same commit,
+  # cancels none (shyden-labs/repo-template#432). Set on the job: nothing here deploys.
   checks:
+    concurrency:
+      group: checks-${{ github.event.pull_request.number }}
+      cancel-in-progress: ${{ github.event.action == 'synchronize' }}
     permissions:
       contents: read
       pull-requests: read
       id-token: write
-    uses: shyden-labs/repo-template/.github/workflows/checks.yml@892bd9e2015e871368263fc0d5718189d58faafe # v0.4.3
+    uses: shyden-labs/repo-template/.github/workflows/checks.yml@2fa89156a006001d4163cb9b9d2667e08866b3cd # v0.5.0
     secrets:
       codecov-token: ${{ secrets.CODECOV_TOKEN }}
 
@@ -26,7 +31,7 @@ jobs:
       actions: read # the called workflow downloads this run's artifact
       contents: read
       pull-requests: read
-    uses: shyden-labs/repo-template/.github/workflows/sonarcloud.yml@892bd9e2015e871368263fc0d5718189d58faafe # v0.4.3
+    uses: shyden-labs/repo-template/.github/workflows/sonarcloud.yml@2fa89156a006001d4163cb9b9d2667e08866b3cd # v0.5.0
     with:
       sonar-organization: shyden-labs
       sonar-project-key: shyden-labs_ShyTalk
@@ -40,11 +45,11 @@ jobs:
   workflow-lint:
     permissions:
       contents: read
-    uses: shyden-labs/repo-template/.github/workflows/workflow-lint.yml@892bd9e2015e871368263fc0d5718189d58faafe # v0.4.3
+    uses: shyden-labs/repo-template/.github/workflows/workflow-lint.yml@2fa89156a006001d4163cb9b9d2667e08866b3cd # v0.5.0
 
   # Dependabot's patch and minor updates merge themselves once every required check passes.
   dependabot-automerge:
     permissions:
       contents: write # the squash merge, when auto-merge fires
       pull-requests: write # turning auto-merge on
-    uses: shyden-labs/repo-template/.github/workflows/dependabot-automerge.yml@892bd9e2015e871368263fc0d5718189d58faafe # v0.4.3
+    uses: shyden-labs/repo-template/.github/workflows/dependabot-automerge.yml@2fa89156a006001d4163cb9b9d2667e08866b3cd # v0.5.0
