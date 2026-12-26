@@ -44,4 +44,12 @@ export default defineConfig(
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
     },
   },
+  // The smoke rehearsal's fixture site runs its scripts in the browser, served as they are, outside every tsconfig and
+  // its DOM-free types: typescript-eslint's documented way for such files ("Disabling type-checked linting for a file"),
+  // with the browser globals they use (shyden-labs/ShyTalk#700).
+  {
+    files: ['tests/fixtures/smoke-site/**/*.js'],
+    extends: [tseslint.configs.disableTypeChecked],
+    languageOptions: { globals: { customElements: 'readonly', document: 'readonly', HTMLElement: 'readonly' } },
+  },
 );
