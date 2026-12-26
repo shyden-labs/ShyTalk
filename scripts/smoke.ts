@@ -282,11 +282,68 @@ export const LIVE: Deps = {
   readFile: (file) => readFileSync(file, 'utf8'),
 };
 
+/** Every check of every file listed, under the longest ceiling, or each reason a file or a name is refused. */
+function readPlans(files: string[], deps: Deps): { plan: Plan; fileOf: Map<string, string> } | string[] {
+  const errors: string[] = [];
+  const checks: Check[] = [];
+  const fileOf = new Map<string, string>();
+  let ceilingSeconds = 0;
+  for (const file of files) {
+    const plan = parsePlan(deps.readFile(file), file);
+    if (Array.isArray(plan)) {
+      errors.push(...plan);
+      continue;
+    }
+    ceilingSeconds = Math.max(ceilingSeconds, plan.ceilingSeconds);
+    for (const check of plan.checks) {
+      const first = fileOf.get(check.name);
+      if (first === undefined) fileOf.set(check.name, file);
+      else errors.push(`${file}: name "${check.name}" is also used in ${first}`);
+      checks.push(check);
+    }
+  }
+  return errors.length > 0 ? errors : { plan: { ceilingSeconds, checks }, fileOf };
+}
+
+/** A placeholder in a check's path: `${SMOKE_<NAME>}`, filled from the environment. */
+const PLACEHOLDER = /\$\{([^}]*)\}/g;
+const PLACEHOLDER_NAME = /^SMOKE_[A-Z0-9_]+$/;
+
+/**
+ * Each path with its placeholders filled, and every value filled in (to be kept out of the output), or each
+ * placeholder refused: one not named SMOKE_, so a checks file reads no other variable, or one whose variable is unset.
+ */
+function fillPaths(plan: Plan, fileOf: Map<string, string>, env: Record<string, string | undefined>) {
+  const errors: string[] = [];
+  const filled = new Map<string, string>();
+  const where = (name: string) => fileOf.get(name) as string;
+  const checks = plan.checks.map((check) => ({
+    ...check,
+    path: check.path.replaceAll(PLACEHOLDER, (placeholder, name: string) => {
+      if (!PLACEHOLDER_NAME.test(name)) {
+        errors.push(`${where(check.name)}: ${check.name} names ${placeholder}; a placeholder is \${SMOKE_<NAME>}`);
+        return placeholder;
+      }
+      const value = env[name] ?? '';
+      if (value === '') {
+        errors.push(`${where(check.name)}: ${check.name} needs ${name}, which is not set`);
+        return placeholder;
+      }
+      filled.set(value, `[${name}]`);
+      return value;
+    }),
+  }));
+  return { errors, plan: { ...plan, checks }, filled };
+}
+
 /** Each check's result printed, and 1 if any failed. */
 export async function main(_args: string[], env: Record<string, string | undefined> = process.env, deps: Deps = LIVE): Promise<number> {
-  let pass: string | undefined;
+  // What is never printed: the DEV pass, and each value a placeholder filled.
+  const hidden = new Map<string, string>();
   const say = (line: string) => {
-    deps.log(pass === undefined ? line : line.replaceAll(pass, '[the DEV pass]'));
+    let shown = line;
+    for (const [value, label] of hidden) shown = shown.replaceAll(value, label);
+    deps.log(shown);
   };
   const fail = (failures: string[]) => {
     for (const text of failures) say(failure(text));
@@ -294,14 +351,21 @@ export async function main(_args: string[], env: Record<string, string | undefin
   };
   const address = addressOf(env.SMOKE_ADDRESS);
   if (typeof address === 'string') return fail([address]);
-  const file = env.SMOKE_CHECKS ?? 'smoke-checks.json';
-  const plan = parsePlan(deps.readFile(file), file);
-  if (Array.isArray(plan)) return fail(plan);
+  // Comma separated: DEV adds its own file (shyden-labs/ShyTalk#700).
+  const files = (env.SMOKE_CHECKS ?? 'smoke-checks.json').split(',');
+  const read = readPlans(files, deps);
+  if (Array.isArray(read)) return fail(read);
+  const { errors, plan, filled } = fillPaths(read.plan, read.fileOf, env);
+  if (errors.length > 0) return fail(errors);
+  for (const [value, label] of filled) hidden.set(value, label);
+  let pass: string | undefined;
   if (behindDevDoor(env)) {
-    if ((env.DEV_PASS ?? '') === '') {
+    const minted = env.DEV_PASS ?? '';
+    if (minted === '') {
       return fail([`${address.host} is a DEV door, but no DEV_PASS was minted: scripts/smoke-pass.ts runs first (docs/dev-pass.md)`]);
     }
-    pass = env.DEV_PASS;
+    pass = minted;
+    hidden.set(minted, '[the DEV pass]');
   }
   say(`Smoke checks on ${address.href}, ceiling ${plan.ceilingSeconds} s:`);
   const failures = await runChecks(plan, { address, pass }, deps);

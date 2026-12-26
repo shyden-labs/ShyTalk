@@ -435,8 +435,8 @@ describe('main', () => {
     const { fetchFn } = fakeFetch(healthy);
     const { d, lines } = deps(fetchFn);
     const files: Record<string, unknown> = {
-      'all.json': { ceilingSeconds: 30, checks: [PAGE] },
-      'dev.json': { ceilingSeconds: 45, checks: [SIGNIN] },
+      'all.json': { ceilingSeconds: 45, checks: [PAGE] },
+      'dev.json': { ceilingSeconds: 30, checks: [SIGNIN] },
     };
     d.readFile = (file) => JSON.stringify(files[file]);
     expect(await main([], { SMOKE_ADDRESS: `https://${HOST}`, SMOKE_CHECKS: 'all.json,dev.json' }, d)).toBe(0);

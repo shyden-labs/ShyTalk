@@ -5,41 +5,6 @@
     { "kind": "page", "name": "home page in Indonesian", "path": "/id/", "marker": "<h1>Belajar bahasa dan budaya dengan bercakap-cakap" },
     { "kind": "signin", "name": "sign-in page", "path": "/sign-in/", "marker": "<h1>Sign in" },
     { "kind": "page", "name": "roadmap page", "path": "/roadmap", "marker": "<h1>The road to launch" },
-    { "kind": "ready", "name": "support page’s ShyDesk piece", "path": "/support", "selector": "shydesk-support[data-state=\"ready\"]" },
-    {
-      "kind": "drawn",
-      "name": "support form in English",
-      "path": "/support",
-      "selector": "shydesk-support[data-state=\"ready\"]",
-      "filled": "[name=\"cf-turnstile-response\"]"
-    },
-    {
-      "kind": "drawn",
-      "name": "support form in Indonesian",
-      "path": "/id/support",
-      "selector": "shydesk-support[data-state=\"ready\"]",
-      "filled": "[name=\"cf-turnstile-response\"]"
-    },
-    {
-      "kind": "drawn",
-      "name": "support form in Thai",
-      "path": "/th/support",
-      "selector": "shydesk-support[data-state=\"ready\"]",
-      "filled": "[name=\"cf-turnstile-response\"]"
-    },
-    {
-      "kind": "drawn",
-      "name": "support form in Vietnamese",
-      "path": "/vi/support",
-      "selector": "shydesk-support[data-state=\"ready\"]",
-      "filled": "[name=\"cf-turnstile-response\"]"
-    },
-    {
-      "kind": "drawn",
-      "name": "support form in Chinese",
-      "path": "/zh/support",
-      "selector": "shydesk-support[data-state=\"ready\"]",
-      "filled": "[name=\"cf-turnstile-response\"]"
-    }
+    { "kind": "ready", "name": "support page’s ShyDesk piece", "path": "/support", "selector": "shydesk-support[data-state=\"ready\"]" }
   ]
 }
