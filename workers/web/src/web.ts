@@ -10,7 +10,7 @@
  */
 import { createMarkerGuard, requireDoorSecret, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
-import { handleAppApi, isAppApi } from './app/router.ts';
+import { handleAppApi, handleStaff, isAppApi } from './app/router.ts';
 import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
@@ -72,6 +72,8 @@ export interface WebEnv extends HookEnv {
   ANNOUNCER?: AnnouncerNamespace;
   /** The secret a deploy puts in the Worker and calls `/api/app/live/announce` with; absent, that route answers 503. */
   ANNOUNCE_SECRET?: string;
+  /** The user ids of this environment's staff admins, comma-separated (shyden-labs/ShyTalk#77); unset, nobody is staff. */
+  STAFF_ADMINS?: string;
   SITE_ORIGIN?: string;
   /** "true" while production holds (a var, prod only): every address answers the holding page (shyden-labs/ShyTalk#261). */
   HOLDING?: string;
@@ -111,7 +113,9 @@ const hasFullD1 = (env: WebEnv): env is WebEnv & ClosedTestingEnv => env.DB !== 
 
 /** The API: the closed-testing form (plan 3 Task 5, shyden-labs/ShyTalk#55). */
 export function handleApi(request: Request, env: WebEnv): Promise<Response> {
-  if (!isClosedTesting(new URL(request.url).pathname)) return Promise.resolve(json(404, { error: 'not_found' }));
+  const { pathname } = new URL(request.url);
+  if (pathname.startsWith('/api/staff/')) return handleStaff(request, env);
+  if (!isClosedTesting(pathname)) return Promise.resolve(json(404, { error: 'not_found' }));
   if (!hasFullD1(env)) return Promise.resolve(json(503, { state: 'send_failed' }));
   return handleClosedTesting(request, env);
 }

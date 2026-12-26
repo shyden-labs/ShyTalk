@@ -6,6 +6,7 @@
  */
 import { json } from '../http.ts';
 import { checkFloor, d1FloorStore, type FloorStore } from './floor.ts';
+import { d1StaffFloorStore, handleStaffApi } from '../staff/floor-route.ts';
 import type { WebEnv } from '../web.ts';
 import { getAuth } from '../auth/better-auth.ts';
 import { handleSignIn, handleSignOut, type Provider } from './sign-in.ts';
@@ -145,6 +146,16 @@ const NO_FLOORS: FloorStore = { floor: () => Promise.resolve(null) };
 const floorStore = ({ DB }: WebEnv): FloorStore => (DB !== undefined && isD1(DB) ? d1FloorStore(DB) : NO_FLOORS);
 
 const methods = withSignIn((request, ready) => handleMethods(request, ready, sessionReader(authFor(ready))));
+
+/** The staff API (plan 6.1 Task 4, shyden-labs/ShyTalk#77): the website's session, the environment's staff list and the floor. */
+export const handleStaff = withSignIn((request, ready, env) =>
+  handleStaffApi(request, {
+    sessionOf: sessionReader(authFor(ready)),
+    staff: env,
+    floors: d1StaffFloorStore(ready),
+    now: Date.now,
+  }),
+);
 
 /** The app API's answer, with the website's session cookie renewed where sign-in is configured (shyden-labs/ShyTalk#184). */
 export async function handleAppApi(request: Request, env: WebEnv): Promise<Response> {

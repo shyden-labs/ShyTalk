@@ -184,6 +184,15 @@ describe('POST /api/staff/floor', () => {
   });
 });
 
+describe('POST /api/staff/floor from another site', () => {
+  it('answers 400 to JSON sent as text/plain, which a form on another site can send without a preflight', async () => {
+    const d = deps(ADMIN);
+    const plain = request('/api/staff/floor', 'POST', { platform: 'ios', version: '1.0.0' }, 'text/plain');
+    expect(await answer(await handleStaffApi(plain, d))).toEqual({ status: 400, body: { error: 'bad_floor' } });
+    expect(d.floors.changes).toEqual([]);
+  });
+});
+
 describe('the staff API', () => {
   it('answers 404 to a path it does not serve', async () => {
     expect(await answer(await handleStaffApi(request('/api/staff/other'), deps(ADMIN)))).toEqual({
