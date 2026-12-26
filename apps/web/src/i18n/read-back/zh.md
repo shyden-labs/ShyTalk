@@ -74,6 +74,11 @@
 | email.noAccountBody | Someone asked to sign in to ShyTalk with this email address, which has no account. To join, sign up here: | 有人请求使用此电子邮件地址登录 ShyTalk，但该地址还没有账户。如需加入，请在此注册： | Someone has requested to log in to ShyTalk using this email address, but there is no account available at that address. To join, please register here: |
 | account.signUpTitle | Join ShyTalk | 加入 ShyTalk | Join ShyTalk |
 | account.signUpIntro | Enter your email address. A 6-digit code is sent to it, to confirm the address is yours. | 请输入您的电子邮件地址。系统会向该地址发送一个 6 位数验证码，以确认该地址属于您。 | Please enter your email address. A 6-digit verification code will be sent to that address to confirm that it belongs to you. |
+| account.signUpNotice | Your account keeps your email address, the ways you sign in and a record of what is done with it, so you can sign in and the account stays safe. | 您的账户会保存您的电子邮件地址、您的登录方式，以及对该账户所做操作的记录，以便您登录并确保账户安全。 | Your account will save your email address, your login method, and a record of the actions taken on that account so that you can log in and ensure account security. |
+| account.termsAgree | Accept the {terms} and confirm the {privacy} has been read. | 接受{terms}，并确认已阅读{privacy}。 | Accept {terms} and confirm that you have read {privacy} . |
+| account.termsLink | Terms of use | 使用条款 | terms of use |
+| account.privacyLink | Privacy policy | 隐私政策 | Privacy Policy |
+| account.termsChanged | The terms changed since this page opened. Reload the page to read them, then try again. | 自本页面打开以来，条款已更改。请重新加载页面阅读条款，然后重试。 | The terms have changed since this page was opened. Please reload the page to read the terms and try again. |
 | account.recoverTitle | Recover your account | 恢复您的账户 | Restore your account |
 | account.recoverIntro | If every way to sign in is lost, a code sent to your email address starts a recovery. A new way to sign in can be added 24 hours later, and the recovery can be cancelled until then. | 如果所有登录方式都已丢失，发送到您电子邮件地址的验证码将开始恢复。24 小时后可以添加新的登录方式，在此之前可以取消恢复。 | If all login methods have been lost, the verification code sent to your email address will begin the recovery process. New login methods can be added after 24 hours; you can cancel the recovery process before then. |
 | account.emailLabel | Email address | 电子邮件地址 | email address |

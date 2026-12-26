@@ -86,6 +86,11 @@
   "account": {
     "signUpTitle": "Join ShyTalk",
     "signUpIntro": "Enter your email address. A 6-digit code is sent to it, to confirm the address is yours.",
+    "signUpNotice": "Your account keeps your email address, the ways you sign in and a record of what is done with it, so you can sign in and the account stays safe.",
+    "termsAgree": "Accept the {terms} and confirm the {privacy} has been read.",
+    "termsLink": "Terms of use",
+    "privacyLink": "Privacy policy",
+    "termsChanged": "The terms changed since this page opened. Reload the page to read them, then try again.",
     "recoverTitle": "Recover your account",
     "recoverIntro": "If every way to sign in is lost, a code sent to your email address starts a recovery. A new way to sign in can be added 24 hours later, and the recovery can be cancelled until then.",
     "emailLabel": "Email address",

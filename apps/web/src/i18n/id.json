@@ -86,6 +86,11 @@
   "account": {
     "signUpTitle": "Bergabung dengan ShyTalk",
     "signUpIntro": "Masukkan alamat email kamu. Kode 6 digit akan dikirim ke alamat itu untuk memastikan alamat tersebut milikmu.",
+    "signUpNotice": "Akunmu menyimpan alamat email kamu, cara kamu masuk, dan catatan tentang apa yang dilakukan dengan akun itu, agar kamu bisa masuk dan akunmu tetap aman.",
+    "termsAgree": "Terima {terms} dan konfirmasi bahwa {privacy} sudah dibaca.",
+    "termsLink": "Ketentuan penggunaan",
+    "privacyLink": "Kebijakan privasi",
+    "termsChanged": "Ketentuan berubah sejak halaman ini dibuka. Muat ulang halaman untuk membacanya, lalu coba lagi.",
     "recoverTitle": "Pulihkan akunmu",
     "recoverIntro": "Jika semua cara masuk hilang, kode yang dikirim ke alamat email kamu akan memulai pemulihan. Cara masuk baru dapat ditambahkan setelah 24 jam, dan pemulihan dapat dibatalkan sampai saat itu.",
     "emailLabel": "Alamat email",

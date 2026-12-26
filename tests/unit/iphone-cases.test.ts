@@ -290,7 +290,7 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // phone's width, the picked page and its language; counted from its Playwright twin, to be confirmed on CI.
   // One more (shyden-labs/ShyTalk#411): no closed-testing link in the menu; counted, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
-  'the home page answers 200': { en: 64, id: 64, th: 67, vi: 67, 'zh-Hans': 67 },
+  'the home page answers 200': { en: 65, id: 65, th: 68, vi: 68, 'zh-Hans': 68 },
   // The support page (#37 AC1): counted from its Playwright twin, to be confirmed on CI's e2e-totals.
   // Three more (shyden-labs/ShyTalk#586): its look in light beside its axe, then its look and axe in dark.
   // One fewer (shyden-labs/ShyTalk#668): one line above the form, not two; counted, to be confirmed on CI's e2e-totals.
@@ -1438,8 +1438,8 @@ describe('the English-only note on a legal page (shyden-labs/ShyTalk#190)', () =
   it('waits for the note the page reveals after it loads, as Playwright’s toBeVisible() waits', async () => {
     const check = countingCheck();
     await run(delayedNote(1_000), check);
-    // 67 with the home page's look in both modes (shyden-labs/ShyTalk#586).
-    expect(check.count).toBe(67);
+    // 68 with the home page's look in both modes (shyden-labs/ShyTalk#586) and the acceptance line on the privacy page (#142).
+    expect(check.count).toBe(68);
   });
 
   it('fails naming the note when it is not shown within 15 s', async () => {
