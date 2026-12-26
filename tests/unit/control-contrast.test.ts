@@ -48,6 +48,14 @@ describe('weakFields', () => {
     expect(weakFields([field({ surround: NAVY, border: 'rgb(40, 36, 80)', borderWidth: 1 })])).toEqual(['input#email: 1.23:1, under 3:1']);
   });
 
+  it('measures on a near-black surround, whose dark channels take the linear part of the luminance formula', () => {
+    const NEAR_BLACK = 'rgb(10, 10, 10)';
+    expect(weakFields([field({ surround: 'rgb(0, 0, 0)', border: 'rgb(255, 255, 255)', borderWidth: 1 })])).toEqual([]);
+    expect(weakFields([field({ surround: NEAR_BLACK, border: 'rgb(40, 40, 40)', borderWidth: 1 })])).toEqual([
+      'input#email: 1.34:1, under 3:1',
+    ]);
+  });
+
   it('keeps the better of border and fill, and names every weak field in page order', () => {
     expect(
       weakFields([
