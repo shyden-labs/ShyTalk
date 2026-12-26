@@ -409,9 +409,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(path, { waitUntil: 'load' });
-        // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it
-        // lands, once that page has loaded its styles (its heading is in the document before they apply).
-        if (path.endsWith('/account/')) {
+        // The account and staff floor pages send a signed-out visitor on to sign in once their session check answers:
+        // judged where it lands, once that page has loaded its styles (its heading is in the document before they apply).
+        if (path.endsWith('/account/') || path.endsWith('/staff/floor')) {
           await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'account.signInTitle'));
           await page.waitForLoadState('load');
         }
