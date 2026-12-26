@@ -74,11 +74,14 @@
     "codeLife": "The code works once, for 10 minutes.",
     "ignore": "If this was not you, ignore this email. Nothing changes without the code.",
     "existsSubject": "Your ShyTalk account",
-    "existsBody": "Someone asked to join ShyTalk with this email address, which already has an account. Sign in with a passkey, an authenticator app, Google or Apple.",
+    "existsBody": "Someone asked to join ShyTalk with this email address, which already has an account. Sign in with Google, Apple or a code sent to this address.",
     "existsRecover": "If every way to sign in is lost, recover the account here:",
     "recoveryStartedSubject": "Your ShyTalk account is being recovered",
     "recoveryStartedBody": "A recovery of your ShyTalk account has started. From {completesAt}, a new way to sign in can be added, and every other device will be signed out.",
-    "recoveryCancel": "If this was not you, cancel the recovery now:"
+    "recoveryCancel": "If this was not you, cancel the recovery now:",
+    "signInIntro": "Use this code to sign in to ShyTalk:",
+    "noAccountSubject": "Your ShyTalk sign-in",
+    "noAccountBody": "Someone asked to sign in to ShyTalk with this email address, which has no account. To join, sign up here:"
   },
   "account": {
     "signUpTitle": "Join ShyTalk",
@@ -104,7 +107,7 @@
     "cancelled": "Nothing is being recovered on this account now.",
     "noScript": "This page needs JavaScript to work.",
     "chooseMethodTitle": "Choose how to sign in",
-    "chooseMethodIntro": "A passkey signs you in with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds.",
+    "chooseMethodIntro": "A passkey confirms it is you with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds.",
     "setUpPasskey": "Set up a passkey",
     "useAuthenticator": "Use an authenticator app instead",
     "passkeyFailed": "The passkey could not be set up. Try again, or use an authenticator app.",
@@ -141,7 +144,12 @@
     "signInWithRecoveryCode": "Sign in with the code",
     "signInRefused": "That did not work. Check the address and the code, and try again.",
     "memberBlocked": "A moderation decision has blocked this account, so it cannot sign in.",
-    "codesLeftAfterSignIn": "Signed in. Recovery codes left: {count}."
+    "codesLeftAfterSignIn": "Signed in. Recovery codes left: {count}.",
+    "signInWithCode": "Sign in with this code",
+    "secondStepTitle": "One more step",
+    "secondStepIntro": "This account has a second step. Finish signing in with one of these.",
+    "skipSecondStep": "Skip for now",
+    "secondStepOffer": "Add a passkey or an authenticator app as a second step, so a code alone cannot open this account. You can add one later on the account page."
   },
   "holding": {
     "building": "The ShyTalk app is being built now.",

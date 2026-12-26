@@ -1,0 +1,100 @@
+{
+  "ceilingSeconds": 60,
+  "checks": [
+    {
+      "kind": "drawn",
+      "name": "support form in English",
+      "path": "/support",
+      "selector": "shydesk-support[data-state=\"ready\"]",
+      "filled": "[name=\"cf-turnstile-response\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "ticket page in English",
+      "path": "/support/ticket#t=${SMOKE_SHYDESK_TICKET}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "appeal page in English",
+      "path": "/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "support form in Indonesian",
+      "path": "/id/support",
+      "selector": "shydesk-support[data-state=\"ready\"]",
+      "filled": "[name=\"cf-turnstile-response\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "ticket page in Indonesian",
+      "path": "/id/support/ticket#t=${SMOKE_SHYDESK_TICKET}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "appeal page in Indonesian",
+      "path": "/id/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "support form in Thai",
+      "path": "/th/support",
+      "selector": "shydesk-support[data-state=\"ready\"]",
+      "filled": "[name=\"cf-turnstile-response\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "ticket page in Thai",
+      "path": "/th/support/ticket#t=${SMOKE_SHYDESK_TICKET}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "appeal page in Thai",
+      "path": "/th/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "support form in Vietnamese",
+      "path": "/vi/support",
+      "selector": "shydesk-support[data-state=\"ready\"]",
+      "filled": "[name=\"cf-turnstile-response\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "ticket page in Vietnamese",
+      "path": "/vi/support/ticket#t=${SMOKE_SHYDESK_TICKET}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "appeal page in Vietnamese",
+      "path": "/vi/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "support form in Chinese",
+      "path": "/zh/support",
+      "selector": "shydesk-support[data-state=\"ready\"]",
+      "filled": "[name=\"cf-turnstile-response\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "ticket page in Chinese",
+      "path": "/zh/support/ticket#t=${SMOKE_SHYDESK_TICKET}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "appeal page in Chinese",
+      "path": "/zh/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
+      "selector": "shydesk-support[data-state=\"ready\"]"
+    }
+  ]
+}

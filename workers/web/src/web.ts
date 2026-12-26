@@ -34,8 +34,9 @@ const SUPPORT_PATH = /^\/(?:(?:id|th|vi|zh)\/)?(?:support(?:\/ticket|\/)?|appeal
 
 /**
  * The support pages' policy: the site's own plus only what ShyDesk's piece needs, its scripts and API on the
- * environment's ShyDesk, Turnstile, and `blob:` previews of the photos and videos a member attaches. Inline styles
- * are allowed until the piece adopts its style sheets (shyden-labs/shydesk#266).
+ * environment's ShyDesk, Turnstile, and `blob:` previews of the photos and videos a member attaches. Styles fall to
+ * the site's `default-src 'self'`: the piece adopts its style sheets (shyden-labs/shydesk#266), so no inline style is
+ * allowed (shyden-labs/ShyTalk#329).
  */
 export function supportPolicy(shydeskOrigin: string): string {
   const extra = [
@@ -44,7 +45,6 @@ export function supportPolicy(shydeskOrigin: string): string {
     `frame-src ${TURNSTILE_ORIGIN}`,
     "img-src 'self' blob:",
     "media-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline'",
   ];
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
