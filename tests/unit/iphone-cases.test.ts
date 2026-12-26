@@ -2273,6 +2273,13 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     await expect(settled(named(STAFF_TITLE).run(staffPages(broken).page, countingCheck()))).rejects.toThrow();
   });
 
+  it('fails naming E2E_STAFF_EMAIL when its address has no plus tag to read the sign-in code by, typing nothing', async () => {
+    vi.stubEnv('E2E_STAFF_EMAIL', 'staff@mail.test');
+    const { page, typed } = staffPages();
+    await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow('E2E_STAFF_EMAIL has no plus tag');
+    expect(typed).toEqual([]);
+  });
+
   it.each(['E2E_STAFF_EMAIL', 'E2E_STAFF_AUTHENTICATOR_KEY'])(
     'fails naming %s when the phone run leaves it out altogether',
     async (name) => {
