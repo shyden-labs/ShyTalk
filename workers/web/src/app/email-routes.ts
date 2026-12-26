@@ -51,14 +51,18 @@ export interface EmailDeps {
   send: (message: MailMessage) => Promise<MailResult>;
   code: () => string;
   token: () => string;
+  /** The first step's end for a member an email code signed in: a second step's challenge, or a session (#677). */
+  signIn: (user: { id: string; email: string }) => Promise<Response>;
 }
 
 /** What the routes use in production. */
-export function emailDeps(env: EmailEnv): EmailDeps {
-  return { now: Date.now, pause, send: sendMail.bind(null, env), code: newCode, token: newToken };
+export function emailDeps(env: EmailEnv, signIn: EmailDeps['signIn']): EmailDeps {
+  return { now: Date.now, pause, send: sendMail.bind(null, env), code: newCode, token: newToken, signIn };
 }
 
-export type Purpose = 'sign-up' | 'recovery';
+/** A sign-in code (shyden-labs/ShyTalk#677) is the first step, as Google and Apple are. */
+export type Purpose = 'sign-up' | 'recovery' | 'sign-in';
+const PURPOSES: readonly Purpose[] = ['sign-up', 'recovery', 'sign-in'];
 
 /** Every start answers no sooner than this, so whether a mail was due cannot be timed. */
 export const START_ANSWER_FLOOR_MS = 3_000;
@@ -102,16 +106,18 @@ function startFrom(body: Record<string, unknown> | null): Start | null {
   if (body === null) return null;
   const email = normaliseAddress(body['email']);
   const { purpose, locale = 'en' } = body;
-  if (email === null || (purpose !== 'sign-up' && purpose !== 'recovery') || !LOCALES.includes(locale as Locale)) return null;
-  return { email, purpose, locale: locale as Locale };
+  if (email === null || !PURPOSES.includes(purpose as Purpose) || !LOCALES.includes(locale as Locale)) return null;
+  return { email, purpose: purpose as Purpose, locale: locale as Locale };
 }
+
+const INTRO: Record<Purpose, string> = { 'sign-up': 'signUpIntro', recovery: 'recoveryIntro', 'sign-in': 'signInIntro' };
 
 function codeMail({ email, purpose, locale }: Start, code: string): MailMessage {
   const line = (key: string): string => t(locale, `email.${key}`);
   return {
     to: email,
     subject: line('codeSubject'),
-    text: [line(purpose === 'sign-up' ? 'signUpIntro' : 'recoveryIntro'), '', code, '', line('codeLife'), line('ignore')].join('\n'),
+    text: [line(INTRO[purpose]), '', code, '', line('codeLife'), line('ignore')].join('\n'),
   };
 }
 
@@ -121,6 +127,16 @@ function existsMail({ email, locale }: Start, origin: string): MailMessage {
     to: email,
     subject: line('existsSubject'),
     text: [line('existsBody'), '', line('existsRecover'), `${origin}${localePath(locale, '/recover/')}`].join('\n'),
+  };
+}
+
+/** A sign-in asked for an address with no account: no code, and the way to join. */
+function noAccountMail({ email, locale }: Start, origin: string): MailMessage {
+  const line = (key: string): string => t(locale, `email.${key}`);
+  return {
+    to: email,
+    subject: line('noAccountSubject'),
+    text: [line('noAccountBody'), `${origin}${localePath(locale, '/sign-up/')}`].join('\n'),
   };
 }
 
@@ -156,6 +172,7 @@ export async function handleEmailStart(request: Request, env: EmailEnv, deps: Em
 
   let message: MailMessage | null = null;
   if (start.purpose === 'sign-up' && hasAccount) message = existsMail(start, env.SITE_ORIGIN);
+  else if (start.purpose === 'sign-in' && !hasAccount) message = noAccountMail(start, env.SITE_ORIGIN);
   else if (start.purpose === 'sign-up' || hasAccount) {
     const code = deps.code();
     await DB.batch([
@@ -316,5 +333,7 @@ export async function handleEmailVerify(request: Request, env: EmailEnv, deps: E
     return json(200, { signUpToken });
   }
   const user = firstRow(answers[2]) as { id: string } | undefined;
-  return user === undefined ? refused() : startRecovery(env, verified, user.id, now, deps);
+  if (user === undefined) return refused();
+  if (verified.purpose === 'sign-in') return deps.signIn({ id: user.id, email: verified.email });
+  return startRecovery(env, verified, user.id, now, deps);
 }

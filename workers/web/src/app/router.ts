@@ -13,6 +13,8 @@ import { d1UiStore, handleUi } from './ui.ts';
 import { emailDeps, handleEmailStart, handleEmailVerify } from './email-routes.ts';
 import { handleRecoveryCancel, handleRecoveryPending } from './recovery.ts';
 import { handleCodeSignIn, type CodeKind } from './code-sign-in.ts';
+import { newToken } from './email-code.ts';
+import { firstStepDone } from './second-step.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
 import type { PreparedPasskeys } from './passkey-hooks.ts';
@@ -105,7 +107,10 @@ const withSignIn =
 function emailRoute(handler: typeof handleEmailStart | typeof handleEmailVerify): Route {
   return withSignIn((request, ready, env) => {
     const emailEnv = { ...env, ...ready };
-    return handler(request, emailEnv, emailDeps(emailEnv));
+    // An email code's sign-in ends as every first step does (shyden-labs/ShyTalk#677).
+    const signIn = (user: { id: string; email: string }) =>
+      firstStepDone(ready, authFor(ready), user, { method: 'email' }, Date.now(), newToken);
+    return handler(request, emailEnv, emailDeps(emailEnv, signIn));
   });
 }
 
