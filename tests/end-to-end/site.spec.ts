@@ -8,7 +8,7 @@
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixture.ts';
+import { test, expect, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
@@ -353,6 +353,23 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(refusals).toEqual([]);
   });
 
+  // The sign-in page starts with the address and a mailed code; the second step shows only after it (shyden-labs/ShyTalk#677 AC5).
+  test(`${lang}: the sign-in page asks for the address and a mailed code first in ${lang}, with no second step shown, passes axe, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = cspRefusals(page);
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    await expect.soft(page.getByLabel(t(locale, 'account.emailLabel'))).toBeVisible();
+    await expect.soft(page.getByRole('button', { name: t(locale, 'account.sendCode') })).toBeVisible();
+    await expect.soft(page.getByTestId('second-step')).toBeHidden();
+    await expect.soft(page.getByLabel(t(locale, 'account.authenticatorCodeLabel'))).toBeHidden();
+    await expect.soft(page.getByRole('button', { name: t(locale, 'account.signInWithPasskey') })).toBeHidden();
+    // The page's look in both modes (shyden-labs/ShyTalk#410, #586).
+    await brandLook(page, `${prefix}/sign-in light`);
+    await brandLookInDark(page, `${prefix}/sign-in/`);
+    expect(refusals).toEqual([]);
+  });
+
   // Link previews (shyden-labs/ShyTalk#198 AC1, AC3): every page the site builds in this language, read as a preview
   // fetcher reads it (its HTML as served, no scripts run, so a page that sends a signed-out visitor on still counts),
   // its tags in this language with addresses on the built environment's origin, and its picture 1200 by 630 and more
@@ -660,6 +677,20 @@ test('applying and following the mailed link confirms the address', async ({ pag
 });
 
 /**
+ * The first step on the sign-in page (shyden-labs/ShyTalk#677): the address typed, a new sign-in code mailed and typed.
+ * Each mail source answers only the newest mail, so it waits until the code differs from the last one read.
+ */
+async function firstStepByCode(page: Page, mailbox: Mailbox): Promise<void> {
+  const before = codeIn(await mailbox.anyMail());
+  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(before);
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
+  await page.getByRole('button', { name: t('en', 'account.signInWithCode'), exact: true }).click();
+}
+
+/**
  * Joining, in English, once per browser (shyden-labs/ShyTalk#133, #134): the
  * real form with real typing; the code read from the mail the site sent; an
  * authenticator app set up from the key the page shows (its code computed as
@@ -709,7 +740,11 @@ test('joining with the mailed code and an authenticator app, then signing back i
   await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
 
   await page.waitForURL('**/sign-in/');
-  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await firstStepByCode(page, mailbox);
+  // The member holds an authenticator and recovery codes, no passkey: only those are asked for, before any account page (#677 AC2).
+  await expect(page.getByTestId('second-step')).toBeVisible();
+  await expect(page.getByRole('button', { name: t('en', 'account.signInWithPasskey') })).toBeHidden();
+  await expect(page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true })).toBeVisible();
   await page.getByLabel(t('en', 'account.authenticatorCodeLabel')).pressSequentially(await totpAt(secret, 1));
   await page.getByRole('button', { name: t('en', 'account.signInWithAuthenticator'), exact: true }).click();
   await page.waitForURL('**/account/');
@@ -746,8 +781,8 @@ test('joining with the mailed code and an authenticator app, then signing back i
 
   // Signing back in with a recovery code: the authenticator's next steps may not have come round yet.
   await page.goto('/sign-in', { waitUntil: 'load' });
+  await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await emailField.pressSequentially(mailbox.address);
   await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(savedCode);
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   // A recovery code's sign-in says how many are left before going on: ten were made, one is now used.
@@ -768,8 +803,17 @@ test('joining with the mailed code and an authenticator app, then signing back i
   // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
   // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
+  // The app's first step is an email code too, then the second step with its challenge (#677).
+  const lastCode = codeIn(await mailbox.anyMail());
+  expect((await page.request.post('/api/app/email/start', { data: { email: mailbox.address, purpose: 'sign-in' } })).status()).toBe(202);
+  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(lastCode);
+  const firstStep = await page.request.post('/api/app/email/verify', {
+    data: { email: mailbox.address, purpose: 'sign-in', code: codeIn(await mailbox.anyMail()) },
+  });
+  expect(firstStep.status()).toBe(200);
+  const { secondStep } = (await firstStep.json()) as { secondStep: { challenge: string } };
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
-    data: { email: mailbox.address, code: appCode },
+    data: { challenge: secondStep.challenge, code: appCode },
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };
@@ -777,8 +821,8 @@ test('joining with the mailed code and an authenticator app, then signing back i
   const delivered = await page.request.post('/api/shydesk/callback', { data: suspension.body, headers: suspension.headers });
   expect(delivered.status()).toBe(200);
   await page.goto('/sign-in', { waitUntil: 'load' });
+  await firstStepByCode(page, mailbox);
   await page.getByRole('button', { name: t('en', 'account.useRecoveryCode'), exact: true }).click();
-  await emailField.pressSequentially(mailbox.address);
   await page.getByLabel(t('en', 'account.recoveryCodeLabel')).pressSequentially(blockedCode);
   await page.getByRole('button', { name: t('en', 'account.signInWithRecoveryCode'), exact: true }).click();
   await expect(answer).toHaveText(t('en', 'account.memberBlocked'));
@@ -811,6 +855,33 @@ function filled(line: string, placeholder: string): RegExp {
  * shows the code step whether or not the address has an account, and the
  * notice's cancel page answers by its button only.
  */
+/**
+ * Joining without a second step (shyden-labs/ShyTalk#677 AC7, Shyden 2026-12-26: offered at sign-up, never required):
+ * the mailed code, then "Skip for now"; the account page; sign-out; and signing back in with a mailed code alone,
+ * straight to the account page with no second step asked.
+ */
+test('joining with the mailed code and skipping the second step, then signing back in with a code alone', async ({ page, mailbox }) => {
+  await page.goto('/sign-up', { waitUntil: 'load' });
+  await expect(page.getByLabel(t('en', 'account.emailLabel'))).toBeVisible();
+  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
+  await page.getByRole('button', { name: t('en', 'account.confirmCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.signUpConfirmed'));
+  await page.getByRole('button', { name: t('en', 'account.skipSecondStep'), exact: true }).click();
+
+  await page.waitForURL('**/account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
+  await expect(page.getByTestId('method-authenticator')).toHaveText(t('en', 'account.authenticatorOff'));
+  await page.getByRole('button', { name: t('en', 'account.signOut'), exact: true }).click();
+
+  await page.waitForURL('**/sign-in/');
+  await firstStepByCode(page, mailbox);
+  await page.waitForURL('**/account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
+});
+
 test('asking to recover shows the code step, and a cancel link answers on its press', async ({ page, mailbox }) => {
   await page.goto('/recover', { waitUntil: 'load' });
   // The form shows once the page has asked whether it is signed in (#213).
