@@ -146,6 +146,20 @@ async function brandLookInDark(page: Page, path: string): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
+/**
+ * Runs before the page's own scripts: keeps every Content Security Policy violation the page fires, as
+ * "<directive> <blocked>", in all three engines (the console line's wording differs between them).
+ */
+const RECORD_VIOLATIONS = `window.__cspViolations = [];
+document.addEventListener('securitypolicyviolation', (event) => {
+  window.__cspViolations.push(event.effectiveDirective + ' ' + (event.blockedURI || 'inline'));
+});`;
+
+/** The violations `RECORD_VIOLATIONS` kept on this page. */
+async function violations(page: Page): Promise<string[]> {
+  return page.evaluate<string[]>('window.__cspViolations ?? []');
+}
+
 /** Every console line the browser writes about the CSP refusing something. */
 function cspRefusals(page: Page): string[] {
   const refusals: string[] = [];
@@ -362,8 +376,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     page,
   }) => {
     const refusals = cspRefusals(page);
+    await page.addInitScript(RECORD_VIOLATIONS);
     const response = await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
     expect.soft(response?.status()).toBe(200);
+    // Turnstile's check has drawn and answered, so its mount ran under the support policy (shyden-labs/ShyTalk#329).
+    await expect.soft(page.locator('shydesk-support input[name="cf-turnstile-response"]')).toHaveValue(/.+/u, { timeout: 30_000 });
     await expect.soft(page.locator('html')).toHaveAttribute('lang', lang);
     await expect.soft(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'support.title'));
     // The one line above the form: none says the form is in English (shyden-labs/ShyTalk#668).
@@ -378,6 +395,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     // Its look in both modes (shyden-labs/ShyTalk#410, #586).
     await brandLook(page, `${localePath(locale, SUPPORT_PATH)} light`);
     await brandLookInDark(page, localePath(locale, SUPPORT_PATH));
+    expect.soft(await violations(page)).toEqual([]);
     expect(refusals).toEqual([]);
   });
 
