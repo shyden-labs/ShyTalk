@@ -1175,13 +1175,21 @@ function phoneAccount(role: 'STAFF' | 'MEMBER'): { email: string; key: Uint8Arra
   return { email, key: base32(key) };
 }
 
-/** Signs in as the phone run's account of `role` by real typing: its address and the code its authenticator shows now. */
+/**
+ * Signs in as the phone run's account of `role` by real typing (as tests/end-to-end/site.spec.ts's `signInAs`): the
+ * mailed code first, read from the test mailbox by the address's plus tag, then the code its authenticator shows now as
+ * the second step (shyden-labs/ShyTalk#677).
+ */
 async function signInAs(page: SafariPage, check: Check, role: 'STAFF' | 'MEMBER'): Promise<void> {
   const { email, key } = phoneAccount(role);
+  const tag = /\+([^@]+)@/.exec(email)?.[1];
+  if (tag === undefined)
+    throw new Error(`E2E_${role}_EMAIL has no plus tag: the phone run cannot read its sign-in code from the test mailbox`);
   await page.freshStart();
   await page.goto('/sign-in/');
   check.ok(await visibleWithin(page, '#signin-email'), 'no visible sign-in form');
-  await page.type('#signin-email', email);
+  await firstStepByCode(page, check, tag, email, '');
+  check.ok(await visibleWithin(page, SECOND_STEP), 'no visible second step');
   await page.type('#signin-code', await totpAt(key, 0));
   await page.tap('#signin-submit');
   await check.waitForText(page, H1, t('en', 'account.accountTitle'));

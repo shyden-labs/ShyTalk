@@ -14,7 +14,7 @@
  * (tests/end-to-end/mail-stand-in.ts); the phone config sets `mailSource: 'imap'`,
  * and the mail is read from the real test mailbox (tests/phones/test-mailbox.ts).
  */
-import { test as base } from '@playwright/test';
+import { test as base, type APIRequestContext } from '@playwright/test';
 import { envMailboxPassword, plusAddress, waitForAnyMail, waitForMail, type Mail } from '../phones/test-mailbox.ts';
 import { MAIL_STAND_IN_PORT } from './targets.ts';
 
@@ -35,6 +35,17 @@ const CONFIRM_LINK = /https?:\/\/\S+\/closed-testing\/confirm\?t=\S+/;
 
 const endpoint = process.env.E2E_CDP_ENDPOINT;
 
+/**
+ * The newest mail the stand-in holds for `address` (CI only): also how a seeded account's sign-in code is read
+ * (shyden-labs/ShyTalk#692), as its address is no test's own.
+ */
+export async function standInMail(request: APIRequestContext, address: string): Promise<Mail> {
+  const mailed = await request.get(`${STAND_IN}/mail?to=${encodeURIComponent(address)}`);
+  if (mailed.status() !== 200) throw new Error(`the stand-in answered ${String(mailed.status())} for ${address}`);
+  const { subject, bodyText } = (await mailed.json()) as { subject: string; bodyText: string };
+  return { subject, text: bodyText };
+}
+
 export const test = base.extend<{ mailbox: Mailbox }, { mailSource: MailSource }>({
   mailSource: ['stand-in', { option: true, scope: 'worker' }],
   mailbox: async ({ mailSource, request }, use, testInfo) => {
@@ -51,12 +62,7 @@ export const test = base.extend<{ mailbox: Mailbox }, { mailSource: MailSource }
       return;
     }
     const address = `journey-${tag}@example.test`;
-    const fromStandIn = async (): Promise<Mail> => {
-      const mailed = await request.get(`${STAND_IN}/mail?to=${encodeURIComponent(address)}`);
-      if (mailed.status() !== 200) throw new Error(`the stand-in answered ${String(mailed.status())} for ${address}`);
-      const { subject, bodyText } = (await mailed.json()) as { subject: string; bodyText: string };
-      return { subject, text: bodyText };
-    };
+    const fromStandIn = (): Promise<Mail> => standInMail(request, address);
     await use({
       address,
       anyMail: fromStandIn,

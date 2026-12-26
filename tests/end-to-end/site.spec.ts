@@ -8,7 +8,7 @@
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
-import { test, expect, type Mailbox } from './fixture.ts';
+import { test, expect, standInMail, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
@@ -1012,8 +1012,29 @@ test('the private API docs answer a signed-out visitor with the 404 page, the sp
 async function signInAs(page: Page, role: E2eRole): Promise<void> {
   const account = e2eAccount(role, test.info().project.name);
   const key = e2eAuthenticatorKey(process.env.E2E_DOOR_SECRET ?? '', account.id);
+  // The sign-in page asks for a mailed code first, then the authenticator as the second step (shyden-labs/ShyTalk#677).
+  // The seeded address is no test's own: its code is read from the stand-in, waiting for a code mail newer than any it held.
+  const newest = (): Promise<{ subject: string; text: string } | null> => standInMail(page.request, account.email).catch(() => null);
+  const before = (await newest())?.text;
   await page.goto('/sign-in/', { waitUntil: 'load' });
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(account.email);
+  await mailSlot();
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await expect
+    .poll(
+      async () => {
+        const mail = await newest();
+        return mail?.subject === t('en', 'email.codeSubject') && mail.text !== before;
+      },
+      { timeout: MAIL_CEILING_MS },
+    )
+    .toBe(true);
+  const mail = await newest();
+  if (mail === null) throw new Error(`the stand-in holds no mail for ${account.email}`);
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(mail));
+  await page.getByRole('button', { name: t('en', 'account.signInWithCode'), exact: true }).click();
+  await expect(page.getByTestId('second-step')).toBeVisible();
   await page.getByLabel(t('en', 'account.authenticatorCodeLabel')).pressSequentially(await totpAt(key, 0));
   await page.getByRole('button', { name: t('en', 'account.signInWithAuthenticator'), exact: true }).click();
   await page.waitForURL('**/account/');
