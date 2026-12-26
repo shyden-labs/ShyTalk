@@ -992,7 +992,7 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
  * site's own 404 page for the page and for the spec it reads, with nothing of either in the answer.
  */
 test('the private API docs answer a signed-out visitor with the 404 page, the spec included', async ({ page, request }) => {
-  const refusals = cspRefusals(page);
+  const refusals = await cspRefusals(page);
   for (const path of ['/staff/api-docs/', '/staff/api-docs']) {
     const response = await page.goto(path, { waitUntil: 'load' });
     expect.soft(response?.status(), path).toBe(404);
