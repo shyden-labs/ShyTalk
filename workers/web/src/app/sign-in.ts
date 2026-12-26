@@ -14,6 +14,7 @@
  * row share one D1 batch, so a chain with no outcome always means the person
  * is still signed in.
  */
+import type { SignUpsEnv } from './signups.ts';
 import { APIError } from 'better-auth/api';
 import { serializeCookie } from 'better-call';
 import { audit, type AuditDatabase } from '../audit.ts';
@@ -28,7 +29,7 @@ export interface RateLimit {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-export interface SignInEnv extends AuthEnv {
+export interface SignInEnv extends AuthEnv, SignUpsEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<unknown> };
   /** Sign-in tries per account on one address: 10 a minute (shyden-labs/ShyTalk#400). */
   SIGN_IN_LIMIT: RateLimit;
