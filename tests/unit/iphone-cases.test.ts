@@ -769,14 +769,19 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
   const mail = { sends: 0, stale: false, sentAt: 0, notice: false };
   function mailed(): void {
     mail.sends += 1;
-    mail.stale = mail.sends > 1;
+    // The first read after a send answers the mail before it, which is a recovery's notice when one was mailed last.
+    mail.stale = mail.sends > 1 || mail.notice;
     mail.sentAt = Date.now();
-    mail.notice = false;
   }
   const mailNumbered = (n: number) => ({ subject: t('en', 'email.codeSubject'), text: `code ${String(111111 * Math.max(n, 1))}` });
   function newestMail(): ReturnType<typeof mailNumbered> {
-    // A recovery's start mails its notice, with no code, until the next send (shyden-labs/ShyTalk#677).
-    if (mail.notice && !mail.stale) return { subject: t('en', 'email.recoveryStartedSubject'), text: 'no code here' };
+    // A recovery's start mails its notice, with no code (shyden-labs/ShyTalk#677): it is the newest mail until a send's
+    // code lands, so the first read after that send still answers it.
+    if (mail.notice) {
+      if (mail.stale) mail.notice = false;
+      mail.stale = false;
+      return { subject: t('en', 'email.recoveryStartedSubject'), text: 'no code here' };
+    }
     const n = mail.stale ? mail.sends - 1 : mail.sends;
     mail.stale = false;
     return mailNumbered(n);
