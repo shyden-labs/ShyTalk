@@ -132,8 +132,9 @@ in React Native Firebase" no longer applies, because there is no Firebase.
    those, never a sign-in on its own (Shyden, 2026-12-26, #677). The second
    step is optional: offered at sign-up, never required (Shyden, 2026-12-26,
    #677). A member who sets one up is asked for it at every sign-in. The app opens
-   already signed in after the first time. **Accounts are created only in the
-   app on a phone** (decision 60). The website only signs in existing accounts.
+   already signed in after the first time. **Accounts are created in the app
+   and on the website**, by the same rules (decision 60 as changed by Shyden,
+   2026-11-10).
 3. **Genuine-phone check and age/country placement** (sections 4.3, 4.4).
 4. **Browse rooms, join, talk** (sections 4.5, 4.6).
 
