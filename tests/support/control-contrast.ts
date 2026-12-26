@@ -1,7 +1,7 @@
 /**
  * Form fields show their edge at 3:1 or more against what surrounds them (WCAG 2.2 success criterion 1.4.11,
  * Non-text Contrast; shyden-labs/ShyTalk#557 AC1). axe judges text at 4.5:1 but not a field's edge, so the end-to-end
- * look check reads each field's colours inside the page with `FIELD_COLOURS` and `weakFields` judges them.
+ * look check reads each field's colours inside the page with `FIELD_COLOURS` and `fieldFindings` judges them.
  *
  * Buttons are left out: their text names them, and axe holds that text to 4.5:1. Checkboxes and radio buttons are
  * left out too: the browser draws them itself, so their computed colours do not describe what is shown.
@@ -26,7 +26,13 @@ export interface FieldSample {
 /** The contrast an edge needs (WCAG 2.2, 1.4.11). */
 const NON_TEXT_MINIMUM = 3;
 
-/** Run inside the page; returns a `FieldSample` for every visible field a member types in or picks from. */
+/** The input types that are not typed in or picked from, or that the browser draws itself (see above). */
+const NOT_FIELDS = ['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image'];
+
+/** Every field a member types in or picks from, shown or not: what `FIELD_COLOURS` samples, and what a count matches. */
+export const FIELD_SELECTOR = [`input${NOT_FIELDS.map((type) => `:not([type="${type}" i])`).join('')}`, 'select', 'textarea'].join(', ');
+
+/** Run inside the page; returns a `FieldSample` for every element `FIELD_SELECTOR` matches, in page order. */
 export const FIELD_COLOURS = `() => {
   const clear = (colour) => colour === 'transparent' || /,\\s*0\\)$|\\/\\s*0\\)$/.test(colour);
   const surround = (element) => {
@@ -42,17 +48,21 @@ export const FIELD_COLOURS = `() => {
     const field = element.getAttribute('name');
     return field ? tag + '[name=' + field + ']' : tag;
   };
-  const skipped = new Set(['hidden', 'checkbox', 'radio', 'submit', 'button', 'reset', 'image']);
-  return [...document.querySelectorAll('input, select, textarea')]
-    .filter((element) => !(element.tagName === 'INPUT' && skipped.has(element.type)))
-    .filter((element) => (({ width, height }) => width > 0 && height > 0)(element.getBoundingClientRect()) && getComputedStyle(element).visibility !== 'hidden')
-    .map((element) => {
-      const style = getComputedStyle(element);
-      const sides = ['Top', 'Right', 'Bottom', 'Left']
-        .map((side) => ({ width: Number.parseFloat(style['border' + side + 'Width']) || 0, colour: style['border' + side + 'Color'] }))
-        .sort((a, b) => b.width - a.width);
-      return { name: name(element), fill: style.backgroundColor, border: sides[0].colour, borderWidth: sides[0].width, surround: surround(element) };
-    });
+  return [...document.querySelectorAll(${JSON.stringify(FIELD_SELECTOR)})].map((element) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const sides = ['Top', 'Right', 'Bottom', 'Left']
+      .map((side) => ({ width: Number.parseFloat(style['border' + side + 'Width']) || 0, colour: style['border' + side + 'Color'] }))
+      .sort((a, b) => b.width - a.width);
+    return {
+      name: name(element),
+      shown: box.width > 0 && box.height > 0 && style.visibility !== 'hidden',
+      fill: style.backgroundColor,
+      border: sides[0].colour,
+      borderWidth: sides[0].width,
+      surround: surround(element),
+    };
+  });
 }`;
 
 type Rgba = readonly [number, number, number, number];
@@ -100,14 +110,19 @@ function edgeRatio(sample: FieldSample): number {
   return sample.borderWidth > 0 ? Math.max(byFill, ratio(border, surround)) : byFill;
 }
 
-/** Every field whose edge is under 3:1, in page order, each with its ratio. */
-/** A stub until the count is written: it checks nothing. */
+/** Every shown field whose edge is under 3:1, in page order, each with its ratio. */
+/**
+ * What is wrong with a page's fields: first a probe that sampled other than the `held` fields the page holds (counted
+ * apart, by `FIELD_SELECTOR`), so a probe that saw nothing never passes; then every weak field.
+ */
 export function fieldFindings(samples: readonly FieldSample[], held: number): string[] {
-  return weakFields(samples).slice(held);
+  const missed = samples.length === held ? [] : [`sampled ${String(samples.length)} of the ${String(held)} fields the page holds`];
+  return [...missed, ...weakFields(samples)];
 }
 
 export function weakFields(samples: readonly FieldSample[]): string[] {
   return samples.flatMap((sample) => {
+    if (!sample.shown) return [];
     const measured = edgeRatio(sample);
     return measured < NON_TEXT_MINIMUM ? [`${sample.name}: ${measured.toFixed(2)}:1, under 3:1`] : [];
   });
