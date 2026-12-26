@@ -882,6 +882,10 @@ async function axeAndFields(page: Page, label: string): Promise<void> {
  * axe with each field's edge at 3:1 once every operation is opened; the floor page shows its form, passing the same.
  */
 test('signed in as staff, the API docs and the floor page pass axe in light and dark mode, every operation opened', async ({ page }) => {
+  // One journey, both modes (shyden-labs/ShyTalk#586), outgrows the 30 s test timeout: each of the 33 operations takes
+  // a real click of 0.6 to 2.1 s to open and axe reads the opened page in up to 11 s, about 96 s for Firefox's two modes
+  // (PR #693 run 51911609277's blob reports). Playwright's per-test timeout, with room to spare.
+  test.setTimeout(150_000);
   const refusals = cspRefusals(page);
   await signInAs(page, 'staff');
   for (const scheme of ['light', 'dark'] as const) {
