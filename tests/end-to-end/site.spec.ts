@@ -894,8 +894,10 @@ async function axeAndFields(page: Page, label: string): Promise<void> {
 test('signed in as staff, the API docs and the floor page pass axe in light and dark mode, every operation opened', async ({ page }) => {
   // One journey, both modes (shyden-labs/ShyTalk#586), outgrows the 30 s test timeout: each of the 33 operations takes
   // a real click of 0.6 to 2.1 s to open and axe reads the opened page in up to 11 s, about 96 s for Firefox's two modes
-  // (PR #693 run 51911609277's blob reports). Playwright's per-test timeout, with room to spare.
-  test.setTimeout(150_000);
+  // (PR #693 run 51911609277's blob reports). Swagger re-renders the growing page on each click, so later clicks take
+  // longer: on PR #697 run 51918875896 Firefox took 132 s and WebKit ran past 150 s (66 clicks 80 s, their checks 46 s,
+  // axe 23 s, in its blob report) with every other step done. Playwright's per-test timeout, about 1.7 times that.
+  test.setTimeout(300_000);
   const refusals = cspRefusals(page);
   await signInAs(page, 'staff');
   for (const scheme of ['light', 'dark'] as const) {
