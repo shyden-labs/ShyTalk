@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import type { MailMessage } from '../../packages/mail/index.ts';
 import {
   addressHash,
@@ -29,7 +30,15 @@ interface Recorded {
 }
 
 interface Rows {
-  code?: { id: number; code_hash: string; expires_at: number; wrong_tries: number } | null;
+  code?: {
+    id: number;
+    code_hash: string;
+    expires_at: number;
+    wrong_tries: number;
+    terms_version: string | null;
+    terms_locale: string | null;
+    terms_at: number | null;
+  } | null;
   userId?: string | null;
   pending?: { id: number; started_at: number; completes_at: number } | null;
   /** Rows the code's DELETE changes: 0 when another verify spent it first. */
@@ -38,9 +47,13 @@ interface Rows {
   reserved?: number;
 }
 
-async function liveCode(wrongTries = 0, expiresAt = NOW + 60_000) {
+/** The terms a sign-up's code holds (shyden-labs/ShyTalk#142): accepted a second before, on the Indonesian page. */
+const TERMS = { terms_version: LEGAL_VERSION, terms_locale: 'id', terms_at: NOW - 1_000 };
+const NO_TERMS = { terms_version: null, terms_locale: null, terms_at: null };
+
+async function liveCode(wrongTries = 0, expiresAt = NOW + 60_000, terms: typeof TERMS | typeof NO_TERMS = TERMS) {
   const hash = await addressHash(SECRET, EMAIL);
-  return { id: 7, code_hash: await codeHash(SECRET, hash, CODE), expires_at: expiresAt, wrong_tries: wrongTries };
+  return { id: 7, code_hash: await codeHash(SECRET, hash, CODE), expires_at: expiresAt, wrong_tries: wrongTries, ...terms };
 }
 
 function setting(rows: Rows) {
@@ -224,8 +237,24 @@ describe('POST /api/app/email/verify: sign-up', () => {
     );
     expect(answer).toEqual({ status: 200, body: { signUpToken: 'token-one' } });
     const stored = all().find(({ sql }) => sql.startsWith('INSERT INTO one_time_token'));
-    expect(stored?.values).toEqual([await tokenHash('token-one'), 'sign-up', null, EMAIL, NOW + SIGN_UP_TTL_MS]);
+    // The token carries the code's acceptance on to the member (#142 AC3).
+    expect(stored?.values).toEqual([
+      await tokenHash('token-one'),
+      'sign-up',
+      null,
+      EMAIL,
+      NOW + SIGN_UP_TTL_MS,
+      LEGAL_VERSION,
+      'id',
+      NOW - 1_000,
+    ]);
     expect(all().some(({ sql }) => /"user"|session/.test(sql) && !sql.startsWith('SELECT'))).toBe(false);
+  });
+
+  it('refuses a sign-up code holding no terms, from before they were asked, storing no token (#142)', async () => {
+    const { env, deps, all } = setting({ code: await liveCode(0, NOW + 60_000, NO_TERMS) });
+    expect(await answerOf(await handleEmailVerify(verify({ email: EMAIL, purpose: 'sign-up', code: CODE }), env, deps))).toEqual(REFUSED);
+    expect(all().some(({ sql }) => sql.startsWith('INSERT INTO one_time_token'))).toBe(false);
   });
 
   it('looks the code up by the address hash and purpose, and spends it by id and hash', async () => {

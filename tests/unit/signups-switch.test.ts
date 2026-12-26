@@ -34,7 +34,19 @@ function database(userId?: string) {
           if (sql.startsWith('SELECT purpose'))
             return {
               meta: { changes: 0 },
-              results: [{ purpose: 'sign-up', user_id: null, email: 'new@example.test', expires_at: NOW + 60_000, used_at: null }],
+              results: [
+                {
+                  purpose: 'sign-up',
+                  user_id: null,
+                  email: 'new@example.test',
+                  expires_at: NOW + 60_000,
+                  used_at: null,
+                  // The terms its code carried (shyden-labs/ShyTalk#142).
+                  terms_version: LEGAL_VERSION,
+                  terms_locale: 'en',
+                  terms_at: NOW - 1_000,
+                },
+              ],
             };
           if (sql.startsWith('SELECT id, completes_at')) return { meta: { changes: 0 }, results: [{ id: 7, completes_at: NOW - 1 }] };
           if (sql.startsWith('SELECT user_id FROM one_time_token')) return { meta: { changes: 0 }, results: [{ user_id: 'u-new' }] };
@@ -130,6 +142,7 @@ describe('finishing a sign-up', () => {
       userId: 'u-new',
       email: 'new@example.test',
       tokenHash: 'a-hash',
+      terms: { version: LEGAL_VERSION, locale: 'en', at: NOW - 1_000 },
     });
   });
 });

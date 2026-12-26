@@ -11,6 +11,7 @@ import type { AuditDatabase } from '../audit.ts';
 import { json } from '../http.ts';
 import { tokenHash } from './email-code.ts';
 import type { AppSession } from './session.ts';
+import type { Locale } from '../../../../apps/web/src/i18n/t.ts';
 
 interface D1Answer {
   meta: { changes: number };
@@ -22,9 +23,19 @@ export interface SetupEnv extends SignUpsEnv {
   DB: AuditDatabase<unknown> & { batch(statements: unknown[]): Promise<D1Answer[]> };
 }
 
+/** The terms a sign-up accepted (shyden-labs/ShyTalk#142): the legal pages' version, the page's language, when. */
+export interface TermsAccepted {
+  version: string;
+  locale: Locale;
+  at: number;
+}
+
+/** A stand-in until the token carries the terms (#142, red first): no test can pass with it. */
+const NO_TERMS_YET: TermsAccepted = { version: '', locale: 'en', at: 0 };
+
 export type SetupIdentity =
   | { kind: 'session'; userId: string }
-  | { kind: 'sign-up'; userId: string; email: string; tokenHash: string }
+  | { kind: 'sign-up'; userId: string; email: string; tokenHash: string; terms: TermsAccepted }
   | { kind: 'recovery'; userId: string; recoveryId: number; tokenHash: string };
 
 export interface SetupDeps {
@@ -85,11 +96,11 @@ export async function setupIdentityByHash(env: SetupEnv, hash: string, deps: Set
     if (!signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
     const [existing] = await DB.batch([DB.prepare(USER_SQL).bind(row.email)]);
     if (firstRow(existing) !== undefined) return json(409, { error: 'account_exists' });
-    if (row.user_id !== null) return { kind: 'sign-up', userId: row.user_id, email: row.email, tokenHash: hash };
+    if (row.user_id !== null) return { kind: 'sign-up', userId: row.user_id, email: row.email, tokenHash: hash, terms: NO_TERMS_YET };
     const [, claimed] = await DB.batch([DB.prepare(CLAIM_SQL).bind(deps.newId(), hash), DB.prepare(CLAIMED_SQL).bind(hash)]);
     // The read-back names whichever setup claimed first: this one, or another at the same moment.
     const { user_id: userId } = firstRow(claimed) as { user_id: string };
-    return { kind: 'sign-up', userId, email: row.email, tokenHash: hash };
+    return { kind: 'sign-up', userId, email: row.email, tokenHash: hash, terms: NO_TERMS_YET };
   }
 
   // Fails closed: only a recovery token reaches a recovery, whatever else the table holds.

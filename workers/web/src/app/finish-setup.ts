@@ -12,7 +12,7 @@ import type { ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { startSession } from './code-sign-in.ts';
 import { replaceRecoveryCodes, type CodeSignInEnv } from './recovery-codes.ts';
-import type { SetupIdentity } from './setup-identity.ts';
+import type { SetupIdentity, TermsAccepted } from './setup-identity.ts';
 import type { SignInEnv } from './sign-in.ts';
 
 export type MethodKind = 'passkey' | 'totp';
@@ -107,7 +107,11 @@ export async function spendSetupToken(env: SignInEnv, hash: string, now: number)
 }
 
 /** What makes a sign-up's member: the user row and its audit row. */
-export function memberStatements(env: SignInEnv, identity: { userId: string; email: string }, now: number): unknown[] {
+export function memberStatements(
+  env: SignInEnv,
+  identity: { userId: string; email: string; terms: TermsAccepted },
+  now: number,
+): unknown[] {
   const { DB } = env;
   const actor = `user:${identity.userId}`;
   const at = new Date(now).toISOString();

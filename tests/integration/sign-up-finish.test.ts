@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { handleSignUpFinish } from '../../workers/web/src/app/sign-up-finish.ts';
@@ -60,8 +61,11 @@ const count = async (sql: string, ...values: unknown[]): Promise<number> =>
 describe('skipping the second step at sign-up, on D1', () => {
   it('finishes the account with the sign-up token alone, starting one session, and refuses the spent token', async () => {
     const email = 'skips@example.test';
-    await local.DB.prepare("INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, 'sign-up', NULL, ?, ?)")
-      .bind(await tokenHash('d1-skip-token'), email, Date.now() + 600_000)
+    const acceptedAt = Date.now() - 3_000;
+    await local.DB.prepare(
+      "INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at, terms_version, terms_locale, terms_at) VALUES (?, 'sign-up', NULL, ?, ?, ?, 'id', ?)",
+    )
+      .bind(await tokenHash('d1-skip-token'), email, Date.now() + 600_000, LEGAL_VERSION, acceptedAt)
       .run();
 
     const finished = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
@@ -71,6 +75,11 @@ describe('skipping the second step at sign-up, on D1', () => {
     expect.soft(await count('session WHERE userId = ?', userId ?? ''), 'one session').toBe(1);
     expect.soft(await count('sign_in_method WHERE user_id = ?', userId ?? ''), 'no second step').toBe(0);
     expect.soft(await count('one_time_token WHERE email = ? AND used_at IS NOT NULL', email), 'the token spent').toBe(1);
+    // The member's acceptance is kept with them (shyden-labs/ShyTalk#142 AC3).
+    const accepted = await local.DB.prepare('SELECT version, locale, accepted_at FROM terms_acceptance WHERE user_id = ?')
+      .bind(userId ?? '')
+      .all();
+    expect.soft(accepted.results, 'the acceptance kept').toEqual([{ version: LEGAL_VERSION, locale: 'id', accepted_at: acceptedAt }]);
 
     const again = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
     expect.soft(again.status, 'the spent token').toBe(401);
