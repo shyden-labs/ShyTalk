@@ -34,8 +34,9 @@ Playwright (end to end).
    (Task 5, Task 4 tests).
 2. **Two answers racing one challenge** must start one session only: `spendChallenge` is a conditional UPDATE
    (Task 2 test `spends once`).
-3. **A member whose only remaining factor is unused recovery codes** (passkey removed) still has a second step:
-   `methods` = `['recovery-code']` (Task 2 test).
+3. **A member left with unused recovery codes but no passkey or authenticator** has no second step (the spec: codes
+   never count alone): `methods` is empty and the first step signs them in (Task 2 test `recovery codes alone ask
+   nothing`).
 4. **A blocked member** (ShyDesk punishment) gets 403 `member_blocked` from the first step, never a challenge
    (Task 3 test).
 5. **Sign-ups closed** (`SIGNUPS_OPEN` off): `sign-up/finish` answers 403 as `email/start` does (Task 7 test).
@@ -71,7 +72,8 @@ Playwright (end to end).
 - `export const SECOND_STEP_TTL_MS = 600_000`
 - `export type SecondStepMethod = 'passkey' | 'totp' | 'recovery-code'`
 - `secondStepsOf(env: SignInEnv, userId: string): Promise<SecondStepMethod[]>`: `passkey` if a `passkey` row,
-  `totp` if a `sign_in_method` row, `recovery-code` if an unused `recovery_code` row; that order.
+  `totp` if a `sign_in_method` row, then `recovery-code` if an unused `recovery_code` row; that order; empty when
+  neither a passkey nor an authenticator is held.
 - `issueChallenge(env: SignInEnv, userId: string, email: string, now: number, token: () => string): Promise<string>`
 - `takeChallenge(env: SignInEnv, challenge: unknown, now: number): Promise<{ userId: string; email: string } | null>`
   (null for a non-string, unknown, used or expired one)
@@ -81,7 +83,7 @@ Playwright (end to end).
   a challenge answer when `secondStepsOf` is non-empty, else `startSession` + `withSession` with `{token, userId}`.
 
 - [ ] **Step 1:** Unit tests (D1 mocked as the existing `tests/unit/code-sign-in.test.ts` does): `no methods → session`,
-  `totp → challenge, no createSession call`, `recovery codes alone count`, `methods in order`, `a challenge expires at
+  `totp → challenge, no createSession call`, `recovery codes alone ask nothing`, `methods in order`, `a challenge expires at
   10 minutes` (live at +599 999 ms, gone at +600 001 ms), `stored only as its hash`, `spends once` (second
   `spendChallenge` false), `non-string challenge is null`.
 - [ ] **Step 2:** Run `npx vitest run --config vitest.unit.config.ts tests/unit/second-step.test.ts`: fails on
