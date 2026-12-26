@@ -36,6 +36,12 @@ on:
         required: false
       DEV_ACCESS_CLIENT_SECRET:
         required: false
+      # ShyDesk's DEV fixture ticket and appeal (shyden-labs/shydesk#449), for DEV's own checks in smoke-checks.dev.json
+      # (shyden-labs/ShyTalk#700). Read-only: the smoke never sends a reply or an appeal.
+      SHYDESK_SMOKE_TICKET_TOKEN:
+        required: false
+      SHYDESK_SMOKE_APPEAL_TOKEN:
+        required: false
 
 permissions: {}
 
@@ -93,7 +99,10 @@ jobs:
         timeout-minutes: 5
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
-          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+          # DEV adds its own checks: ShyDesk's fixture exists there alone (shyden-labs/ShyTalk#700).
+          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || inputs.environment == 'dev' && 'smoke-checks.json,smoke-checks.dev.json' || 'smoke-checks.json' }}
           SMOKE_DEV_DOOR: ${{ inputs.dev-door }}
           DEV_PASS: ${{ steps.pass.outputs.pass }}
+          SMOKE_SHYDESK_TICKET: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}
+          SMOKE_SHYDESK_APPEAL: ${{ secrets.SHYDESK_SMOKE_APPEAL_TOKEN }}
         run: node scripts/smoke.ts
