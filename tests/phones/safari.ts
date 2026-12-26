@@ -274,6 +274,9 @@ export function safariPage(
     async appearance(style) {
       await run('mobile: setAppearance', { style });
     },
+    async fieldColours() {
+      return Promise.resolve([]);
+    },
     async siteLook() {
       return (await run(`return (${SITE_LOOK})();`)) as SiteLook;
     },

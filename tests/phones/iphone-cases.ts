@@ -7,6 +7,7 @@
  * case checks what its Playwright twin checks.
  */
 import { BRAND_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
+import type { FieldSample } from '../support/control-contrast.ts';
 import assert from 'node:assert/strict';
 import { LOCALES, langTag, localePath, t, type Locale } from '../../apps/web/src/i18n/t.ts';
 import { APPEAL_PATH, SUPPORT_PATH, TICKET_PATH } from '../../apps/web/src/support.ts';
@@ -72,6 +73,8 @@ export interface SafariPage {
   appearance(style: 'light' | 'dark'): Promise<void>;
   /** The roadmap's drawing as the end-to-end suite reads it, by an in-page check (shyden-labs/ShyTalk#364). */
   roadmapDrawing(): Promise<RoadmapDrawing>;
+  /** Each form field's colours, read by the shared in-page probe (shyden-labs/ShyTalk#557). */
+  fieldColours(): Promise<FieldSample[]>;
   /** The page's background and brand font, read by the shared in-page reader (shyden-labs/ShyTalk#410). */
   siteLook(): Promise<SiteLook>;
 }
