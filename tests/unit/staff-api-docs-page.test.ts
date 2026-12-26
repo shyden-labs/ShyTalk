@@ -11,35 +11,35 @@ const SPEC = {
   openapi: '3.1.1',
   info: { title: 'ShyTalk API', version: '0.1.0' },
   servers: [
-    { url: 'https://dev.shytalk.app', description: 'DEV (behind Cloudflare Access). Try writes here only.' },
-    { url: 'https://shytalk.app', description: 'Production.' },
+    { url: 'https://dev.site.example', description: 'DEV (behind Cloudflare Access). Try writes here only.' },
+    { url: 'https://site.example', description: 'Production.' },
   ],
   paths: {},
 };
 
 describe('forThisSite', () => {
   it('lists only the page own address, with the spec description for it', () => {
-    const { spec } = forThisSite(SPEC, 'https://shytalk.app', 'prod');
-    expect(spec.servers).toEqual([{ url: 'https://shytalk.app', description: 'Production.' }]);
+    const { spec } = forThisSite(SPEC, 'https://site.example', 'prod');
+    expect(spec.servers).toEqual([{ url: 'https://site.example', description: 'Production.' }]);
   });
 
   it('lists an address the spec does not name, a pull request preview, without a description', () => {
-    const { spec } = forThisSite(SPEC, 'https://691-dev.shytalk.app', 'dev');
-    expect(spec.servers).toEqual([{ url: 'https://691-dev.shytalk.app' }]);
+    const { spec } = forThisSite(SPEC, 'https://691-dev.site.example', 'dev');
+    expect(spec.servers).toEqual([{ url: 'https://691-dev.site.example' }]);
   });
 
   it('keeps the rest of the spec as it is, without changing the one it was given', () => {
-    const { spec } = forThisSite(SPEC, 'https://shytalk.app', 'prod');
+    const { spec } = forThisSite(SPEC, 'https://site.example', 'prod');
     expect(spec.info).toEqual(SPEC.info);
     expect(SPEC.servers).toHaveLength(2);
   });
 
   it('offers every method to try on DEV', () => {
-    expect(forThisSite(SPEC, 'https://dev.shytalk.app', 'dev').supportedSubmitMethods).toEqual([...SUBMIT_METHODS]);
+    expect(forThisSite(SPEC, 'https://dev.site.example', 'dev').supportedSubmitMethods).toEqual([...SUBMIT_METHODS]);
   });
 
   it.each(['test', 'prod', null] as const)('offers nothing to try in %s', (environment) => {
-    expect(forThisSite(SPEC, 'https://shytalk.app', environment).supportedSubmitMethods).toEqual([]);
+    expect(forThisSite(SPEC, 'https://site.example', environment).supportedSubmitMethods).toEqual([]);
   });
 });
 

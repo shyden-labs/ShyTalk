@@ -1,0 +1,42 @@
+---
+import Base from '../../../layouts/Base.astro';
+import 'swagger-ui-dist/swagger-ui.css';
+import swaggerUi from 'swagger-ui-dist/swagger-ui-bundle.js?url';
+
+/**
+ * The private API docs (shyden-labs/ShyTalk#100 AC3): Swagger UI over the hand-written spec, both self-hosted. The
+ * Worker serves this page and its spec only to a signed-in member holding `docs.read`; anyone else gets the 404 page
+ * (workers/web/src/staff/docs-route.ts). Staff tooling in English, the language Swagger UI itself is written in.
+ * Swagger UI's own bundle is copied in as it is and loaded by its address, a file like any other (so the site's
+ * policy needs no inline script); bundled with the page it would drag in Node's `path` module.
+ */
+---
+
+<Base locale="en" title="API docs">
+  <div id="swagger-ui"></div>
+  <script is:inline src={swaggerUi}></script>
+</Base>
+
+<script>
+  /** The part of Swagger UI's bundle used here, which it puts on `window` as it loads. */
+  type SwaggerUi = (options: { dom_id: string; spec: object; supportedSubmitMethods: string[] }) => unknown;
+  const { SwaggerUIBundle } = window as unknown as { SwaggerUIBundle: SwaggerUi };
+  import { environmentOf, forThisSite } from '../../../staff/api-docs.ts';
+
+  /** The health answer's environment, or null when it cannot be read, so nothing is offered to try. */
+  async function environment(): Promise<ReturnType<typeof environmentOf>> {
+    try {
+      const answer = await fetch('/api/app/health', { headers: { accept: 'application/json' } });
+      return environmentOf(answer.status, await answer.json());
+    } catch {
+      return null;
+    }
+  }
+
+  const [spec, where] = await Promise.all([
+    fetch('/staff/api-docs/openapi.json').then((answer) => answer.json() as Promise<{ servers?: { url: string; description?: string }[] }>),
+    environment(),
+  ]);
+  const shown = forThisSite(spec, location.origin, where);
+  SwaggerUIBundle({ dom_id: '#swagger-ui', spec: shown.spec, supportedSubmitMethods: shown.supportedSubmitMethods });
+</script>

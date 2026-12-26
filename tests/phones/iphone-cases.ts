@@ -999,6 +999,28 @@ const RECOVERY_PAGES: IphoneCase = counted(
   },
 );
 
+/**
+ * The private API docs, once (tests/end-to-end/site.spec.ts, shyden-labs/ShyTalk#100 AC3): a signed-out visitor gets
+ * the 404 page for the page and for the spec it reads, with nothing of either in the answer.
+ */
+const PRIVATE_API_DOCS: IphoneCase = counted(
+  'the private API docs answer a signed-out visitor with the 404 page, the spec included',
+  async (page, check) => {
+    const refusals: string[] = [];
+    for (const path of ['/staff/api-docs/', '/staff/api-docs']) {
+      check.equal(await page.goto(path), 404, path);
+      check.ok(await page.isVisible('nav'), `${path}: no visible navigation`);
+      check.equal(await page.count('#swagger-ui'), 0, path);
+      refusals.push(...(await page.cspRefusals()));
+    }
+    const spec = await fetch(new URL('/staff/api-docs/openapi.json', process.env.PHONE_BASE_URL), { headers: doorPass() });
+    check.equal(spec.status, 404);
+    check.equal(spec.headers.get('cache-control'), 'no-store');
+    check.ok(!(await spec.text()).includes('"openapi"'), 'the spec is in the answer');
+    check.deepEqual(refusals, []);
+  },
+);
+
 export const IPHONE_CASES: IphoneCase[] = [
   ...LANGUAGES.flatMap(({ lang, locale, prefix }) => casesFor(lang, locale, prefix)),
   LIVE_ROADMAP,
@@ -1007,4 +1029,5 @@ export const IPHONE_CASES: IphoneCase[] = [
   JOURNEY,
   SIGN_UP_JOURNEY,
   RECOVERY_PAGES,
+  PRIVATE_API_DOCS,
 ];
