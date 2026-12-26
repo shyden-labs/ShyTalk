@@ -25,6 +25,7 @@ import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
 import { e2eShydeskSecret, e2eWebhookSecret } from './targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
+import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
@@ -768,8 +769,10 @@ test('joining with the mailed code and an authenticator app, then signing back i
   // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
   // spends this member's own tries, not the connection's, so the recovery test after this one still has its own. No
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
+  // It names its platform and version as every app call must, or the version floor refuses it with 426 (#77 AC1).
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
     data: { email: mailbox.address, code: appCode },
+    headers: appHeaders('android', '1.0.0'),
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };
