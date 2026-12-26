@@ -2104,6 +2104,32 @@ describe('the iPhone staff pages, signed in (shyden-labs/ShyTalk#692)', () => {
     await expect(settled(named(STAFF_TITLE).run(staffPages(broken).page, countingCheck()))).rejects.toThrow();
   });
 
+  it.each(['E2E_STAFF_EMAIL', 'E2E_STAFF_AUTHENTICATOR_KEY'])(
+    'fails naming %s when the phone run leaves it out altogether',
+    async (name) => {
+      vi.stubEnv(name, undefined);
+      await expect(settled(named(STAFF_TITLE).run(staffPages().page, countingCheck()))).rejects.toThrow(`${name} is unset`);
+    },
+  );
+
+  it('fails when a documented path is shown without its address', async () => {
+    const { page } = staffPages();
+    const rows = page.rows.bind(page);
+    page.rows = (selector, attributes) =>
+      selector === '.opblock-summary-path'
+        ? Promise.resolve(SPEC_PATHS.map((path, index) => [index === 0 ? null : path, path]))
+        : rows(selector, attributes);
+    await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow('every documented path');
+  });
+
+  it('fails naming an operation shown without its id, tapping nothing for it', async () => {
+    const { page, tapped } = staffPages();
+    const rows = page.rows.bind(page);
+    page.rows = (selector, attributes) => (selector === '.opblock' ? Promise.resolve([[null, '']]) : rows(selector, attributes));
+    await expect(settled(named(STAFF_TITLE).run(page, countingCheck()))).rejects.toThrow('an operation without an id');
+    expect(tapped).toEqual(['#signin-submit']);
+  });
+
   it('fails when the docs list a second server', async () => {
     const { page } = staffPages();
     const rows = page.rows.bind(page);

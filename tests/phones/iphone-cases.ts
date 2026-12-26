@@ -1080,7 +1080,11 @@ const STAFF_PAGES: IphoneCase = counted(
         const servers = (await page.rows('.servers select option', ['value'])).map(([value]) => value);
         check.deepEqual(servers, [new URL(await page.url()).origin], `${scheme}: only the page's own address`);
         for (const [id] of await page.rows('.opblock', ['id'])) {
-          const control = `#${id ?? ''} .opblock-summary-control`;
+          if (typeof id !== 'string' || id === '') {
+            check.ok(false, `${scheme}: an operation without an id, so it cannot be tapped`);
+            continue;
+          }
+          const control = `#${id} .opblock-summary-control`;
           await page.tap(control);
           check.equal(await page.attribute(control, 'aria-expanded'), 'true', `${scheme}: ${control} opened`);
         }
