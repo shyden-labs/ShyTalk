@@ -847,8 +847,7 @@ async function joinOnIphone(page: SafariPage, check: Check, tag: string, address
   // The device list fills in after the methods: read 0 straight after On (#190 run 11); toHaveCount waits too.
   const devices = await countWithin(page, DEVICES);
   check.equal(devices, 1, `one signed-in device, not ${String(devices)}`);
-  const shown = shownCodes.map(String);
-  return { secret, code: codeIn(codeMail), savedCode, appCode: shown[1] ?? '', blockedCode: shown[2] ?? '' };
+  return { secret, code: codeIn(codeMail), savedCode, appCode: String(shownCodes[1]), blockedCode: String(shownCodes[2]) };
 }
 
 // Each journey below joins with its own address, as on CI: a sign-in mails a code too (#677), and one address may be
