@@ -870,7 +870,17 @@ async function axeAndFields(page: Page, label: string): Promise<void> {
   const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
   expect
     .soft(
-      [...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`), ...fields],
+      // Each rule with the first nodes it names, so a failure says where to look (shyden-labs/ShyTalk#696).
+      [
+        ...violations.map(
+          ({ id, nodes }) =>
+            `${id}: ${String(nodes.length)} (${nodes
+              .slice(0, 3)
+              .map(({ target }) => target.join(' '))
+              .join('; ')})`,
+        ),
+        ...fields,
+      ],
       `${label}: axe, and each field's edge at 3:1`,
     )
     .toEqual([]);
