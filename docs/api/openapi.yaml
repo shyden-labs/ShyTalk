@@ -717,7 +717,7 @@ paths:
       summary: A WebSocket that tells the app when a new UI document is published.
       description: Each message is `{"type":"ui","version":<number>}`; the newest version is sent on connect when one exists.
       parameters:
-        - { name: upgrade, in: header, required: true, schema: { const: websocket } }
+        - { name: upgrade, in: header, required: true, schema: { type: string, const: websocket } }
       responses:
         '426': { $ref: '#/components/responses/UpdateRequired' }
         '101':
@@ -783,7 +783,7 @@ paths:
       summary: A WebSocket pushing each new roadmap snapshot.
       description: Each message is `{"type":"roadmap", ...snapshot}`.
       parameters:
-        - { name: upgrade, in: header, required: true, schema: { const: websocket } }
+        - { name: upgrade, in: header, required: true, schema: { type: string, const: websocket } }
       responses:
         '101':
           description: Switched to a WebSocket.
@@ -1005,7 +1005,7 @@ components:
       in: header
       required: true
       description: The caller's platform. The website sends `web`.
-      schema: { enum: [android, ios, web] }
+      schema: { type: string, enum: [android, ios, web] }
     Version:
       name: X-ShyTalk-Version
       in: header
