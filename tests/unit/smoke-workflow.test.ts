@@ -147,19 +147,46 @@ describe('the rehearsal site', () => {
   const plan = parsePlan(readFileSync('tests/fixtures/smoke-site/smoke-checks.json', 'utf8'), 'smoke-checks.json') as Plan;
 
   it('declares a check of every kind, the ready check in both forms', () => {
-    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready', 'ready']);
-    expect(plan.checks.at(-1)).toEqual({ kind: 'ready', name: 'embedded piece', path: '/', selector: 'smoke-piece[data-state="ready"]' });
+    expect(plan.checks.map((check) => check.kind)).toEqual(['page', 'signin', 'ready', 'ready', 'drawn']);
+    expect(plan.checks.at(-2)).toEqual({ kind: 'ready', name: 'embedded piece', path: '/', selector: 'smoke-piece[data-state="ready"]' });
+    expect(plan.checks.at(-1)).toEqual({
+      kind: 'drawn',
+      name: 'drawn piece',
+      path: '/drawn/',
+      selector: 'smoke-form form',
+      filled: '[name="cf-turnstile-response"]',
+    });
   });
 
   it('holds each page its checks name', () => {
     const files = readdirSync('tests/fixtures/smoke-site', { recursive: true }).map(String).sort();
-    expect(files).toEqual(['index.html', 'sign-in', 'sign-in/index.html', 'smoke-checks.json']);
+    expect(files).toEqual([
+      'drawn',
+      'drawn/index.html',
+      'drawn/piece.js',
+      'index.html',
+      'sign-in',
+      'sign-in/index.html',
+      'smoke-checks.json',
+    ]);
   });
 
   it('reaches its ready text only after the page has loaded, so the check proves it waits', () => {
     const page = readFileSync('tests/fixtures/smoke-site/index.html', 'utf8');
     expect(page).toContain('<p role="status" aria-label="Support status">Starting</p>');
     expect(page).toMatch(/setTimeout\(\(\) => \{\s*document\.querySelector\('\[role=status\]'\)\.textContent = 'Ready';\s*\}, 1000\);/);
+  });
+
+  // shyden-labs/ShyTalk#700: the drawn piece's page allows no inline style, so the rehearsal's drawn check meets the
+  // support pages' rule (#329); and its widget is the real Turnstile with Cloudflare's always-pass test key.
+  it('holds a drawn piece under a policy with no inline style, drawing the real Turnstile with the always-pass test key', () => {
+    const page = readFileSync('tests/fixtures/smoke-site/drawn/index.html', 'utf8');
+    const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(page)?.[1] ?? '';
+    expect(policy.split('; ')).toContain("style-src 'self'");
+    expect(policy).not.toContain('unsafe-inline');
+    const piece = readFileSync('tests/fixtures/smoke-site/drawn/piece.js', 'utf8');
+    expect(piece).toContain("const TEST_SITE_KEY = '1x00000000000000000000AA';");
+    expect(piece).toContain("api.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onSmokeTurnstile';");
   });
 
   // shyden-labs/repo-template#246: a stand-in for another product's embedded piece.

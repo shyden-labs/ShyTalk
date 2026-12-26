@@ -75,6 +75,8 @@ export async function openChromium(pass: { host: string; value: string } | undef
         await page.close();
       }
     },
+    // Stub (shyden-labs/ShyTalk#700, red first): a drawn check is not built yet.
+    drawn: () => Promise.reject(new Error('drawn checks are not built yet')),
     close: () => browser.close(),
   };
 }

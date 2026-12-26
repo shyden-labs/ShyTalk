@@ -14,15 +14,24 @@ const plan = (): Plan => {
   return parsed;
 };
 
+/** Turnstile's token field, filled once its check answers (non-prod ShyDesk uses the always-pass test key). */
+const TOKEN = '[name="cf-turnstile-response"]';
+
 describe("ShyTalk's after-deploy checks", () => {
-  // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246).
-  it('checks the home page in English and Indonesian, the sign-in page and the roadmap by heading, and ShyDesk’s piece on the support page by its ready state', () => {
+  // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246); its
+  // form draws, and Turnstile answers, in every language with no CSP violation, light and dark (shyden-labs/ShyTalk#700).
+  it('checks the home page in English and Indonesian, the sign-in page and the roadmap by heading, ShyDesk’s piece on the support page by its ready state, and its form and Turnstile token in all five languages', () => {
     expect(plan().checks).toEqual([
       { kind: 'page', name: 'home page in English', path: '/', marker: '<h1>Learn languages and cultures by talking' },
       { kind: 'page', name: 'home page in Indonesian', path: '/id/', marker: '<h1>Belajar bahasa dan budaya dengan bercakap-cakap' },
       { kind: 'signin', name: 'sign-in page', path: '/sign-in/', marker: '<h1>Sign in' },
       { kind: 'page', name: 'roadmap page', path: '/roadmap', marker: '<h1>The road to launch' },
       { kind: 'ready', name: 'support page’s ShyDesk piece', path: '/support', selector: 'shydesk-support[data-state="ready"]' },
+      { kind: 'drawn', name: 'support form in English', path: '/support', selector: 'shydesk-support form', filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Indonesian', path: '/id/support', selector: 'shydesk-support form', filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Thai', path: '/th/support', selector: 'shydesk-support form', filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Vietnamese', path: '/vi/support', selector: 'shydesk-support form', filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Chinese', path: '/zh/support', selector: 'shydesk-support form', filled: TOKEN },
     ]);
   });
 

@@ -58,7 +58,22 @@ export interface SelectorReadyCheck {
 
 export type ReadyCheck = RoleReadyCheck | SelectorReadyCheck;
 
-export type Check = PageCheck | SigninCheck | ReadyCheck;
+/** Stub (shyden-labs/ShyTalk#700, red first): the drawn check's shape, so its tests compile before it is built. */
+export interface DrawnCheck {
+  kind: 'drawn';
+  name: string;
+  path: string;
+  selector: string;
+  filled?: string;
+}
+
+/** Stub (shyden-labs/ShyTalk#700, red first). */
+export interface DrawnResult {
+  scheme: 'light' | 'dark';
+  problems: string[];
+}
+
+export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck;
 
 export interface Plan {
   ceilingSeconds: number;
@@ -67,6 +82,7 @@ export interface Plan {
 
 export interface Browser {
   ready(url: URL, check: ReadyCheck, timeoutMs: number): Promise<{ ok: boolean; got: string }>;
+  drawn(url: URL, check: DrawnCheck, timeoutMs: number): Promise<DrawnResult[]>;
   close(): Promise<void>;
 }
 
@@ -78,7 +94,8 @@ export interface Deps {
   readFile: (file: string) => string;
 }
 
-const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
+// Stub (shyden-labs/ShyTalk#700, red first): the drawn kind is not read yet.
+const KIND_FIELDS: Readonly<Record<Exclude<Check['kind'], 'drawn'>, readonly string[]>> = {
   page: ['marker'],
   signin: ['marker'],
   ready: ['role', 'label', 'text'],
@@ -106,7 +123,7 @@ function checkErrors(check: unknown, where: string, names: Set<string>): string[
   if (typeof check.path !== 'string' || !/^\/(?!\/)/.test(check.path)) errors.push(`${where}: path must start with one /`);
   const readyForm = check.kind === 'ready' ? readyFormErrors(check, where) : undefined;
   if (readyForm !== undefined) return [...errors, ...readyForm];
-  for (const field of KIND_FIELDS[check.kind as Check['kind']]) {
+  for (const field of KIND_FIELDS[check.kind as Exclude<Check['kind'], 'drawn'>]) {
     if (!isText(check[field])) errors.push(`${where}: ${field} must be a non-empty string`);
   }
   return errors;
@@ -205,6 +222,8 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
   browser?.catch(() => undefined);
   const run = (check: Check): Promise<string | undefined> => {
     const url = new URL(check.path, target.address);
+    // Stub (shyden-labs/ShyTalk#700, red first): a drawn check is not built yet.
+    if (check.kind === 'drawn') return Promise.resolve(`${check.name}: drawn checks are not built yet`);
     return check.kind === 'ready'
       ? readyCheck(check, url, browser as Promise<Browser>, Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS))
       : httpCheck(check, url, target.pass, controller.signal, deps);
