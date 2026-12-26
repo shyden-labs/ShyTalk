@@ -1,3 +1,4 @@
+import { PEER_CLOSE_CODES, StandardSocket, sendable } from '../support/standard-socket.ts';
 import { describe, it, expect, vi } from 'vitest';
 import {
   Announcer,
@@ -206,10 +207,33 @@ describe('Announcer', () => {
     expect(answers).toEqual([{ body: null, init: { status: 101, webSocket: client } }]);
   });
 
-  it('completes the close a socket starts', () => {
-    const socket = new FakeSocket();
-    new Announcer(new FakeState(), {}, fakeRuntime()).webSocketClose(socket, 1000, 'bye');
-    expect(socket.closed).toEqual([[1000, 'bye']]);
+  // A hibernatable socket's close is completed by the handler's reply, even on today's compatibility date (Cloudflare
+  // Workers, WebSockets, "Close behavior"; measured: PR #695's integration run hung waiting for it). The reply sends
+  // an app's code back where a socket may send it, else no code: sending every code back threw (shyden-labs/ShyTalk#694).
+  it.each(PEER_CLOSE_CODES)('completes the close an app starts with %i, throwing nothing', (code) => {
+    const socket = new StandardSocket();
+    expect(() => {
+      // As the runtime calls it: the hibernation API's (socket, code, reason).
+      const announcer = new Announcer(new FakeState(), {}, fakeRuntime());
+      const handler: (socket: StandardSocket, code: number, reason: string) => void = announcer.webSocketClose.bind(announcer);
+      handler(socket, code, 'bye');
+    }).not.toThrow();
+    expect(socket.closed).toEqual([sendable(code) ? [code, 'bye'] : [undefined, undefined]]);
+  });
+
+  it('the standard socket refuses what the runtime refuses', () => {
+    const socket = new StandardSocket();
+    expect(() => {
+      socket.close(1005, 'bye');
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(5000);
+    }).toThrow('may not be sent');
+    expect(() => {
+      socket.close(undefined, 'bye');
+    }).toThrow('may not be sent');
+    socket.send('kept');
+    expect([socket.closed, socket.sent]).toEqual([[], ['kept']]);
   });
 
   it('ignores a message an app sends', () => {
