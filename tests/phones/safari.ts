@@ -7,6 +7,7 @@
  * `appium:showSafariConsoleLog`.
  */
 import { SITE_LOOK, type SiteLook } from '../support/site-look.ts';
+import { FIELD_COLOURS, type FieldSample } from '../support/control-contrast.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { SafariPage } from './iphone-cases.ts';
@@ -275,7 +276,7 @@ export function safariPage(
       await run('mobile: setAppearance', { style });
     },
     async fieldColours() {
-      return Promise.resolve([]);
+      return (await run(`return (${FIELD_COLOURS})();`)) as FieldSample[];
     },
     async siteLook() {
       return (await run(`return (${SITE_LOOK})();`)) as SiteLook;
