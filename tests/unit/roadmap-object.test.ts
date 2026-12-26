@@ -1,3 +1,4 @@
+import { PEER_CLOSE_CODES, StandardSocket } from '../support/standard-socket.ts';
 import { describe, it, expect } from 'vitest';
 import { Roadmap, REFRESH_AFTER_MS, type RoadmapDeps, type LiveSnapshot } from '../../workers/web/src/roadmap/object.ts';
 import type { LiveSocket } from '../../workers/web/src/app/announcer.ts';
@@ -219,11 +220,23 @@ describe('the roadmap object', () => {
     expect((await h.roadmap.fetch(new Request('https://roadmap/elsewhere'))).status).toBe(404);
   });
 
-  it('completes a close a page starts, and ignores what a page sends', () => {
+  // The runtime answers a page's close itself before this handler runs (compatibility date 2026-04-07 and later,
+  // web_socket_auto_reply_to_close; shyden-labs/ShyTalk#694): sending the page's code back threw for 1001 (a page
+  // leaving) and the other codes a socket may not send, as an uncaught error in the runtime's log.
+  it.each(PEER_CLOSE_CODES)('leaves the close a page starts with %i to the runtime, throwing nothing', (code) => {
+    const h = harness([ok(epic(7))]);
+    const socket = new StandardSocket();
+    expect(() => {
+      // As the runtime calls it: the hibernation API's (socket, code, reason).
+      const handler: (socket: StandardSocket, code: number, reason: string) => void = h.roadmap.webSocketClose.bind(h.roadmap);
+      handler(socket, code, 'bye');
+    }).not.toThrow();
+    expect(socket.closed).toEqual([]);
+  });
+
+  it('ignores what a page sends', () => {
     const h = harness([ok(epic(7))]);
     const socket = new FakeSocket();
-    h.roadmap.webSocketClose(socket, 1000, 'bye');
-    expect(socket.closed).toEqual([1000, 'bye']);
     h.roadmap.webSocketMessage();
     expect([socket.sent, h.reads()]).toEqual([[], 0]);
   });

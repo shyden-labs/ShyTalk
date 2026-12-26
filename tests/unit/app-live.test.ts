@@ -1,3 +1,4 @@
+import { PEER_CLOSE_CODES, StandardSocket } from '../support/standard-socket.ts';
 import { describe, it, expect, vi } from 'vitest';
 import {
   Announcer,
@@ -206,10 +207,18 @@ describe('Announcer', () => {
     expect(answers).toEqual([{ body: null, init: { status: 101, webSocket: client } }]);
   });
 
-  it('completes the close a socket starts', () => {
-    const socket = new FakeSocket();
-    new Announcer(new FakeState(), {}, fakeRuntime()).webSocketClose(socket, 1000, 'bye');
-    expect(socket.closed).toEqual([[1000, 'bye']]);
+  // The runtime answers a peer's close itself before this handler runs (compatibility date 2026-04-07 and later,
+  // web_socket_auto_reply_to_close; shyden-labs/ShyTalk#694): sending the peer's code back threw for codes a socket may
+  // not send, as an uncaught error in the runtime's log.
+  it.each(PEER_CLOSE_CODES)('leaves the close an app starts with %i to the runtime, throwing nothing', (code) => {
+    const socket = new StandardSocket();
+    expect(() => {
+      // As the runtime calls it: the hibernation API's (socket, code, reason).
+      const announcer = new Announcer(new FakeState(), {}, fakeRuntime());
+      const handler: (socket: StandardSocket, code: number, reason: string) => void = announcer.webSocketClose.bind(announcer);
+      handler(socket, code, 'bye');
+    }).not.toThrow();
+    expect(socket.closed).toEqual([]);
   });
 
   it('ignores a message an app sends', () => {
