@@ -1,0 +1,1162 @@
+openapi: 3.1.1
+info:
+  title: ShyTalk API
+  version: 0.1.0
+  description: >-
+    Every route the ShyTalk Worker answers under `/api/`, hand-written and held to the Worker by
+    `tests/unit/api-contract.test.ts` (shyden-labs/ShyTalk#100). These docs are private: they are shown only to
+    signed-in staff. Every route answers one HTTP method; any other method answers 405 with an `allow` header naming
+    it. JSON answers are sent with `cache-control: no-store` unless an `etag` is given, and every answer but a
+    WebSocket switch carries the site's security headers. Requests reach the Worker only through the environment's
+    front door: outside production a request without the door's header answers 403 before any route runs, and an
+    environment whose database marker does not match answers 503 in plain text. While the site shows its holding page,
+    only the roadmap and the ShyDesk callback answer under `/api/`. An unknown path under `/api/` answers 404
+    `not_found`. Every `/api/app/*` answer may renew the website's session cookie (`set-cookie`) when the request
+    sent it and its session is live.
+servers:
+  - url: https://dev.shytalk.app
+    description: DEV (behind Cloudflare Access). Try writes here only.
+  - url: https://test.shytalk.app
+    description: TEST (public beta).
+  - url: https://shytalk.app
+    description: Production.
+tags:
+  - name: app
+    description: The app's API, also used by the website's sign-in pages.
+  - name: sign-in
+    description: Signing in, signing up and recovering an account.
+  - name: account
+    description: A signed-in member's sign-in methods and sessions.
+  - name: ui
+    description: The server-driven UI document and its live announcements.
+  - name: site
+    description: The website's own routes.
+  - name: partners
+    description: Calls from partner services.
+
+paths:
+  /api/app/health:
+    get:
+      tags: [app]
+      summary: Whether the API answers, and in which environment.
+      responses:
+        '200':
+          description: The API answers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, environment]
+                additionalProperties: false
+                properties:
+                  ok: { const: true }
+                  environment: { enum: [dev, test, prod] }
+
+  /api/app/sign-in/google:
+    post:
+      tags: [sign-in]
+      summary: Sign in with a Google ID token.
+      description: The body is read as JSON whatever its content type.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/FirstStepDone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SignInFailed' }
+        '503':
+          description: Sign-in is not set up in this environment, or no client id is set for this provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignInUnavailable' }
+
+  /api/app/sign-in/apple:
+    post:
+      tags: [sign-in]
+      summary: Sign in with an Apple ID token and its nonce.
+      description: The body is read as JSON whatever its content type.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken, nonce]
+              properties:
+                idToken: { type: string, minLength: 1 }
+                nonce: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/FirstStepDone' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SignInFailed' }
+        '503':
+          description: Sign-in is not set up in this environment, or no audience is set for this provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignInUnavailable' }
+
+  /api/app/sign-in/totp:
+    post:
+      tags: [sign-in]
+      summary: "The second step: an authenticator code, with the first step's challenge."
+      description: >-
+        A missing, spent or expired challenge, a code that is not 6 digits, another member's code and a locked address
+        answer 401. Needs the TOTP key as well as the sign-in settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: { type: string, minLength: 1 }
+                code: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Signed in; the website's session cookie is set.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SignInFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-in/recovery-code:
+    post:
+      tags: [sign-in]
+      summary: "The second step: a recovery code, with the first step's challenge."
+      description: The code is 16 Crockford base-32 characters, dashes and spaces allowed; any other code answers 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge, code]
+              properties:
+                challenge: { type: string, minLength: 1 }
+                code: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Signed in; the code is spent and the website's session cookie is set.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, userId, left]
+                additionalProperties: false
+                properties:
+                  token: { type: string }
+                  userId: { type: string }
+                  left: { type: integer, minimum: 0, description: Recovery codes left. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SignInFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-out:
+    post:
+      tags: [sign-in]
+      summary: End the session.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: Signed out; the website's session cookie is cleared.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '500':
+          description: The session could not be ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: sign_out_failed } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/email/start:
+    post:
+      tags: [sign-in]
+      summary: Email a 6-digit code to sign up, to sign in or to recover an account.
+      description: >-
+        Answers no sooner than 3 seconds, whether or not an account exists. An address may be sent 3 codes in 15
+        minutes and 10 in 24 hours. A sign-in to an address with no account mails a note linking sign-up instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, purpose]
+              properties:
+                email: { type: string, format: email }
+                purpose: { $ref: '#/components/schemas/Purpose' }
+                locale: { $ref: '#/components/schemas/Locale' }
+      responses:
+        '202':
+          description: The code was sent, if it could be.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent]
+                additionalProperties: false
+                properties:
+                  sent: { const: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/SignUpsClosed' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '502':
+          description: The mail service refused the message.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: mail_failed } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/email/verify:
+    post:
+      tags: [sign-in]
+      summary: Check an emailed code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, purpose, code]
+              properties:
+                email: { type: string, format: email }
+                purpose: { $ref: '#/components/schemas/Purpose' }
+                locale: { $ref: '#/components/schemas/Locale' }
+                code: { type: string, pattern: '^\d{6}$' }
+      responses:
+        '200':
+          description: >-
+            The code is right. A sign-up gets a token for its setup steps; a recovery gets a token and the time it
+            completes; a sign-in is the first step done: a session, or a challenge for the second step (#677).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/Session' }
+                  - { $ref: '#/components/schemas/SecondStep' }
+                  - type: object
+                    required: [signUpToken]
+                    additionalProperties: false
+                    properties:
+                      signUpToken: { type: string }
+                  - type: object
+                    required: [recoveryToken, completesAt]
+                    additionalProperties: false
+                    properties:
+                      recoveryToken: { type: string }
+                      completesAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/CodeRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SignInFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-up/finish:
+    post:
+      tags: [sign-in]
+      summary: Finish a sign-up with no second step.
+      description: >-
+        The mailed code's sign-up token makes the account and signs it in; a second step can be added later
+        (shyden-labs/ShyTalk#677). A spent, expired or recovery token answers 401.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signUpToken]
+              properties:
+                signUpToken: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/SignUpsClosed' }
+        '500': { $ref: '#/components/responses/SetupFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/recovery:
+    get:
+      tags: [account]
+      summary: The account's pending recovery, if any.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: The pending recovery, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                additionalProperties: false
+                properties:
+                  pending:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        required: [startedAt, completesAt]
+                        additionalProperties: false
+                        properties:
+                          startedAt: { type: string, format: date-time }
+                          completesAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/recovery/cancel:
+    post:
+      tags: [account]
+      summary: Cancel a pending recovery.
+      description: >-
+        With a cancel token (from the recovery email) no session is needed; otherwise the session's pending recovery
+        is cancelled. Answers 200 also when there was nothing to cancel.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cancelToken: { type: string }
+      responses:
+        '200':
+          description: Cancelled, or nothing to cancel.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ok' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/totp/setup:
+    post:
+      tags: [sign-in]
+      summary: Start setting up an authenticator.
+      description: For a signed-in member, or with a sign-up or recovery token. Needs the TOTP key as well as the sign-in settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupBody' }
+      responses:
+        '200':
+          description: The authenticator's otpauth URI.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uri]
+                additionalProperties: false
+                properties:
+                  uri: { type: string, pattern: '^otpauth://' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/SetupForbidden' }
+        '409':
+          description: A session and a token were both sent, the account exists, or it has an authenticator already.
+          content:
+            application/json:
+              schema:
+                {
+                  $ref: '#/components/schemas/Error',
+                  type: object,
+                  properties: { error: { enum: [signed_in, account_exists, totp_exists] } },
+                }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SetupFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/totp/confirm:
+    post:
+      tags: [sign-in]
+      summary: Finish setting up an authenticator with its first code.
+      description: A sign-up or recovery is signed in here, and is given its recovery codes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/SetupBody' }
+                - type: object
+                  required: [code]
+                  properties:
+                    code: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/SetUp' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: The code is wrong, or the token is unknown, spent or expired.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [code_refused, sign_in_refused] } } }
+        '403':
+          description: Sign-ups are closed, the recovery is still waiting, or a suspension or ban blocks the member.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/RecoveryWaiting' }
+                  - { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [sign_ups_closed, member_blocked] } } }
+        '409': { $ref: '#/components/responses/SetupConflict' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500':
+          description: The setup or the sign-in failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [setup_failed, sign_in_failed] } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/passkey/register/options:
+    post:
+      tags: [sign-in]
+      summary: WebAuthn options to register a passkey.
+      description: For a signed-in member, or with a sign-up or recovery token. Sets the challenge cookie the verify step needs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupBody' }
+      responses:
+        '200':
+          description: '`PublicKeyCredentialCreationOptionsJSON` (WebAuthn Level 3).'
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/SetupForbidden' }
+        '409': { $ref: '#/components/responses/SetupConflict' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SetupFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/passkey/register/verify:
+    post:
+      tags: [sign-in]
+      summary: Register the passkey the device made.
+      description: Needs the challenge cookie from the options step. A sign-up or recovery is signed in here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/SetupBody' }
+                - type: object
+                  required: [response]
+                  properties:
+                    response: { type: object, description: The WebAuthn registration response. }
+      responses:
+        '200': { $ref: '#/components/responses/SetUp' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '409':
+          description: A session and a token were both sent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: signed_in } } }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500':
+          description: The setup or the sign-in failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [setup_failed, sign_in_failed] } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/passkey/sign-in/options:
+    post:
+      tags: [sign-in]
+      summary: 'The second step: WebAuthn options to answer with a passkey.'
+      description: Takes the first step's challenge (none answers 401). Sets the WebAuthn challenge cookie the verify step needs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge]
+              properties:
+                challenge: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: '`PublicKeyCredentialRequestOptionsJSON` (WebAuthn Level 3).'
+          content:
+            application/json:
+              schema: { type: object }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500': { $ref: '#/components/responses/SetupFailed' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/passkey/sign-in/verify:
+    post:
+      tags: [sign-in]
+      summary: Sign in with the passkey's answer.
+      description: >-
+        Needs the first step's challenge and the WebAuthn challenge cookie from the options step; another member's
+        passkey, or a spent challenge, answers 401. Sets the website's session cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [response, challenge]
+              properties:
+                response: { type: object, description: The WebAuthn authentication response. }
+                challenge: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/SignedIn' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignInRefused' }
+        '403': { $ref: '#/components/responses/MemberBlocked' }
+        '429': { $ref: '#/components/responses/SlowDown' }
+        '500':
+          description: The sign-in failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [setup_failed, sign_in_failed] } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-in-methods:
+    get:
+      tags: [account]
+      summary: The member's sign-in methods.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: Passkeys, whether an authenticator is set up, linked providers and recovery codes left.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passkeys, authenticator, linked, recoveryCodesLeft]
+                additionalProperties: false
+                properties:
+                  passkeys:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, createdAt]
+                      additionalProperties: false
+                      properties:
+                        id: { type: string }
+                        name: { type: [string, 'null'] }
+                        createdAt: { type: string, format: date-time }
+                  authenticator: { type: boolean }
+                  linked: { type: array, items: { enum: [google, apple] } }
+                  recoveryCodesLeft: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-in-methods/passkey/{id}:
+    delete:
+      tags: [account]
+      summary: Remove a passkey.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/LastMethod' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sign-in-methods/totp:
+    delete:
+      tags: [account]
+      summary: Remove the authenticator.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/LastMethod' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sessions:
+    get:
+      tags: [account]
+      summary: The member's signed-in devices, newest first.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      responses:
+        '200':
+          description: The member's sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                additionalProperties: false
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, startedAt, device, current]
+                      additionalProperties: false
+                      properties:
+                        id: { type: string }
+                        startedAt: { type: string, format: date-time }
+                        device: { type: [string, 'null'] }
+                        current: { type: boolean }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/sessions/{id}:
+    delete:
+      tags: [account]
+      summary: Sign a device out.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Ok' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500':
+          description: The session could not be ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: revoke_failed } } }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/recovery-codes:
+    post:
+      tags: [account]
+      summary: Make a new set of recovery codes, ending the old set.
+      description: The body must be a JSON object, so a form on another site cannot send it with the member's cookie.
+      security: [{ bearer: [] }, { sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: The new codes, shown only here.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recoveryCodes]
+                additionalProperties: false
+                properties:
+                  recoveryCodes: { $ref: '#/components/schemas/RecoveryCodes' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/SignedOut' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /api/app/ui:
+    get:
+      tags: [ui]
+      summary: The newest published UI document.
+      description: Sent with an `etag` naming its version and no `cache-control`; `if-none-match` with that etag answers 304.
+      parameters:
+        - { name: if-none-match, in: header, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: The UI document (`UiDocument` in packages/ui-document/index.ts).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UiDocument' }
+        '304':
+          description: The app's copy is the newest.
+        '404':
+          description: No document is published yet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: no_ui_document } } }
+        '503':
+          description: The database is not bound.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: ui_unavailable } } }
+
+  /api/app/live:
+    get:
+      tags: [ui]
+      summary: A WebSocket that tells the app when a new UI document is published.
+      description: Each message is `{"type":"ui","version":<number>}`; the newest version is sent on connect when one exists.
+      parameters:
+        - { name: upgrade, in: header, required: true, schema: { const: websocket } }
+      responses:
+        '101':
+          description: Switched to a WebSocket.
+        '400':
+          description: The request is not a WebSocket upgrade.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: websocket_required } } }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+
+  /api/app/live/announce:
+    post:
+      tags: [ui]
+      summary: Tell every open app that a new UI document is published.
+      description: Called by a deploy with the announce secret as its bearer token.
+      security: [{ announceSecret: [] }]
+      responses:
+        '200':
+          description: How many open apps were told.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announced]
+                additionalProperties: false
+                properties:
+                  announced: { type: integer, minimum: 0 }
+        '401':
+          description: The secret is missing or wrong.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: unauthorized } } }
+        '404':
+          description: No document is published yet.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: no_ui_document } } }
+        '502':
+          description: The announcer could not be reached.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: announce_failed } } }
+        '503': { $ref: '#/components/responses/LiveUnavailable' }
+
+  /api/roadmap.json:
+    get:
+      tags: [site]
+      summary: The public roadmap's newest snapshot, never cached.
+      responses:
+        '200':
+          description: The snapshot.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoadmapSnapshot' }
+        '503': { $ref: '#/components/responses/RoadmapUnavailable' }
+
+  /api/roadmap/live:
+    get:
+      tags: [site]
+      summary: A WebSocket pushing each new roadmap snapshot.
+      description: Each message is `{"type":"roadmap", ...snapshot}`.
+      parameters:
+        - { name: upgrade, in: header, required: true, schema: { const: websocket } }
+      responses:
+        '101':
+          description: Switched to a WebSocket.
+        '400':
+          description: The request is not a WebSocket upgrade.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: websocket_required } } }
+        '503': { $ref: '#/components/responses/RoadmapUnavailable' }
+
+  /api/closed-testing:
+    post:
+      tags: [site]
+      summary: Apply for the closed test; a confirmation email is sent.
+      description: Answers carry `state`, which the form shows in the visitor's language.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [adult, email, locale]
+              properties:
+                adult: { const: true }
+                email: { type: string, format: email }
+                locale: { $ref: '#/components/schemas/Locale' }
+      responses:
+        '202': { $ref: '#/components/responses/State', description: 'Sent: `sent`.' }
+        '400': { $ref: '#/components/responses/State', description: 'The form is not filled in right: `invalid`.' }
+        '429': { $ref: '#/components/responses/State', description: 'Too many tries: `slow_down`.' }
+        '503': { $ref: '#/components/responses/State', description: 'The email could not be sent: `send_failed`.' }
+
+  /api/closed-testing/confirm:
+    post:
+      tags: [site]
+      summary: Confirm a closed-test application with the emailed token.
+      description: The body is read as JSON whatever its content type; a missing or bad token answers 410.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [t]
+              properties:
+                t: { type: string, minLength: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/State', description: 'Confirmed: `confirmed`.' }
+        '410': { $ref: '#/components/responses/State', description: 'The link is spent or expired: `expired`.' }
+        '503': { $ref: '#/components/responses/State', description: 'The database is not bound: `send_failed`.' }
+
+  /api/shydesk/callback:
+    post:
+      tags: [partners]
+      summary: ShyDesk applies or lifts a punishment on a ShyTalk member.
+      description: >-
+        Signed by ShyDesk: `shydesk-signature: v1=<HMAC-SHA256 hex of "<timestamp>.<raw body>">` and
+        `shydesk-timestamp` (Unix seconds, within 300 seconds).
+      parameters:
+        - { name: shydesk-timestamp, in: header, required: true, schema: { type: string, pattern: '^\d+$' } }
+        - { name: shydesk-signature, in: header, required: true, schema: { type: string, pattern: '^v1=[0-9a-f]{64}$' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, product, punishment_id, subject_user_id, report_ticket_id, punishment, issued_at]
+              properties:
+                type: { enum: [punishment.apply, punishment.lift] }
+                product: { const: shytalk }
+                punishment_id: { type: string, minLength: 1 }
+                subject_user_id: { type: string, minLength: 1 }
+                report_ticket_id: { type: string, minLength: 1 }
+                punishment:
+                  type: object
+                  required: [key, label, duration_seconds]
+                  properties:
+                    key: { type: string, minLength: 1 }
+                    label: { type: string, minLength: 1 }
+                    duration_seconds: { type: [integer, 'null'], minimum: 0 }
+                issued_at: { type: integer, minimum: 0, description: Unix milliseconds. }
+                appeal_url: { type: string, minLength: 1, description: Apply only. }
+      responses:
+        '200':
+          description: Applied or lifted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [applied]
+                additionalProperties: false
+                properties:
+                  applied: { const: true }
+        '400':
+          description: The timestamp or the body cannot be read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [bad_timestamp, bad_payload] } } }
+        '401':
+          description: The signature is wrong, or the timestamp is too old.
+          content:
+            application/json:
+              schema:
+                { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [bad_signature, stale_timestamp] } } }
+        '404':
+          description: A lift names a punishment ShyTalk does not hold.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: unknown_punishment } } }
+        '422':
+          description: The type, product or punishment key is not one ShyTalk knows.
+          content:
+            application/json:
+              schema:
+                {
+                  $ref: '#/components/schemas/Error',
+                  type: object,
+                  properties: { error: { enum: [unknown_type, wrong_product, unknown_punishment] } },
+                }
+        '503':
+          description: The callback secret is not set in this environment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: callback_unavailable } } }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: The app's session token, from a sign-in answer, kept in the phone's keychain.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Secure-better-auth.session_token
+      description: The website's session cookie, set by a sign-in answer and renewed on use for 400 days.
+    announceSecret:
+      type: http
+      scheme: bearer
+      description: The secret a deploy puts in the Worker (`ANNOUNCE_SECRET`).
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: { type: string }
+    SignInUnavailable:
+      $ref: '#/components/schemas/Error'
+      type: object
+      properties: { error: { const: sign_in_unavailable } }
+    Ok:
+      type: object
+      required: [ok]
+      additionalProperties: false
+      properties:
+        ok: { const: true }
+    Session:
+      type: object
+      required: [token, userId]
+      additionalProperties: false
+      properties:
+        token: { type: string, description: The session token the app keeps; the website uses the cookie instead. }
+        userId: { type: string }
+    Locale:
+      enum: [en, id, th, vi, zh]
+      default: en
+    SecondStep:
+      type: object
+      required: [secondStep]
+      additionalProperties: false
+      properties:
+        secondStep:
+          type: object
+          required: [challenge, methods]
+          additionalProperties: false
+          properties:
+            challenge: { type: string, minLength: 1, description: 'One use, 10 minutes; sent with the second step.' }
+            methods:
+              type: array
+              minItems: 1
+              items: { enum: [passkey, totp, recovery-code] }
+    Purpose:
+      enum: [sign-up, recovery, sign-in]
+    SetupBody:
+      type: object
+      properties:
+        token: { type: string, description: A sign-up or recovery token, when no member is signed in. }
+    RecoveryCodes:
+      type: array
+      minItems: 10
+      maxItems: 10
+      items: { type: string, pattern: '^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$' }
+    RecoveryWaiting:
+      type: object
+      required: [error, completesAt]
+      additionalProperties: false
+      properties:
+        error: { const: recovery_waiting }
+        completesAt: { type: string, format: date-time }
+    UiDocument:
+      type: object
+      required: [schemaVersion, navigation, tokens, switches, copy]
+      properties:
+        schemaVersion: { const: 1 }
+        navigation:
+          type: array
+          items:
+            type: object
+            required: [id, route, label]
+            properties:
+              id: { type: string }
+              route: { type: string }
+              label: { type: string }
+        tokens: { type: object, additionalProperties: { type: [string, number] } }
+        switches: { type: object, additionalProperties: { type: boolean } }
+        copy:
+          type: object
+          required: [en, id, th, vi, zh]
+          additionalProperties: false
+          properties:
+            en: { $ref: '#/components/schemas/Copy' }
+            id: { $ref: '#/components/schemas/Copy' }
+            th: { $ref: '#/components/schemas/Copy' }
+            vi: { $ref: '#/components/schemas/Copy' }
+            zh: { $ref: '#/components/schemas/Copy' }
+    Copy:
+      type: object
+      additionalProperties: { type: string }
+    RoadmapSnapshot:
+      type: object
+      required: [milestones, progress, launch, version, readAt, stale, readFailed]
+      additionalProperties: false
+      properties:
+        milestones:
+          type: array
+          items:
+            type: object
+            required: [name, summary, brings, closed, total, percent, state]
+            additionalProperties: false
+            properties:
+              name: { type: [string, 'null'] }
+              summary: { type: [string, 'null'] }
+              brings: { type: array, items: { type: string } }
+              closed: { type: integer, minimum: 0 }
+              total: { type: integer, minimum: 0 }
+              percent: { type: number, minimum: 0, maximum: 100 }
+              state: { enum: [done, started, not started] }
+        progress:
+          type: array
+          prefixItems: [{ type: string }, { type: string }]
+          minItems: 2
+          maxItems: 2
+        launch: { type: [string, 'null'] }
+        version: { type: integer }
+        readAt: { type: string, format: date-time }
+        stale: { type: boolean }
+        readFailed: { type: boolean }
+    State:
+      type: object
+      required: [state]
+      additionalProperties: false
+      properties:
+        state: { enum: [sent, invalid, slow_down, send_failed, confirmed, expired] }
+
+  responses:
+    Ok:
+      description: Done.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Ok' }
+    FirstStepDone:
+      description: >-
+        The first step is done: a member with no second step is signed in (the website's session cookie is set); one
+        holding a passkey or an authenticator gets a challenge and no session, answered by one of `methods`
+        (shyden-labs/ShyTalk#677).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/Session' }
+              - { $ref: '#/components/schemas/SecondStep' }
+    SignedIn:
+      description: Signed in.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Session' }
+    SetUp:
+      description: >-
+        Set up. A sign-up or recovery is also signed in (`token`, and the website's session cookie); `recoveryCodes`
+        come whenever a new set is made.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [userId]
+            additionalProperties: false
+            properties:
+              userId: { type: string }
+              token: { type: string }
+              recoveryCodes: { $ref: '#/components/schemas/RecoveryCodes' }
+    BadRequest:
+      description: The body is not a JSON object with the fields this route needs.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: bad_request } } }
+    SignInRefused:
+      description: The proof is wrong, unknown, spent or expired.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: sign_in_refused } } }
+    CodeRefused:
+      description: The code is wrong or expired.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: code_refused } } }
+    MemberBlocked:
+      description: A ShyDesk suspension or ban blocks this member (shyden-labs/ShyTalk#343).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: member_blocked } } }
+    SignUpsClosed:
+      description: Sign-ups are closed in this environment.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: sign_ups_closed } } }
+    SetupForbidden:
+      description: Sign-ups are closed, or the account's recovery is still waiting.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - { $ref: '#/components/schemas/RecoveryWaiting' }
+              - { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: sign_ups_closed } } }
+    SetupConflict:
+      description: A session and a token were both sent, or the account exists.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { enum: [signed_in, account_exists] } } }
+    SetupFailed:
+      description: The setup failed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: setup_failed } } }
+    SignInFailed:
+      description: The sign-in failed.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: sign_in_failed } } }
+    SignedOut:
+      description: No live session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: signed_out } } }
+    SlowDown:
+      description: Too many tries from this address or for this account.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: slow_down } } }
+    NotFound:
+      description: Not found.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: not_found } } }
+    LastMethod:
+      description: It is the member's last sign-in method.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: last_method } } }
+    SignInUnavailable:
+      description: Sign-in is not set up in this environment.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SignInUnavailable' }
+    LiveUnavailable:
+      description: The announcer, its secret or the database is not bound.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: live_unavailable } } }
+    RoadmapUnavailable:
+      description: The roadmap is not bound, or has never been read.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error', type: object, properties: { error: { const: roadmap_unavailable } } }
+    State:
+      description: An answer the closed-testing form shows.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/State' }

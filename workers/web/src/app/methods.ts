@@ -107,6 +107,16 @@ async function endSession(env: MethodsEnv, userId: string, sessionId: string): P
   return ok();
 }
 
+/** The routes `handleMethods` answers, each `{id}` a path parameter (shyden-labs/ShyTalk#100). */
+export const METHODS_ROUTES: readonly string[] = [
+  '/api/app/sign-in-methods',
+  '/api/app/sign-in-methods/passkey/{id}',
+  '/api/app/sign-in-methods/totp',
+  '/api/app/sessions',
+  '/api/app/sessions/{id}',
+  '/api/app/recovery-codes',
+];
+
 /** `request` under `/api/app/sign-in-methods` or `/api/app/sessions`; `sessionOf` reads its session. */
 export async function handleMethods(
   request: Request,

@@ -14,7 +14,8 @@ export const isRoadmapApi = (pathname: string): boolean => pathname === ROADMAP_
 
 export async function handleRoadmapApi(request: Request, env: { ROADMAP?: RoadmapNamespace }): Promise<Response> {
   const { pathname } = new URL(request.url);
-  if (pathname === ROADMAP_JSON && request.method !== 'GET') {
+  // Both answer GET only; a WebSocket's opening handshake is a GET (RFC 6455, section 4.1).
+  if (request.method !== 'GET') {
     const answer = json(405, { error: 'method_not_allowed' });
     answer.headers.set('allow', 'GET');
     return answer;
