@@ -1052,7 +1052,7 @@ test('signed in as staff, the API docs and the floor page pass axe in light and 
   // a real click of 0.6 to 2.1 s to open and axe reads the opened page in up to 11 s, about 96 s for Firefox's two modes
   // (PR #693 run 51911609277's blob reports). Playwright's per-test timeout, with room to spare.
   test.setTimeout(150_000);
-  const refusals = cspRefusals(page);
+  const refusals = await cspRefusals(page);
   await signInAs(page, 'staff');
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
