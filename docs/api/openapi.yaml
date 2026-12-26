@@ -295,6 +295,7 @@ paths:
         '503': { $ref: '#/components/responses/SignInUnavailable' }
 
   /api/app/sign-up/finish:
+    parameters: [{ $ref: '#/components/parameters/Platform' }, { $ref: '#/components/parameters/Version' }]
     post:
       tags: [sign-in]
       summary: Finish a sign-up with no second step.
@@ -311,6 +312,7 @@ paths:
               properties:
                 signUpToken: { type: string, minLength: 1 }
       responses:
+        '426': { $ref: '#/components/responses/UpdateRequired' }
         '200': { $ref: '#/components/responses/SignedIn' }
         '401': { $ref: '#/components/responses/SignInRefused' }
         '403': { $ref: '#/components/responses/SignUpsClosed' }

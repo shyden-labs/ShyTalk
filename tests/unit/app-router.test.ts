@@ -223,7 +223,7 @@ describe('/api/app/sign-in and sign-out', () => {
     const request = new Request(`https://site.example.test${path}`, {
       method: 'POST',
       body: JSON.stringify({ email: 'm@example.test', code: '123456', response: {} }),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web'), 'content-type': 'application/json' },
     });
     const response = await handle(request, { ...ready(), TOTP_KEY: 'a-test-totp-key' });
     expect(response.status).toBe(401);
@@ -241,7 +241,7 @@ describe('/api/app/sign-in and sign-out', () => {
 
   it('/api/app/sign-up/finish reaches the sign-up finish handler (GET answers 405)', async () => {
     const response = await handle(
-      new Request('https://site.example.test/api/app/sign-up/finish', { headers: { [DOOR_SECRET_HEADER]: SECRET } }),
+      new Request('https://site.example.test/api/app/sign-up/finish', { headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') } }),
       ready(),
     );
     expect(response.status).toBe(405);
