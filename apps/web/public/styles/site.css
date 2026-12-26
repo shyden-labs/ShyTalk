@@ -90,9 +90,6 @@ main {
   box-sizing: border-box;
   font: inherit;
   padding: 0.5rem;
-  /* SCRATCH (shyden-labs/ShyTalk#557): a faint edge, to see the field check fail on CI; reverted next commit. */
-  background: transparent;
-  border: 1px solid #2a2550;
 }
 
 .closed-testing-form button,
