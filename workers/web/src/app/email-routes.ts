@@ -142,15 +142,9 @@ function noAccountMail({ email, locale }: Start, origin: string): MailMessage {
 
 export async function handleEmailStart(request: Request, env: EmailEnv, deps: EmailDeps): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
+  const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
+  if (!success) return json(429, { error: 'slow_down' });
   const start = startFrom(await objectBody(request));
-  // A sign-in's mail counts as every sign-in does (#400, shyden-labs/ShyTalk#677): against the account on its
-  // connection and the connection alone, so one connection shared by a class or a family is not locked out. Every
-  // other mail keeps the connection's limit.
-  const allowed =
-    start?.purpose === 'sign-in'
-      ? await signInAllowed(env, request, start.email)
-      : (await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })).success;
-  if (!allowed) return json(429, { error: 'slow_down' });
   if (start === null) return badRequest();
   // A closed sign-up is refused before anything is read or sent (shyden-labs/ShyTalk#314).
   if (start.purpose === 'sign-up' && !signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
