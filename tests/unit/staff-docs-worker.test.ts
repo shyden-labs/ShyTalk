@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { handle, type WebEnv } from '../../workers/web/src/web.ts';
+import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
 import type { AppSession } from '../../workers/web/src/app/session.ts';
 
@@ -75,6 +75,22 @@ describe('/staff/api-docs/ through the Worker', () => {
     const answer = await handle(get('/staff/api-docs/'), env(signIn));
     expect(answer.status).toBe(404);
     expect(await answer.text()).toBe('file /404.html');
+  });
+
+  // Swagger UI draws two of its icons as `data:` SVG pictures, which the site's policy refuses elsewhere.
+  it.each([
+    ['staff', ADMIN],
+    ['a visitor who is not staff', null],
+  ] as const)('lets the docs pages show data: pictures and nothing more, for %s', async (_who, who) => {
+    reader.who = who;
+    const answer = await handle(get('/staff/api-docs/'), env(true));
+    expect(answer.headers.get('content-security-policy')).toBe(`${CONTENT_SECURITY_POLICY}; img-src 'self' data:`);
+  });
+
+  it('keeps the site policy on every other page', async () => {
+    reader.who = ADMIN;
+    const answer = await handle(get('/staff/floor'), env(true));
+    expect(answer.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
   });
 
   it('serves every other page as before', async () => {

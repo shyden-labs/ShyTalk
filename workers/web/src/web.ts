@@ -49,8 +49,13 @@ export function supportPolicy(shydeskOrigin: string): string {
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
 
-/** The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk, else the site's. */
+/**
+ * The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk; on the private
+ * API docs (shyden-labs/ShyTalk#100), the site's plus `data:` pictures, which Swagger UI draws two of its icons as;
+ * else the site's.
+ */
 function policyFor(pathname: string, shydeskOrigin: string | undefined): string {
+  if (isStaffDocs(pathname)) return `${CONTENT_SECURITY_POLICY}; img-src 'self' data:`;
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
