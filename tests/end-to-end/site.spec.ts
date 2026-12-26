@@ -678,14 +678,23 @@ test('applying and following the mailed link confirms the address', async ({ pag
 
 /**
  * The first step on the sign-in page (shyden-labs/ShyTalk#677): the address typed, a new sign-in code mailed and typed.
- * Each mail source answers only the newest mail, so it waits until the code differs from the last one read.
+ * Each mail source answers only the newest mail, which may be a notice with no code (a recovery's), so it waits for a
+ * code mail other than the newest one before the send.
  */
 async function firstStepByCode(page: Page, mailbox: Mailbox): Promise<void> {
-  const before = codeIn(await mailbox.anyMail());
+  const before = (await mailbox.anyMail()).text;
   await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(mailbox.address);
   await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
   await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
-  await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(before);
+  await expect
+    .poll(
+      async () => {
+        const newest = await mailbox.anyMail();
+        return newest.subject === t('en', 'email.codeSubject') && newest.text !== before;
+      },
+      { timeout: MAIL_CEILING_MS },
+    )
+    .toBe(true);
   await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
   await page.getByRole('button', { name: t('en', 'account.signInWithCode'), exact: true }).click();
 }

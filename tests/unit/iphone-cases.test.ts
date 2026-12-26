@@ -766,14 +766,17 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
    * The mailbox as it should be: each send (the sign-up and recovery forms, the sign-in page, the app's start) makes
    * a new code, 111111 times its number; the first read after a send still finds the one before, as real mail lags.
    */
-  const mail = { sends: 0, stale: false, sentAt: 0 };
+  const mail = { sends: 0, stale: false, sentAt: 0, notice: false };
   function mailed(): void {
     mail.sends += 1;
     mail.stale = mail.sends > 1;
     mail.sentAt = Date.now();
+    mail.notice = false;
   }
   const mailNumbered = (n: number) => ({ subject: t('en', 'email.codeSubject'), text: `code ${String(111111 * Math.max(n, 1))}` });
   function newestMail(): ReturnType<typeof mailNumbered> {
+    // A recovery's start mails its notice, with no code, until the next send (shyden-labs/ShyTalk#677).
+    if (mail.notice && !mail.stale) return { subject: t('en', 'email.recoveryStartedSubject'), text: 'no code here' };
     const n = mail.stale ? mail.sends - 1 : mail.sends;
     mail.stale = false;
     return mailNumbered(n);
@@ -814,7 +817,10 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
       tap: (selector) => {
         steps.push(`tap ${selector}`);
         if (selector === '#email-submit' || selector === '#signin-send') mailed();
-        if (selector === '#code-submit' && steps.includes('goto /recover')) started = true;
+        if (selector === '#code-submit' && steps.includes('goto /recover')) {
+          started = true;
+          mail.notice = true;
+        }
         if (selector === '#signed-in-sign-out') signedOut = true;
         if (selector === '#signin-recovery-submit' && started) pending = true;
         if (selector === '#recovery-cancel') pending = false;
@@ -881,7 +887,7 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
       sent.push({ url: String(url), init });
       return Promise.resolve(appAnswer(String(url)));
     });
-    Object.assign(mail, { sends: 0, stale: false, sentAt: 0 });
+    Object.assign(mail, { sends: 0, stale: false, sentAt: 0, notice: false });
     mailbox.waitForAnyMail.mockReset();
     mailbox.waitForAnyMail.mockImplementation(() => Promise.resolve(newestMail()));
   });

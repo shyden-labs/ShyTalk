@@ -771,8 +771,8 @@ const JOURNEY: IphoneCase = counted('applying and following the mailed link conf
  */
 /**
  * The first step on the sign-in page (as tests/end-to-end/site.spec.ts's `firstStepByCode`, shyden-labs/ShyTalk#677):
- * the address typed, a new sign-in code mailed and typed. The mailbox answers only its newest mail, so it waits until
- * the code differs from `lastCode`; answers the new code.
+ * the address typed, a new sign-in code mailed and typed. The mailbox answers only its newest mail, which may be a
+ * notice with no code (a recovery's), so it waits for a code mail whose code differs from `lastCode`; answers the code.
  */
 async function firstStepByCode(page: SafariPage, check: Check, tag: string, address: string, lastCode: string): Promise<string> {
   await page.type('#signin-email', address);
@@ -782,7 +782,9 @@ async function firstStepByCode(page: SafariPage, check: Check, tag: string, addr
     waitFor(
       'the sign-in code mail',
       async () => {
-        const mailed = codeIn(await waitForAnyMail(tag, { password: envMailboxPassword() }));
+        const newest = await waitForAnyMail(tag, { password: envMailboxPassword() });
+        if (newest.subject !== t('en', 'email.codeSubject')) return null;
+        const mailed = codeIn(newest);
         return mailed === lastCode ? null : mailed;
       },
       MAIL_CEILING_MS,
