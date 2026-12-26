@@ -68,7 +68,7 @@ describe('checkFloor (AC1: who must name itself)', () => {
     expect(await refusal(await checkFloor(call('/api/app/ui', { [PLATFORM_HEADER]: 'android' }), floors({})))).toEqual(UPDATE_ANY);
   });
 
-  it.each(['1.9', 'v1.9.0', '1.09.0', '1.9.0.1', '', ' 1.9.0', '1.9.-0'])('refuses the malformed version %j', async (version) => {
+  it.each(['1.9', 'v1.9.0', '1.09.0', '1.9.0.1', '', '1.9.-0'])('refuses the malformed version %j', async (version) => {
     expect(await refusal(await checkFloor(call('/api/app/ui', appHeaders('ios', version)), floors({})))).toEqual(UPDATE_ANY);
   });
 

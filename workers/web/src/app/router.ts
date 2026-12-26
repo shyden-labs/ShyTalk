@@ -5,6 +5,7 @@
  * when the Worker has all they need, and 503 otherwise.
  */
 import { json } from '../http.ts';
+import { checkFloor, d1FloorStore, type FloorStore } from './floor.ts';
 import type { WebEnv } from '../web.ts';
 import { getAuth } from '../auth/better-auth.ts';
 import { handleSignIn, handleSignOut, type Provider } from './sign-in.ts';
@@ -139,11 +140,15 @@ const EXACT = new Map<string, Route>([
   [SIGN_OUT, withSignIn((request, ready) => handleSignOut(request, ready, authFor(ready)))],
 ]);
 
+/** With no full D1 bound, no platform has a floor (web.ts answers 503 before that in a deployed Worker). */
+const NO_FLOORS: FloorStore = { floor: () => Promise.resolve(null) };
+const floorStore = ({ DB }: WebEnv): FloorStore => (DB !== undefined && isD1(DB) ? d1FloorStore(DB) : NO_FLOORS);
+
 const methods = withSignIn((request, ready) => handleMethods(request, ready, sessionReader(authFor(ready))));
 
 /** The app API's answer, with the website's session cookie renewed where sign-in is configured (shyden-labs/ShyTalk#184). */
 export async function handleAppApi(request: Request, env: WebEnv): Promise<Response> {
-  const answer = await routeAppApi(request, env);
+  const answer = (await checkFloor(request, floorStore(env))) ?? (await routeAppApi(request, env));
   const ready = readyForSignIn(env);
   return ready === null ? answer : renewSessionCookie(request, answer, authFor(ready));
 }

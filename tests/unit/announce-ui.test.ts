@@ -73,8 +73,10 @@ describe('announce-ui', () => {
     const headers = new Headers(fake.calls[0]?.init?.headers);
     expect(headers.get('authorization')).toBe('Bearer fresh-secret');
     expect(headers.get(DOOR_SECRET_HEADER)).toBe('the-door-secret');
+    // shyden-labs/ShyTalk#77: the deploy names itself the website, which has no version floor.
+    expect(headers.get('x-shytalk-platform')).toBe('web');
     // shyden-labs/ShyTalk#314: no site password any more; the bearer token and the door secret are all it sends.
-    expect([...headers.keys()].sort()).toEqual(['authorization', DOOR_SECRET_HEADER].sort());
+    expect([...headers.keys()].sort()).toEqual(['authorization', DOOR_SECRET_HEADER, 'x-shytalk-platform'].sort());
     expect(lines).toEqual(['announce-ui: dev announced UI version 6']);
   });
 
@@ -112,7 +114,7 @@ describe('announce-ui', () => {
     await main([], prodSettings, prodHolding(undefined), fake.fetch, () => undefined);
     expect(fake.calls[0]?.url).toBe('https://shytalk.app/api/app/live/announce');
     expect(new Headers(fake.calls[0]?.init?.headers).has(DOOR_SECRET_HEADER)).toBe(false);
-    expect([...new Headers(fake.calls[0]?.init?.headers).keys()]).toEqual(['authorization']);
+    expect([...new Headers(fake.calls[0]?.init?.headers).keys()].sort()).toEqual(['authorization', 'x-shytalk-platform']);
   });
 
   it.each(['dev', 'test'])('fails naming DOOR_SECRET when %s has none, calling nothing', async (environment) => {

@@ -1,3 +1,4 @@
+import { appHeaders } from '../support/app-headers.ts';
 import { describe, it, expect } from 'vitest';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
@@ -28,7 +29,8 @@ function env(environment: WebEnv['ENVIRONMENT_NAME']): WebEnv {
   };
 }
 
-const get = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });
+const get = (path: string): Request =>
+  new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') } });
 
 describe('/api/app/*', () => {
   it.each(['dev', 'test', 'prod'] as const)('health answers 200 naming %s, never cached', async (environment) => {
@@ -100,7 +102,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request(`https://site.example.test${path}`, {
       method: 'POST',
       body,
-      headers: { [DOOR_SECRET_HEADER]: SECRET },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') },
     });
 
   it.each(['/api/app/sign-in/google', '/api/app/sign-in/apple'])(
@@ -128,7 +130,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request('https://site.example.test/api/app/email/start', {
       method: 'POST',
       body: JSON.stringify({ email: 'new@example.test', purpose: 'sign-up', locale: 'en' }),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web'), 'content-type': 'application/json' },
     });
   /** As `ready`, with a database whose send-limit insert changes nothing, so a start that passes the switch answers 429. */
   const limited = (SIGNUPS_OPEN: string): WebEnv => ({

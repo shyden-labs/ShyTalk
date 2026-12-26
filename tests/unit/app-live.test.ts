@@ -1,3 +1,4 @@
+import { appHeaders } from '../support/app-headers.ts';
 import { describe, it, expect, vi } from 'vitest';
 import {
   Announcer,
@@ -279,7 +280,7 @@ function d1(version: number | null): NonNullable<WebEnv['DB']> {
 
 const live = (headers: Record<string, string> = { upgrade: 'websocket' }): Request =>
   new Request('https://site.example.test/api/app/live', {
-    headers: { [DOOR_SECRET_HEADER]: SECRET, ...headers },
+    headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('android', '1.0.0'), ...headers },
   });
 
 function webEnv(version: number | null, announcer?: ReturnType<typeof fakeNamespace>): WebEnv {
@@ -330,7 +331,7 @@ describe('GET /api/app/live', () => {
     const fake = fakeNamespace(() => upgraded);
     const request = new Request('https://site.example.test/api/app/live', {
       method: 'POST',
-      headers: { [DOOR_SECRET_HEADER]: SECRET, upgrade: 'websocket' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('android', '1.0.0'), upgrade: 'websocket' },
     });
     const response = await handle(request, webEnv(5, fake));
     expect(response.status).toBe(405);
@@ -347,7 +348,7 @@ describe('GET /api/app/live', () => {
   it('is behind the door like every app route', async () => {
     const fake = fakeNamespace(() => upgraded);
     const response = await handle(
-      new Request('https://site.example.test/api/app/live', { headers: { upgrade: 'websocket' } }),
+      new Request('https://site.example.test/api/app/live', { headers: { ...appHeaders('android', '1.0.0'), upgrade: 'websocket' } }),
       webEnv(5, fake),
     );
     expect(response.status).not.toBe(101);
@@ -360,7 +361,7 @@ const ANNOUNCE_SECRET = 'the-announce-secret';
 const announceCall = (headers: Record<string, string> = { authorization: `Bearer ${ANNOUNCE_SECRET}` }, method = 'POST'): Request =>
   new Request('https://site.example.test/api/app/live/announce', {
     method,
-    headers: { [DOOR_SECRET_HEADER]: SECRET, ...headers },
+    headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web'), ...headers },
   });
 
 const withSecret = (env: WebEnv): WebEnv => ({ ...env, ANNOUNCE_SECRET });
