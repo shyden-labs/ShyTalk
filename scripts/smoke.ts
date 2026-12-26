@@ -58,7 +58,11 @@ export interface SelectorReadyCheck {
 
 export type ReadyCheck = RoleReadyCheck | SelectorReadyCheck;
 
-/** Stub (shyden-labs/ShyTalk#700, red first): the drawn check's shape, so its tests compile before it is built. */
+/**
+ * In a real browser, in light and in dark mode, an element matching this CSS selector is attached (another product's
+ * piece has drawn its view), the field matching `filled`, when given, holds a value (Turnstile's token, once its
+ * check answers), and the page fires no Content Security Policy violation (shyden-labs/ShyTalk#700).
+ */
 export interface DrawnCheck {
   kind: 'drawn';
   name: string;
@@ -67,7 +71,7 @@ export interface DrawnCheck {
   filled?: string;
 }
 
-/** Stub (shyden-labs/ShyTalk#700, red first). */
+/** What went wrong in one colour scheme: nothing, when the piece drew, its field filled and no policy was broken. */
 export interface DrawnResult {
   scheme: 'light' | 'dark';
   problems: string[];
@@ -94,11 +98,11 @@ export interface Deps {
   readFile: (file: string) => string;
 }
 
-// Stub (shyden-labs/ShyTalk#700, red first): the drawn kind is not read yet.
-const KIND_FIELDS: Readonly<Record<Exclude<Check['kind'], 'drawn'>, readonly string[]>> = {
+const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
   page: ['marker'],
   signin: ['marker'],
   ready: ['role', 'label', 'text'],
+  drawn: ['selector'],
 };
 
 /** A ready check takes one form: a selector, or role, label and text (shyden-labs/repo-template#246). */
@@ -114,7 +118,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 function checkErrors(check: unknown, where: string, names: Set<string>): string[] {
   if (!isRecord(check) || !(typeof check.kind === 'string' && check.kind in KIND_FIELDS)) {
-    return [`${where}: kind must be page, signin or ready`];
+    return [`${where}: kind must be page, signin, ready or drawn`];
   }
   const errors: string[] = [];
   if (!isText(check.name)) errors.push(`${where}: name must be a non-empty string`);
@@ -123,8 +127,11 @@ function checkErrors(check: unknown, where: string, names: Set<string>): string[
   if (typeof check.path !== 'string' || !/^\/(?!\/)/.test(check.path)) errors.push(`${where}: path must start with one /`);
   const readyForm = check.kind === 'ready' ? readyFormErrors(check, where) : undefined;
   if (readyForm !== undefined) return [...errors, ...readyForm];
-  for (const field of KIND_FIELDS[check.kind as Exclude<Check['kind'], 'drawn'>]) {
+  for (const field of KIND_FIELDS[check.kind as Check['kind']]) {
     if (!isText(check[field])) errors.push(`${where}: ${field} must be a non-empty string`);
+  }
+  if (check.kind === 'drawn' && 'filled' in check && !isText(check.filled)) {
+    errors.push(`${where}: filled, when given, must be a non-empty string`);
   }
   return errors;
 }
@@ -197,6 +204,22 @@ async function readyCheck(check: ReadyCheck, url: URL, browser: Promise<Browser>
     : `${check.name}: the ${check.role} "${check.label}" on ${url.href} never read "${check.text}"; it read "${result.got}"`;
 }
 
+async function drawnCheck(check: DrawnCheck, url: URL, browser: Promise<Browser>, timeoutMs: number): Promise<string[]> {
+  let opened: Browser;
+  try {
+    opened = await browser;
+  } catch (error) {
+    return [`${check.name}: the browser did not start (${reason(error)})`];
+  }
+  let results: DrawnResult[];
+  try {
+    results = await opened.drawn(url, check, timeoutMs);
+  } catch (error) {
+    return [`${check.name}: ${url.href} did not load in the browser (${reason(error)})`];
+  }
+  return results.flatMap(({ scheme, problems }) => problems.map((problem) => `${check.name} (${scheme}) on ${url.href}: ${problem}`));
+}
+
 /** The browser gives up this long before the ceiling, so a ready check that never comes names what it read. */
 const BROWSER_MARGIN_MS = 2_000;
 
@@ -215,27 +238,29 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
       resolve('ceiling');
     }, ceilingMs);
   });
-  const needsBrowser = plan.checks.some((check) => check.kind === 'ready');
+  const needsBrowser = plan.checks.some((check) => check.kind === 'ready' || check.kind === 'drawn');
   const passFor = target.pass === undefined ? undefined : { host: target.address.host, value: target.pass };
   const browser = needsBrowser ? deps.openBrowser(passFor) : undefined;
   // A browser that fails to start is named by each ready check, not thrown here.
   browser?.catch(() => undefined);
-  const run = (check: Check): Promise<string | undefined> => {
+  const browserTime = () => Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS);
+  const run = async (check: Check): Promise<string[]> => {
     const url = new URL(check.path, target.address);
-    // Stub (shyden-labs/ShyTalk#700, red first): a drawn check is not built yet.
-    if (check.kind === 'drawn') return Promise.resolve(`${check.name}: drawn checks are not built yet`);
-    return check.kind === 'ready'
-      ? readyCheck(check, url, browser as Promise<Browser>, Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS))
-      : httpCheck(check, url, target.pass, controller.signal, deps);
+    if (check.kind === 'drawn') return drawnCheck(check, url, browser as Promise<Browser>, browserTime());
+    const outcome =
+      check.kind === 'ready'
+        ? await readyCheck(check, url, browser as Promise<Browser>, browserTime())
+        : await httpCheck(check, url, target.pass, controller.signal, deps);
+    return outcome === undefined ? [] : [outcome];
   };
   try {
     const results = await Promise.all(
       plan.checks.map(async (check) => {
         const outcome = await Promise.race([run(check), ceiling]);
-        return outcome === 'ceiling' ? `${check.name}: no result within the ${plan.ceilingSeconds} s ceiling` : outcome;
+        return outcome === 'ceiling' ? [`${check.name}: no result within the ${plan.ceilingSeconds} s ceiling`] : outcome;
       }),
     );
-    return results.filter((failure): failure is string => failure !== undefined);
+    return results.flat();
   } finally {
     clearTimeout(timer);
     if (browser !== undefined)
@@ -280,7 +305,9 @@ export async function main(_args: string[], env: Record<string, string | undefin
   }
   say(`Smoke checks on ${address.href}, ceiling ${plan.ceilingSeconds} s:`);
   const failures = await runChecks(plan, { address, pass }, deps);
-  for (const check of plan.checks) if (!failures.some((failure) => failure.startsWith(`${check.name}: `))) say(`ok: ${check.name}`);
+  // A drawn check's failures name the colour scheme: `<name> (dark) on <url>: ...`.
+  const failed = (name: string) => failures.some((failure) => failure.startsWith(`${name}: `) || failure.startsWith(`${name} (`));
+  for (const check of plan.checks) if (!failed(check.name)) say(`ok: ${check.name}`);
   return failures.length > 0 ? fail(failures) : 0;
 }
 

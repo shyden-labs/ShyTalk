@@ -1,5 +1,5 @@
 {
-  "//": "The smoke rehearsal's fixture site, whose scripts run in the browser as they are (shyden-labs/ShyTalk#700): the root options plus the DOM.",
+  "//": "The smoke rehearsal's fixture site, whose scripts run in the browser as they are (shyden-labs/ShyTalk#700): the root options plus the DOM, for the type-aware lint, which finds this file for them.",
   "extends": "../../../tsconfig.json",
   "compilerOptions": { "lib": ["es2024", "dom"] },
   "include": ["**/*.js"],

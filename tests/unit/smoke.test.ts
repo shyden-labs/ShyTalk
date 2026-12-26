@@ -386,6 +386,7 @@ describe('main', () => {
       'ok: sign-in page',
       'ok: support status',
       'ok: embedded piece',
+      'ok: support form',
     ]);
   });
 
@@ -400,6 +401,20 @@ describe('main', () => {
       `::error title=Smoke check failed::embedded piece: nothing on ${HOME} matched shydesk-support[data-state="ready"]; [the DEV pass]`,
     ]);
     expect(lines.join('\n')).not.toContain(PASS);
+  });
+
+  it('prints no ok line for a drawn check that failed in one colour scheme', async () => {
+    const { fetchFn } = fakeFetch(healthy);
+    const browser = fakeBrowser({ ok: true, got: 'Ready' }, [
+      { scheme: 'light', problems: [] },
+      { scheme: 'dark', problems: ['Content Security Policy violation: style-src-attr inline'] },
+    ]);
+    const { d, lines } = deps(fetchFn, browser);
+    expect(await main([], DEV_ENV, d)).toBe(1);
+    expect(lines).not.toContain('ok: support form');
+    expect(lines).toContain(
+      `::error title=Smoke check failed::support form (dark) on ${SUPPORT}: Content Security Policy violation: style-src-attr inline`,
+    );
   });
 
   it('reads the checks from SMOKE_CHECKS when set, else smoke-checks.json', async () => {

@@ -168,6 +168,7 @@ describe('the rehearsal site', () => {
       'sign-in',
       'sign-in/index.html',
       'smoke-checks.json',
+      'tsconfig.json',
     ]);
   });
 
