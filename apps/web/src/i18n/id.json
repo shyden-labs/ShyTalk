@@ -107,7 +107,7 @@
     "cancelled": "Saat ini tidak ada pemulihan yang berjalan di akun ini.",
     "noScript": "Halaman ini memerlukan JavaScript agar dapat berfungsi.",
     "chooseMethodTitle": "Pilih cara masuk",
-    "chooseMethodIntro": "Passkey membuatmu masuk dengan buka kunci wajah atau sidik jari di ponsel ini. Aplikasi autentikator menampilkan kode 6 digit baru setiap 30 detik.",
+    "chooseMethodIntro": "Passkey memastikan bahwa itu kamu dengan buka kunci wajah atau sidik jari di ponsel ini. Aplikasi autentikator menampilkan kode 6 digit baru setiap 30 detik.",
     "setUpPasskey": "Siapkan passkey",
     "useAuthenticator": "Gunakan aplikasi autentikator sebagai gantinya",
     "passkeyFailed": "Passkey tidak dapat disiapkan. Coba lagi, atau gunakan aplikasi autentikator.",

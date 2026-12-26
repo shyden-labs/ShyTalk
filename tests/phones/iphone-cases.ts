@@ -1059,6 +1059,11 @@ const SKIP_JOURNEY: IphoneCase = counted(
     await page.type('#email-code', codeIn(codeMail));
     await page.tap('#code-submit');
     await check.waitForText(page, '#email-answer', t('en', 'account.signUpConfirmed'));
+    // In each colour mode (global rule 2026-11-25): the second step's offer and its Skip button pass axe, contrast included.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.appearance(scheme);
+      check.deepEqual(await page.axeViolations(), [], `axe, second step offered, ${scheme}`);
+    }
     await page.tap('#skip-second-step');
 
     await check.waitForText(page, H1, t('en', 'account.accountTitle'));

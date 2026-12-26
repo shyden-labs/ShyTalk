@@ -107,7 +107,7 @@
     "cancelled": "Nothing is being recovered on this account now.",
     "noScript": "This page needs JavaScript to work.",
     "chooseMethodTitle": "Choose how to sign in",
-    "chooseMethodIntro": "A passkey signs you in with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds.",
+    "chooseMethodIntro": "A passkey confirms it is you with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds.",
     "setUpPasskey": "Set up a passkey",
     "useAuthenticator": "Use an authenticator app instead",
     "passkeyFailed": "The passkey could not be set up. Try again, or use an authenticator app.",

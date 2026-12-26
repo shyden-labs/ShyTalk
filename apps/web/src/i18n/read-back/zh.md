@@ -95,7 +95,7 @@
 | account.cancelled | Nothing is being recovered on this account now. | 此账户目前没有正在进行的恢复。 | There is currently no ongoing recovery process for this account. |
 | account.noScript | This page needs JavaScript to work. | 此页面需要 JavaScript 才能正常使用。 | This page requires JavaScript to function properly. |
 | account.chooseMethodTitle | Choose how to sign in | 选择登录方式 | Choose login method |
-| account.chooseMethodIntro | A passkey signs you in with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds. | 通行密钥让您用这部手机的面容或指纹解锁登录。身份验证器应用每 30 秒显示一个新的 6 位数验证码。 | The access key allows you to unlock and log in using your phone's face or fingerprint. The authenticator app displays a new 6-digit verification code every 30 seconds. |
+| account.chooseMethodIntro | A passkey confirms it is you with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds. | 通行密钥通过这部手机的面容或指纹解锁确认是您本人。身份验证器应用每 30 秒显示一个新的 6 位数验证码。 | The access key verifies your identity by unlocking the phone using your face or fingerprint. The authenticator app displays a new 6-digit verification code every 30 seconds. |
 | account.setUpPasskey | Set up a passkey | 设置通行密钥 | Set access key |
 | account.useAuthenticator | Use an authenticator app instead | 改用身份验证器应用 | Switch to authenticator application |
 | account.passkeyFailed | The passkey could not be set up. Try again, or use an authenticator app. | 无法设置通行密钥。请重试，或使用身份验证器应用。 | Unable to set a pass key. Please try again, or use the authenticator application. |

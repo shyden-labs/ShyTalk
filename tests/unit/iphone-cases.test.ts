@@ -1185,9 +1185,9 @@ describe('the iPhone joining journey: a recovery shows on the signed-in device (
     running.catch(() => undefined);
     for (let second = 0; second < 130 && !state.settled; second += 1) await vi.advanceTimersByTimeAsync(1_000);
     await running;
-    // Its twin on CI runs 8: the form, the sent and confirmed answers, the account page and its authenticator Off, the
-    // first step's 2, and the account page again.
-    expect(check.count).toBe(8);
+    // Its twin on CI runs 10: the form, the sent and confirmed answers, axe in light and dark with the second step
+    // offered, the account page and its authenticator Off, the first step's 2, and the account page again.
+    expect(check.count).toBe(10);
     const address = 'box+iphone-air-skip-1700000000000@mail.test';
     expect(steps).toEqual([
       'goto /sign-up',

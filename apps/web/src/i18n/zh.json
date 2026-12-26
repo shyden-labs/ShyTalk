@@ -107,7 +107,7 @@
     "cancelled": "此账户目前没有正在进行的恢复。",
     "noScript": "此页面需要 JavaScript 才能正常使用。",
     "chooseMethodTitle": "选择登录方式",
-    "chooseMethodIntro": "通行密钥让您用这部手机的面容或指纹解锁登录。身份验证器应用每 30 秒显示一个新的 6 位数验证码。",
+    "chooseMethodIntro": "通行密钥通过这部手机的面容或指纹解锁确认是您本人。身份验证器应用每 30 秒显示一个新的 6 位数验证码。",
     "setUpPasskey": "设置通行密钥",
     "useAuthenticator": "改用身份验证器应用",
     "passkeyFailed": "无法设置通行密钥。请重试，或使用身份验证器应用。",

@@ -107,7 +107,7 @@
     "cancelled": "Hiện không có quá trình khôi phục nào trên tài khoản này.",
     "noScript": "Trang này cần JavaScript để hoạt động.",
     "chooseMethodTitle": "Chọn cách đăng nhập",
-    "chooseMethodIntro": "Khóa truy cập giúp bạn đăng nhập bằng mở khóa khuôn mặt hoặc vân tay trên điện thoại này. Ứng dụng xác thực hiển thị một mã 6 chữ số mới sau mỗi 30 giây.",
+    "chooseMethodIntro": "Khóa truy cập xác nhận đó là bạn bằng mở khóa khuôn mặt hoặc vân tay trên điện thoại này. Ứng dụng xác thực hiển thị một mã 6 chữ số mới sau mỗi 30 giây.",
     "setUpPasskey": "Thiết lập khóa truy cập",
     "useAuthenticator": "Thay vào đó, dùng ứng dụng xác thực",
     "passkeyFailed": "Không thể thiết lập khóa truy cập. Hãy thử lại hoặc dùng ứng dụng xác thực.",

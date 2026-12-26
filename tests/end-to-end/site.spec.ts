@@ -870,6 +870,17 @@ test('joining with the mailed code and skipping the second step, then signing ba
   await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(await mailbox.anyMail()));
   await page.getByRole('button', { name: t('en', 'account.confirmCode') }).click();
   await expect(page.getByRole('status')).toHaveText(t('en', 'account.signUpConfirmed'));
+  // In each colour mode (global rule 2026-11-25): the second step's offer and its Skip button pass axe, contrast included.
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect
+      .soft(
+        violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
+        `axe, second step offered, ${scheme}`,
+      )
+      .toEqual([]);
+  }
   await page.getByRole('button', { name: t('en', 'account.skipSecondStep'), exact: true }).click();
 
   await page.waitForURL('**/account/');
