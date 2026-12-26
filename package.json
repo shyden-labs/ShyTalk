@@ -52,6 +52,9 @@
     "minimatch": "11.0.10",
     "miniflare": {
       "ws": "8.23.1"
+    },
+    "svgo": {
+      "css-select": "7.0.0"
     }
   },
   "dependencies": {
