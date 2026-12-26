@@ -10,35 +10,35 @@
       "kind": "drawn",
       "name": "support form in English",
       "path": "/support",
-      "selector": "shydesk-support form",
+      "selector": "shydesk-support[data-state=\"ready\"]",
       "filled": "[name=\"cf-turnstile-response\"]"
     },
     {
       "kind": "drawn",
       "name": "support form in Indonesian",
       "path": "/id/support",
-      "selector": "shydesk-support form",
+      "selector": "shydesk-support[data-state=\"ready\"]",
       "filled": "[name=\"cf-turnstile-response\"]"
     },
     {
       "kind": "drawn",
       "name": "support form in Thai",
       "path": "/th/support",
-      "selector": "shydesk-support form",
+      "selector": "shydesk-support[data-state=\"ready\"]",
       "filled": "[name=\"cf-turnstile-response\"]"
     },
     {
       "kind": "drawn",
       "name": "support form in Vietnamese",
       "path": "/vi/support",
-      "selector": "shydesk-support form",
+      "selector": "shydesk-support[data-state=\"ready\"]",
       "filled": "[name=\"cf-turnstile-response\"]"
     },
     {
       "kind": "drawn",
       "name": "support form in Chinese",
       "path": "/zh/support",
-      "selector": "shydesk-support form",
+      "selector": "shydesk-support[data-state=\"ready\"]",
       "filled": "[name=\"cf-turnstile-response\"]"
     }
   ]

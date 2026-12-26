@@ -16,6 +16,9 @@ const plan = (): Plan => {
 
 /** Turnstile's token field, filled once its check answers (non-prod ShyDesk uses the always-pass test key). */
 const TOKEN = '[name="cf-turnstile-response"]';
+/** ShyDesk's piece says its view drew in data-state, the same in every language; `form.panel` would not tell a drawn
+ * view from a refused one (shyden-labs/shydesk#339, its docs/embedding.md, "Testing the piece"). */
+const READY = 'shydesk-support[data-state="ready"]';
 
 describe("ShyTalk's after-deploy checks", () => {
   // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246); its
@@ -27,11 +30,11 @@ describe("ShyTalk's after-deploy checks", () => {
       { kind: 'signin', name: 'sign-in page', path: '/sign-in/', marker: '<h1>Sign in' },
       { kind: 'page', name: 'roadmap page', path: '/roadmap', marker: '<h1>The road to launch' },
       { kind: 'ready', name: 'support page’s ShyDesk piece', path: '/support', selector: 'shydesk-support[data-state="ready"]' },
-      { kind: 'drawn', name: 'support form in English', path: '/support', selector: 'shydesk-support form', filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Indonesian', path: '/id/support', selector: 'shydesk-support form', filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Thai', path: '/th/support', selector: 'shydesk-support form', filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Vietnamese', path: '/vi/support', selector: 'shydesk-support form', filled: TOKEN },
-      { kind: 'drawn', name: 'support form in Chinese', path: '/zh/support', selector: 'shydesk-support form', filled: TOKEN },
+      { kind: 'drawn', name: 'support form in English', path: '/support', selector: READY, filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Indonesian', path: '/id/support', selector: READY, filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Thai', path: '/th/support', selector: READY, filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Vietnamese', path: '/vi/support', selector: READY, filled: TOKEN },
+      { kind: 'drawn', name: 'support form in Chinese', path: '/zh/support', selector: READY, filled: TOKEN },
     ]);
   });
 
