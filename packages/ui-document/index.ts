@@ -71,7 +71,12 @@ const Schema = v.strictObject({
 });
 export type UiDocument = Omit<v.InferOutput<typeof Schema>, 'screens'> & { screens: Record<string, Screen> };
 
+/** Version 1 is refused, not converted: no released app reads it (shyden-labs/ShyTalk#432 AC3; Shyden 2026-12-27). */
+const isVersion1 = (input: unknown): boolean =>
+  typeof input === 'object' && input !== null && (input as { schemaVersion?: unknown }).schemaVersion === 1;
+
 export function validateUiDocument(input: unknown): { ok: true; doc: UiDocument } | { ok: false; errors: string[] } {
+  if (isVersion1(input)) return { ok: false, errors: ['schemaVersion 1 is no longer read: publish a version 2 document'] };
   const parsed = v.safeParse(Schema, input);
   if (!parsed.success) return { ok: false, errors: parsed.issues.map((issue) => `${v.getDotPath(issue) ?? '(root)'}: ${issue.message}`) };
   const doc = parsed.output as UiDocument;
