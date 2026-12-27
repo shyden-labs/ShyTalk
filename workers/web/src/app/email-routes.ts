@@ -43,6 +43,8 @@ export interface EmailEnv extends MailEnv, AuthEnv, SignUpsEnv {
   SIGN_IN_LIMIT: RateLimit;
   /** Sign-in tries per address: 60 a minute (shyden-labs/ShyTalk#400). */
   SIGN_IN_ADDRESS_LIMIT: RateLimit;
+  /** Code mails per address, whatever they are sent to: 30 a minute (shyden-labs/ShyTalk#718). */
+  CODE_MAIL_LIMIT: RateLimit;
 }
 
 /** The clock, the pause, the sender, the code and the token: `emailDeps` in production, stood in by the tests. */
@@ -156,10 +158,20 @@ function noAccountMail({ email, locale }: Start, origin: string): MailMessage {
 
 export async function handleEmailStart(request: Request, env: EmailEnv, deps: EmailDeps): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
-  if (!success) return json(429, { error: 'slow_down' });
+  const address = request.headers.get('cf-connecting-ip') ?? 'unknown';
+  // Every code mail, whatever its address, counts against the connection's 30 a minute, so one connection cannot
+  // flood the mail (shyden-labs/ShyTalk#718; Shyden 2026-12-27, "Per-account + 30/min cap").
+  if (!(await env.CODE_MAIL_LIMIT.limit({ key: address })).success) return json(429, { error: 'slow_down' });
   const body = await objectBody(request);
   const start = startFrom(body);
+  // A sign-in mails a code, so it counts as every sign-in does (#400): against the account on its connection and the
+  // connection alone, and a class or a family sharing one connection is not locked out. Every other start keeps the
+  // connection's 10 a minute.
+  const allowed =
+    start?.purpose === 'sign-in'
+      ? await signInAllowed(env, request, start.email)
+      : (await env.SIGN_IN_LIMIT.limit({ key: address })).success;
+  if (!allowed) return json(429, { error: 'slow_down' });
   if (body === null || start === null) return badRequest();
   // A closed sign-up is refused before anything is read or sent (shyden-labs/ShyTalk#314).
   if (start.purpose === 'sign-up' && !signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);

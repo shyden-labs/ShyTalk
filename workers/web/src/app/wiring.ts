@@ -13,14 +13,19 @@ import { passkeyHooks, type PreparedPasskeys } from './passkey-hooks.ts';
 import { useRecoveryCode } from './recovery-codes.ts';
 import { appSession, type AppSession } from './session.ts';
 import { setupIdentity, setupIdentityByHash, type SetupDeps, type SetupEnv } from './setup-identity.ts';
-import { signInAllowed, type SignInEnv } from './sign-in.ts';
+import { signInAllowed, type RateLimit, type SignInEnv } from './sign-in.ts';
 import { confirmTotp, setupTotp, signInTotp, totpGoesLive } from './totp.ts';
 import type { TotpRouteDeps } from './totp-routes.ts';
 import { firstStepDone, spendChallenge, takeChallenge } from './second-step.ts';
 import { newToken } from './email-code.ts';
 
 /** Everything sign-in needs from the Worker's environment, D1 included. */
-export type ReadyEnv = SignInEnv & SetupEnv & { DB: AuthDatabase };
+export type ReadyEnv = SignInEnv &
+  SetupEnv & {
+    DB: AuthDatabase;
+    /** Code mails per address, whatever they are sent to: 30 a minute (shyden-labs/ShyTalk#718). */
+    CODE_MAIL_LIMIT: RateLimit;
+  };
 
 /** Who-is-setting-up's clock and member ids, in production. */
 export const SETUP_DEPS: SetupDeps = { now: Date.now, newId: crypto.randomUUID.bind(crypto) };
