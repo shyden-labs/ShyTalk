@@ -4,6 +4,7 @@ import { createAuth, getAuth, type AuthDatabase, type AuthEnv, type ShyTalkAuth 
 import { END_SESSION_SQL, handleSignIn, handleSignOut, type SignInEnv } from '../../workers/web/src/app/sign-in.ts';
 import { appSession, signedOut } from '../../workers/web/src/app/session.ts';
 import { verifyIdToken } from '../../workers/web/src/auth/id-token.ts';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { APPLE_ID, APPLE_ISSUER, GOOGLE_IDS, GOOGLE_ISSUER, issuer, sha256Hex, type Claims, type Issuer } from '../support/id-tokens.ts';
 
 /**
@@ -41,6 +42,10 @@ interface World {
   setLimited(limited: boolean): void;
   /** Members a blocking ShyDesk punishment holds (shyden-labs/ShyTalk#310). */
   blocked: Set<string>;
+  /** The second steps every member holds, as the methods query counts them (shyden-labs/ShyTalk#677). */
+  setHeld(held: { passkeys: number; totps: number; codes: number }): void;
+  /** Challenges stored, as their INSERT statements. */
+  challenges: Bound[];
 }
 
 function world(): World {
@@ -49,6 +54,8 @@ function world(): World {
   let auditFails = false;
   let failingActions: string[] = [];
   let overLimit = false;
+  let held = { passkeys: 0, totps: 0, codes: 0 };
+  const challenges: Bound[] = [];
   const blocked = new Set<string>();
   const store: Record<string, Record<string, unknown>[]> = { user: [], session: [], account: [], verification: [] };
   const env: SignInEnv = {
@@ -57,6 +64,7 @@ function world(): World {
     BETTER_AUTH_SECRET: 'a-test-secret-that-is-long-enough-for-better-auth',
     GOOGLE_CLIENT_IDS: GOOGLE_IDS.join(','),
     APPLE_AUDIENCES: APPLE_ID,
+    SIGNUPS_OPEN: 'true',
     DB: {
       prepare: (sql: string) => ({ bind: (...values: unknown[]): Bound => ({ sql, values }) }),
       // Like D1, a batch lands whole or not at all: audit rows are kept, and a
@@ -65,6 +73,13 @@ function world(): World {
         if (auditFails) return Promise.reject(new Error('D1 is down'));
         if (statements.some((statement) => failingActions.includes(String(statement.values[2]))))
           return Promise.reject(new Error('D1 is down'));
+        // The methods query and a challenge are no audit rows: each is answered or kept apart (shyden-labs/ShyTalk#677).
+        if (statements.some((statement) => statement.sql.includes('FROM recovery_code')))
+          return Promise.resolve([{ results: [held], meta: { changes: 0 } }]);
+        if (statements.some((statement) => statement.sql.includes('INTO one_time_token'))) {
+          challenges.push(...statements);
+          return Promise.resolve([{ results: [], meta: { changes: 1 } }]);
+        }
         for (const statement of statements) {
           if (statement.sql === END_SESSION_SQL)
             store['session'] = (store['session'] ?? []).filter((row) => row['id'] !== statement.values[0]);
@@ -105,6 +120,10 @@ function world(): World {
     setLimited: (value) => {
       overLimit = value;
     },
+    setHeld: (value) => {
+      held = value;
+    },
+    challenges,
   };
 }
 
@@ -125,10 +144,14 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 
-const google = async (w: World, token: string): Promise<Response> =>
-  handleSignIn(post('sign-in/google', { idToken: token }), w.env, w.auth, 'google');
+/** A first sign-in makes a member only with the current terms (shyden-labs/ShyTalk#142): sent unless `extra` says otherwise. */
+const ACCEPTS = { terms: LEGAL_VERSION };
+const google = async (w: World, token: string, extra: Record<string, unknown> = ACCEPTS): Promise<Response> =>
+  handleSignIn(post('sign-in/google', { idToken: token, ...extra }), w.env, w.auth, 'google');
 const apple = async (w: World, token: string, nonce?: string): Promise<Response> =>
-  handleSignIn(post('sign-in/apple', { idToken: token, nonce }), w.env, w.auth, 'apple');
+  handleSignIn(post('sign-in/apple', { idToken: token, nonce, ...ACCEPTS }), w.env, w.auth, 'apple');
+/** The statements that kept a terms acceptance. */
+const acceptances = (w: World): Bound[] => w.audits.filter(({ sql }) => sql.startsWith('INSERT INTO terms_acceptance'));
 
 /**
  * Each account row as provider, account id and the provider tokens it keeps (shyden-labs/ShyTalk#196): ShyTalk verifies the
@@ -231,15 +254,18 @@ describe('POST /api/app/sign-in/google', () => {
 
   it('writes one audit row naming the user and provider, never the token', async () => {
     const body = (await (await google(w, await idToken())).json()) as { token: string; userId: string };
-    expect(w.audits).toHaveLength(1);
-    const row = nth(w.audits, 0);
+    // A first sign-in also keeps the terms the member accepted (#142): one acceptance and its terms.accept row.
+    const started = w.audits.filter(({ values }) => values[2] === 'session.start');
+    expect(started).toHaveLength(1);
+    const row = nth(started, 0);
     expect(row.sql).toMatch(/^INSERT INTO audit /);
     expect(row.values.slice(1)).toEqual([`user:${body.userId}`, 'session.start', `user:${body.userId}`, '{"provider":"google"}', 'dev']);
     expect(JSON.stringify(row.values)).not.toContain(body.token);
   });
 
   it('a failing audit write leaves no session and answers 500', async () => {
-    w.setAuditFails(true);
+    // The session.start row alone fails: a new member's acceptance failing is its own test (#142).
+    w.setAuditFailsOn(['session.start']);
     const response = await google(w, await idToken());
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'sign_in_failed' });
@@ -346,12 +372,122 @@ describe('POST /api/app/sign-in/google', () => {
     expect((await google(w, await idToken())).status).toBe(200);
   });
 
+  // The second step (shyden-labs/ShyTalk#677 AC1, AC2): Better Auth's session is deleted before the challenge is answered.
+  it('a member holding an authenticator gets a challenge and no session, and writes no session.start row', async () => {
+    const { userId } = (await (await google(w, await idToken())).json()) as { userId: string };
+    w.store['session'] = [];
+    w.setHeld({ passkeys: 0, totps: 1, codes: 10 });
+    const asked = await google(w, await idToken());
+    expect(asked.status).toBe(200);
+    const body = (await asked.json()) as { secondStep: { challenge: string; methods: string[] } };
+    expect(Object.keys(body)).toEqual(['secondStep']);
+    expect(body.secondStep.methods).toEqual(['totp', 'recovery-code']);
+    expect(body.secondStep.challenge).toMatch(/.{20,}/);
+    expect(w.store['session']).toHaveLength(0);
+    expect(w.audits.filter((row) => row.values.includes('session.start'))).toHaveLength(1);
+    expect(w.challenges.map((statement) => statement.values.slice(1, 4))).toEqual([['second-step', userId, 'ana@example.test']]);
+  });
+
+  it('a member holding a second step whom a ShyDesk punishment blocks still gets 403 member_blocked and no challenge', async () => {
+    const { userId } = (await (await google(w, await idToken())).json()) as { userId: string };
+    w.blocked.add(userId);
+    w.setHeld({ passkeys: 1, totps: 0, codes: 10 });
+    const refused = await google(w, await idToken());
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'member_blocked' });
+    expect(w.challenges).toHaveLength(0);
+  });
+
   it('answers 503 when no Google client IDs are configured, creating nothing', async () => {
     w.env.GOOGLE_CLIENT_IDS = ' , ';
     const response = await google(w, await idToken());
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'sign_in_unavailable' });
     expect(w.store['session']).toHaveLength(0);
+  });
+});
+
+/**
+ * Google and Apple sign-up accept the terms too (shyden-labs/ShyTalk#142 AC1, found by the security review of e0219fa):
+ * Better Auth's implicit sign-up is off, so an unknown identity becomes a member only when the request names the
+ * current terms while sign-ups are open, and the acceptance is kept with the member, as with an emailed code.
+ */
+describe('a first Google or Apple sign-in accepts the terms', () => {
+  let w: World;
+  beforeEach(() => {
+    w = world();
+  });
+
+  it('without terms makes no member and answers 401 no_account, so the app can show the notice', async () => {
+    const response = await google(w, await idToken(), {});
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'no_account' });
+    expect(rows(w, 'user')).toHaveLength(0);
+    expect(rows(w, 'session')).toHaveLength(0);
+  });
+
+  it('naming other terms answers 409 terms_changed, making no member', async () => {
+    const response = await google(w, await idToken(), { terms: '2026-11-23' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'terms_changed' });
+    expect(rows(w, 'user')).toHaveLength(0);
+  });
+
+  it.each([
+    ['a number', { terms: 20261227 }],
+    ['an empty string', { terms: '' }],
+    ['an unknown language', { terms: LEGAL_VERSION, locale: 'fr' }],
+  ])('answers 400 to terms or a language that is %s', async (_name, extra) => {
+    expect((await google(w, await idToken(), extra)).status).toBe(400);
+    expect(rows(w, 'user')).toHaveLength(0);
+  });
+
+  it('with the current terms while sign-ups are closed answers 403 sign_ups_closed, making no member', async () => {
+    w.env.SIGNUPS_OPEN = 'false';
+    const response = await google(w, await idToken());
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'sign_ups_closed' });
+    expect(rows(w, 'user')).toHaveLength(0);
+  });
+
+  it("with the current terms makes the member and keeps the acceptance, with the page's language", async () => {
+    const before = Date.now();
+    const response = await google(w, await idToken(), { terms: LEGAL_VERSION, locale: 'id' });
+    expect(response.status).toBe(200);
+    const { userId } = (await response.json()) as { userId: string };
+    const [kept] = acceptances(w);
+    expect(kept?.values.slice(0, 3)).toEqual([userId, LEGAL_VERSION, 'id']);
+    expect(Number(kept?.values[3])).toBeGreaterThanOrEqual(before);
+    expect(w.audits.some(({ values }) => values.includes('terms.accept'))).toBe(true);
+  });
+
+  it('keeps one acceptance when the member signs in again, with terms or without', async () => {
+    await google(w, await idToken());
+    expect((await google(w, await idToken())).status).toBe(200);
+    expect((await google(w, await idToken(), {})).status).toBe(200);
+    expect(acceptances(w)).toHaveLength(1);
+  });
+
+  it('lets a member in while sign-ups are closed, with terms or without', async () => {
+    await google(w, await idToken());
+    w.env.SIGNUPS_OPEN = 'false';
+    expect((await google(w, await idToken())).status).toBe(200);
+    expect((await google(w, await idToken(), {})).status).toBe(200);
+  });
+
+  it('removes the new member and its session when the acceptance cannot be kept, answering 500', async () => {
+    w.setAuditFailsOn(['terms.accept']);
+    const response = await google(w, await idToken());
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'sign_in_failed' });
+    expect(rows(w, 'user')).toHaveLength(0);
+    expect(rows(w, 'session')).toHaveLength(0);
+  });
+
+  it('turns off Better Auth implicit sign-up for both providers', () => {
+    const providers = w.auth.options.socialProviders as Record<string, { disableImplicitSignUp?: boolean } | undefined>;
+    expect(providers['google']?.disableImplicitSignUp).toBe(true);
+    expect(providers['apple']?.disableImplicitSignUp).toBe(true);
   });
 });
 
@@ -365,7 +501,7 @@ describe('POST /api/app/sign-in/apple', () => {
     const response = await apple(w, await appleToken('n-1'), 'n-1');
     expect(response.status).toBe(200);
     expect(w.store['session']).toHaveLength(1);
-    expect(nth(w.audits, 0).values[4]).toBe('{"provider":"apple"}');
+    expect(w.audits.find(({ values }) => values[2] === 'session.start')?.values[4]).toBe('{"provider":"apple"}');
   });
 
   it('a nonce whose hash does not match answers 401', async () => {

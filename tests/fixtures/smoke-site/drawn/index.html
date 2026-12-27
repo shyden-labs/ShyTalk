@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The support pages' rule for styles (shyden-labs/ShyTalk#329): no inline style, so a piece that sets one fires
+         a securitypolicyviolation, which the drawn check names (shyden-labs/ShyTalk#700). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; style-src 'self'"
+    />
+    <title>Smoke rehearsal: a drawn piece</title>
+  </head>
+  <body>
+    <h1>A drawn piece</h1>
+    <smoke-form></smoke-form>
+    <script src="piece.js"></script>
+  </body>
+</html>

@@ -12,8 +12,9 @@ import type { ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { startSession } from './code-sign-in.ts';
 import { replaceRecoveryCodes, type CodeSignInEnv } from './recovery-codes.ts';
-import type { SetupIdentity } from './setup-identity.ts';
+import type { SetupIdentity, TermsAccepted } from './setup-identity.ts';
 import type { SignInEnv } from './sign-in.ts';
+import { termsStatements } from './terms.ts';
 
 export type MethodKind = 'passkey' | 'totp';
 
@@ -26,7 +27,8 @@ export interface Finished {
 }
 
 const CREATE_USER_SQL = 'INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)';
-const SPEND_TOKEN_SQL = 'UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL';
+const SPEND_TOKEN_SQL =
+  "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL";
 const COMPLETE_RECOVERY_SQL = "UPDATE account_recovery SET state = 'completed', ended_at = ? WHERE id = ? AND state = 'pending'";
 const END_SESSIONS_SQL = 'DELETE FROM session WHERE "userId" = ?';
 /** One `session.end` row per session a recovery ends, naming the session, never its token (shyden-labs/ShyTalk#177). */
@@ -58,22 +60,14 @@ export async function prepareSetup(
   const { DB } = env;
   const { userId } = identity;
   const actor = `user:${userId}`;
-  const at = new Date(now).toISOString();
   const statements: unknown[] = [];
 
   // The token is spent first, alone: only the request that spends it goes on. A cancelled recovery's tokens are spent by
   // the cancel (./recovery.ts), so a recovery cancelled after its identity was read stops here.
-  if (identity.kind !== 'session') {
-    const [spent] = (await DB.batch([DB.prepare(SPEND_TOKEN_SQL).bind(now, identity.tokenHash)])) as { meta: { changes: number } }[];
-    if (spent?.meta.changes !== 1) return json(401, { error: 'sign_in_refused' });
-  }
+  if (identity.kind !== 'session' && !(await spendSetupToken(env, identity.tokenHash, now))) return json(401, { error: 'sign_in_refused' });
 
   if (identity.kind === 'sign-up') {
-    statements.push(
-      // No name until the member chooses one: the address's local part often holds a real name.
-      DB.prepare(CREATE_USER_SQL).bind(userId, '', identity.email, at, at),
-      audit(env, { actor, action: 'user.create', subject: actor, detail: { via: 'email' } }),
-    );
+    statements.push(...memberStatements(env, identity, now));
   } else if (identity.kind === 'recovery') {
     // A recovery is for a member who lost every way in, so the old passkeys and authenticator (on lost or stolen devices)
     // go; the method being set up stays, and so do Google and Apple links.
@@ -104,6 +98,32 @@ export async function prepareSetup(
     return json(500, { error: 'setup_failed' });
   }
   return { userId, ...(recoveryCodes === undefined ? {} : { recoveryCodes }) };
+}
+
+/** Spends a sign-up or recovery token; true only for the one request that did, which alone goes on. */
+export async function spendSetupToken(env: SignInEnv, hash: string, now: number): Promise<boolean> {
+  const { DB } = env;
+  const [spent] = (await DB.batch([DB.prepare(SPEND_TOKEN_SQL).bind(now, hash)])) as { meta: { changes: number } }[];
+  return spent?.meta.changes === 1;
+}
+
+/** What makes a sign-up's member: the user row and its audit row. */
+export function memberStatements(
+  env: SignInEnv,
+  identity: { userId: string; email: string; terms: TermsAccepted },
+  now: number,
+): unknown[] {
+  const { DB } = env;
+  const { userId, email, terms } = identity;
+  const actor = `user:${userId}`;
+  const at = new Date(now).toISOString();
+  return [
+    // No name until the member chooses one: the address's local part often holds a real name.
+    DB.prepare(CREATE_USER_SQL).bind(userId, '', email, at, at),
+    audit(env, { actor, action: 'user.create', subject: actor, detail: { via: 'email' } }),
+    // The proof of the terms the member accepted (shyden-labs/ShyTalk#142), kept with the member.
+    ...termsStatements(env, userId, terms),
+  ];
 }
 
 /** Finishes setting up `method` for `identity`, with a session for a sign-up or a recovery; 401 or 500 when refused. */
