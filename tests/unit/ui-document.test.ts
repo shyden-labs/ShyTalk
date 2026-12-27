@@ -69,6 +69,13 @@ describe('the UI document: shape (AC1)', () => {
     expect(errors({ ...manifest(), extra: 1 })).toEqual(['extra: Invalid key: Expected never but received "extra"']);
   });
 
+  // Shyden 2026-12-27 (shyden-labs/ShyTalk#432 AC3): "(b) Refuse v1, reword AC3". The real version 1 document develop
+  // served (tests/fixtures/ui-v1.json) is refused with one plain reason, not a list of type errors.
+  it('refuses a real version 1 document with one plain reason naming its version', () => {
+    const v1: unknown = JSON.parse(readFileSync('tests/fixtures/ui-v1.json', 'utf8'));
+    expect(errors(v1)).toEqual(['schemaVersion 1 is no longer read: publish a version 2 document']);
+  });
+
   it('refuses a schema version newer than 2', () => {
     expect(errors({ ...manifest(), schemaVersion: 3 })).toEqual(['schemaVersion: Invalid type: Expected 2 but received 3']);
   });
