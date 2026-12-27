@@ -86,6 +86,32 @@ describe('judge', () => {
       judge(REQUIRED, [...GREEN_RUNS, check(8, 'gate', null, 'in_progress'), check(6, 'deploy-prod', 'failure')], GREEN_STATUSES),
     ).toEqual([]);
   });
+
+  // shyden-labs/ShyTalk#682 (Shyden 2026-12-26, "Ignore in both"): Dependabot's updater job runs on the
+  // branch it updates, so a failed update (domutils, run 51498241489) sat red on develop's tip and failed
+  // every rehearsal, the fix's own included. It is not a check of the commit; the Audit step in the
+  // required build-and-test still refuses a vulnerable release.
+  it("ignores Dependabot's updater runs, failed or running, which check no commit", () => {
+    expect(
+      judge(REQUIRED, [...GREEN_RUNS, check(7, 'Dependabot', 'failure'), check(5, 'Dependabot', null, 'in_progress')], GREEN_STATUSES),
+    ).toEqual([]);
+  });
+
+  it('still names a red required check beside an ignored Dependabot run', () => {
+    expect(
+      judge(
+        REQUIRED,
+        [check(1, 'build-and-test', 'failure'), check(2, 'e2e-test', 'success'), check(7, 'Dependabot', 'failure')],
+        GREEN_STATUSES,
+      ),
+    ).toEqual(['build-and-test is failure']);
+  });
+
+  it('judges a check named Dependabot that the release requires', () => {
+    expect(judge([...REQUIRED, 'Dependabot'], [...GREEN_RUNS, check(7, 'Dependabot', 'failure')], GREEN_STATUSES)).toEqual([
+      'Dependabot is failure',
+    ]);
+  });
 });
 
 const UNREADABLE =
@@ -198,6 +224,12 @@ describe('main', () => {
     expect(lines).toEqual([
       `::error title=Not from main::v1.2.0 is on ${SHA.slice(0, 7)}, which origin/main does not hold: a release tags a commit on main`,
     ]);
+  });
+
+  it('passes a real release whose commit carries only a failed Dependabot updater run besides green checks (shyden-labs/ShyTalk#682)', async () => {
+    const { d, lines } = deps({ runs: [...GREEN_RUNS, check(7, 'Dependabot', 'failure')] });
+    expect(await main(['v1.2.0'], ENV, d)).toBe(0);
+    expect(lines).toEqual([`Every check on v1.2.0 (${SHA.slice(0, 7)}) is green: build-and-test, e2e-test, devices`]);
   });
 
   it('fails naming each missing or red check, before any approval is asked', async () => {

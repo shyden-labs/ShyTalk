@@ -237,7 +237,10 @@ jobs:
       rehearsal: ${{ github.event_name == 'pull_request' }}
       # The DEV address sits behind a DEV door; the rehearsal's fixture site does not (shyden-labs/repo-template#247).
       dev-door: ${{ github.event_name != 'pull_request' }}
-    # Only the two secrets the DEV pass needs, never `inherit` (smoke.yml says why they must be passed).
+    # Only the two secrets the DEV pass needs and ShyDesk's two fixture tokens, never `inherit` (smoke.yml says why they
+    # must be passed).
     secrets:
       DEV_ACCESS_CLIENT_ID: ${{ secrets.DEV_ACCESS_CLIENT_ID }}
       DEV_ACCESS_CLIENT_SECRET: ${{ secrets.DEV_ACCESS_CLIENT_SECRET }}
+      SHYDESK_SMOKE_TICKET_TOKEN: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}
+      SHYDESK_SMOKE_APPEAL_TOKEN: ${{ secrets.SHYDESK_SMOKE_APPEAL_TOKEN }}

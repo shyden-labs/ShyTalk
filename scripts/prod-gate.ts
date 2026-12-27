@@ -58,6 +58,13 @@ const STILL_COMING = /is (missing|queued|in_progress|requested|waiting|pending)$
 
 /** deploy-prod.yml's own jobs. */
 const OWN_JOBS = new Set(['gate', 'deploy-prod']);
+/**
+ * Dependabot's updater job (shyden-labs/ShyTalk#682, Shyden 2026-12-26: ignored in rehearsal and release). It
+ * runs on the branch it updates and checks no commit: a failed update (run 51498241489) sat red on develop's
+ * tip and failed every rehearsal, its own fix's included. The Audit step in the required build-and-test
+ * still refuses a vulnerable release. A release that names it in release-checks.json still has it judged.
+ */
+const UPDATER_JOB = 'Dependabot';
 /** Conclusions a check other than a required one may end with. */
 const NOT_RED = new Set(['success', 'skipped', 'neutral']);
 
@@ -76,7 +83,7 @@ const stateOfRun = (run: CheckRun): string => (run.status === 'completed' ? Stri
 /** Each reason the tag may not go live, or none. */
 export function judge(required: string[], runs: CheckRun[], statuses: CommitStatus[]): string[] {
   const checks = newestOf(
-    runs.filter((run) => !OWN_JOBS.has(run.name)),
+    runs.filter((run) => !OWN_JOBS.has(run.name) && (run.name !== UPDATER_JOB || required.includes(run.name))),
     (run) => run.name,
   );
   const posted = newestOf(statuses, (status) => status.context);

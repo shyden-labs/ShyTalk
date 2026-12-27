@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { AUDIT_IF_CHANGED_SQL } from '../../workers/web/src/audit.ts';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
@@ -14,6 +15,8 @@ import type { SignInEnv } from '../../workers/web/src/app/sign-in.ts';
  */
 
 const NOW = 1_800_000_000_000;
+/** The terms the sign-up accepted on the Indonesian page two seconds before (shyden-labs/ShyTalk#142). */
+const TERMS = { version: LEGAL_VERSION, locale: 'id', at: NOW - 2_000 } as const;
 
 interface Bound {
   sql: string;
@@ -66,17 +69,25 @@ describe('finishSetup: a sign-up', () => {
     const answer = await finishSetup(
       w.env,
       w.auth,
-      { kind: 'sign-up', userId: 'u-new', email: 'new.person@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'new.person@example.test', tokenHash: 'th', terms: TERMS },
       'totp',
       NOW,
     );
     if (answer instanceof Response) throw new Error(`refused ${String(answer.status)}`);
     const [guard, made] = w.batches;
-    expect(guard).toEqual([{ sql: 'UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', values: [NOW, 'th'] }]);
+    expect(guard).toEqual([
+      {
+        sql: "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL",
+        values: [NOW, 'th'],
+      },
+    ]);
     const created = made?.find(({ sql }) => sql.startsWith('INSERT INTO "user"'));
     // No name until the member chooses one: the address's local part often holds a real name.
     expect(created?.values).toEqual(['u-new', '', 'new.person@example.test', new Date(NOW).toISOString(), new Date(NOW).toISOString()]);
-    expect(actions(made ?? [])).toEqual(['user.create', 'method.add', 'recovery_codes.new']);
+    // The member's acceptance is kept with the member, in the same batch (#142 AC3).
+    const accepted = made?.find(({ sql }) => sql.startsWith('INSERT INTO terms_acceptance'));
+    expect(accepted?.values).toEqual(['u-new', LEGAL_VERSION, 'id', NOW - 2_000]);
+    expect(actions(made ?? [])).toEqual(['user.create', 'terms.accept', 'method.add', 'recovery_codes.new']);
     expect(answer.recoveryCodes).toHaveLength(10);
     expect(answer.userId).toBe('u-new');
     expect(typeof answer.token).toBe('string');
@@ -98,7 +109,9 @@ describe('finishSetup: a recovery', () => {
     const answer = await finishSetup(w.env, w.auth, { kind: 'recovery', userId: 'u-1', recoveryId: 3, tokenHash: 'th' }, 'passkey', NOW);
     if (answer instanceof Response) throw new Error(`refused ${String(answer.status)}`);
     const [guard, made = []] = w.batches;
-    expect(guard?.map(({ sql }) => sql)).toEqual(['UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND used_at IS NULL']);
+    expect(guard?.map(({ sql }) => sql)).toEqual([
+      "UPDATE one_time_token SET used_at = ? WHERE token_hash = ? AND purpose IN ('sign-up', 'recovery') AND used_at IS NULL",
+    ]);
     const completed = made.findIndex(({ sql }) => sql.startsWith("UPDATE account_recovery SET state = 'completed'"));
     expect(made[completed]?.values).toEqual([NOW, 3]);
     expect(made[completed + 1]?.sql).toBe(AUDIT_IF_CHANGED_SQL);
@@ -113,7 +126,7 @@ describe('finishSetup: a recovery', () => {
 
 describe('finishSetup: the token is spent first', () => {
   it.each([
-    ['a sign-up', { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' }],
+    ['a sign-up', { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS }],
     ['a recovery (cancelled meanwhile: a cancel spends its tokens)', { kind: 'recovery', userId: 'u-1', recoveryId: 3, tokenHash: 'th' }],
   ] as const)('refuses %s with 401 and writes nothing more when the token was already spent', async (_name, identity) => {
     const w = world({ tokenSpent: 0 });
@@ -139,7 +152,7 @@ describe('finishSetup: a recovery audits each session it ends (shyden-labs/ShyTa
 
   it('writes no session.end row for a sign-up or a signed-in member adding a method', async () => {
     for (const identity of [
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       { kind: 'session', userId: 'u-1' },
     ] as const) {
       const w = world({ codesHeld: 1 });
@@ -221,7 +234,7 @@ describe('finishSetup: failures', () => {
     const answer = await finishSetup(
       w.env,
       w.auth,
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       'totp',
       NOW,
     );
@@ -234,7 +247,7 @@ describe('finishSetup: failures', () => {
     const answer = await finishSetup(
       w.env,
       w.auth,
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       'totp',
       NOW,
     );
@@ -248,7 +261,7 @@ describe('prepareSetup: everything but the session, for the passkey path', () =>
     const w = world();
     const prepared = await prepareSetup(
       w.env,
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       'passkey',
       NOW,
     );
@@ -264,7 +277,7 @@ describe('prepareSetup: everything but the session, for the passkey path', () =>
     const w = world({ tokenSpent: 0 });
     const prepared = await prepareSetup(
       w.env,
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       'passkey',
       NOW,
     );
@@ -276,14 +289,21 @@ describe('finishSetup: the statements of the method itself', () => {
   it('writes them in the main batch, after the token is spent, and not at all when it was spent already', async () => {
     const live = { sql: 'MAKE THE METHOD LIVE', values: [] };
     const w = world();
-    await finishSetup(w.env, w.auth, { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' }, 'totp', NOW, [live]);
+    await finishSetup(
+      w.env,
+      w.auth,
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
+      'totp',
+      NOW,
+      [live],
+    );
     expect(w.batches[0]).not.toContainEqual(live);
     expect(w.batches[1]).toContainEqual(live);
     const refused = world({ tokenSpent: 0 });
     await finishSetup(
       refused.env,
       refused.auth,
-      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th' },
+      { kind: 'sign-up', userId: 'u-new', email: 'n@example.test', tokenHash: 'th', terms: TERMS },
       'totp',
       NOW,
       [live],

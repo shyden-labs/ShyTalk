@@ -64,13 +64,21 @@
 | email.codeLife | The code works once, for 10 minutes. | 此验证码只能使用一次，有效期 10 分钟。 | This verification code can only be used once and is valid for 10 minutes. |
 | email.ignore | If this was not you, ignore this email. Nothing changes without the code. | 如果这不是您本人操作，请忽略此邮件。没有验证码，什么都不会改变。 | If this was not initiated by you, please ignore this email. Without a verification code, nothing will change. |
 | email.existsSubject | Your ShyTalk account | 您的 ShyTalk 账户 | Your ShyTalk account |
-| email.existsBody | Someone asked to join ShyTalk with this email address, which already has an account. Sign in with a passkey, an authenticator app, Google or Apple. | 有人请求使用此电子邮件地址加入 ShyTalk，但该地址已有账户。请使用通行密钥、身份验证器应用、Google 或 Apple 登录。 | Someone has requested to join ShyTalk using this email address, but an account already exists at that address. Please sign in using a passkey, authenticator app, Google, or Apple. |
+| email.existsBody | Someone asked to join ShyTalk with this email address, which already has an account. Sign in with Google, Apple or a code sent to this address. | 有人请求使用此电子邮件地址加入 ShyTalk，但该地址已有账户。请使用 Google、Apple 或发送到此地址的验证码登录。 | Someone has requested to join ShyTalk using this email address, but the address already has an account. Please log in using Google, Apple, or the verification code sent to this address. |
 | email.existsRecover | If every way to sign in is lost, recover the account here: | 如果所有登录方式都已丢失，请在此恢复账户： | If all login methods have been lost, please restore your account here: |
 | email.recoveryStartedSubject | Your ShyTalk account is being recovered | 您的 ShyTalk 账户正在恢复中 | Your ShyTalk account is being restored. |
 | email.recoveryStartedBody | A recovery of your ShyTalk account has started. From {completesAt}, a new way to sign in can be added, and every other device will be signed out. | 您的 ShyTalk 账户恢复已经开始。从 {completesAt} 起，可以添加新的登录方式，其他所有设备都将退出登录。 | Your ShyTalk account recovery has begun. Starting from {completesAt} , you can add new login methods, and all other devices will be logged out. |
 | email.recoveryCancel | If this was not you, cancel the recovery now: | 如果这不是您本人操作，请立即取消恢复： | If this was not done by you, please cancel the restore immediately: |
+| email.signInIntro | Use this code to sign in to ShyTalk: | 使用此验证码登录 ShyTalk： | Log in to ShyTalk using this verification code: |
+| email.noAccountSubject | Your ShyTalk sign-in | 您的 ShyTalk 登录请求 | Your ShyTalk login request |
+| email.noAccountBody | Someone asked to sign in to ShyTalk with this email address, which has no account. To join, sign up here: | 有人请求使用此电子邮件地址登录 ShyTalk，但该地址还没有账户。如需加入，请在此注册： | Someone has requested to log in to ShyTalk using this email address, but there is no account available at that address. To join, please register here: |
 | account.signUpTitle | Join ShyTalk | 加入 ShyTalk | Join ShyTalk |
 | account.signUpIntro | Enter your email address. A 6-digit code is sent to it, to confirm the address is yours. | 请输入您的电子邮件地址。系统会向该地址发送一个 6 位数验证码，以确认该地址属于您。 | Please enter your email address. A 6-digit verification code will be sent to that address to confirm that it belongs to you. |
+| account.signUpNotice | Your account keeps your email address, the ways you sign in and a record of what is done with it, so you can sign in and the account stays safe. | 您的账户会保存您的电子邮件地址、您的登录方式，以及对该账户所做操作的记录，以便您登录并确保账户安全。 | Your account will save your email address, your login method, and a record of the actions taken on that account so that you can log in and ensure account security. |
+| account.termsAgree | Accept the {terms} and confirm the {privacy} has been read. | 接受{terms}，并确认已阅读{privacy}。 | Accept {terms} and confirm that you have read {privacy} . |
+| account.termsLink | Terms of use | 使用条款 | terms of use |
+| account.privacyLink | Privacy policy | 隐私政策 | Privacy Policy |
+| account.termsChanged | The terms changed since this page opened. Reload the page to read them, then try again. | 自本页面打开以来，条款已更改。请重新加载页面阅读条款，然后重试。 | The terms have changed since this page was opened. Please reload the page to read the terms and try again. |
 | account.recoverTitle | Recover your account | 恢复您的账户 | Restore your account |
 | account.recoverIntro | If every way to sign in is lost, a code sent to your email address starts a recovery. A new way to sign in can be added 24 hours later, and the recovery can be cancelled until then. | 如果所有登录方式都已丢失，发送到您电子邮件地址的验证码将开始恢复。24 小时后可以添加新的登录方式，在此之前可以取消恢复。 | If all login methods have been lost, the verification code sent to your email address will begin the recovery process. New login methods can be added after 24 hours; you can cancel the recovery process before then. |
 | account.emailLabel | Email address | 电子邮件地址 | email address |
@@ -92,7 +100,7 @@
 | account.cancelled | Nothing is being recovered on this account now. | 此账户目前没有正在进行的恢复。 | There is currently no ongoing recovery process for this account. |
 | account.noScript | This page needs JavaScript to work. | 此页面需要 JavaScript 才能正常使用。 | This page requires JavaScript to function properly. |
 | account.chooseMethodTitle | Choose how to sign in | 选择登录方式 | Choose login method |
-| account.chooseMethodIntro | A passkey signs you in with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds. | 通行密钥让您用这部手机的面容或指纹解锁登录。身份验证器应用每 30 秒显示一个新的 6 位数验证码。 | The access key allows you to unlock and log in using your phone's face or fingerprint. The authenticator app displays a new 6-digit verification code every 30 seconds. |
+| account.chooseMethodIntro | A passkey confirms it is you with this phone's face or fingerprint unlock. An authenticator app shows a new 6-digit code every 30 seconds. | 通行密钥通过这部手机的面容或指纹解锁确认是您本人。身份验证器应用每 30 秒显示一个新的 6 位数验证码。 | The access key verifies your identity by unlocking the phone using your face or fingerprint. The authenticator app displays a new 6-digit verification code every 30 seconds. |
 | account.setUpPasskey | Set up a passkey | 设置通行密钥 | Set access key |
 | account.useAuthenticator | Use an authenticator app instead | 改用身份验证器应用 | Switch to authenticator application |
 | account.passkeyFailed | The passkey could not be set up. Try again, or use an authenticator app. | 无法设置通行密钥。请重试，或使用身份验证器应用。 | Unable to set a pass key. Please try again, or use the authenticator application. |
@@ -130,6 +138,11 @@
 | account.signInRefused | That did not work. Check the address and the code, and try again. | 未成功。请检查地址和验证码，然后重试。 | Unsuccessful. Please check your address and verification code, then try again. |
 | account.memberBlocked | A moderation decision has blocked this account, so it cannot sign in. | 此账号因管理员的审核决定已被停用，因此无法登录。 | This account has been suspended due to the administrator's review decision, and therefore you cannot log in. |
 | account.codesLeftAfterSignIn | Signed in. Recovery codes left: {count}. | 已登录。剩余恢复码：{count}。 | Logged in. Remaining recovery codes: {count} . |
+| account.signInWithCode | Sign in with this code | 使用此验证码登录 | Log in using this verification code |
+| account.secondStepTitle | One more step | 还差一步 | One step away |
+| account.secondStepIntro | This account has a second step. Finish signing in with one of these. | 此账户设有第二步验证。请使用以下任一方式完成登录。 | This account requires a second step of verification. Please log in using one of the following methods. |
+| account.skipSecondStep | Skip for now | 暂时跳过 | Skip for now |
+| account.secondStepOffer | Add a passkey or an authenticator app as a second step, so a code alone cannot open this account. You can add one later on the account page. | 添加通行密钥或身份验证器应用作为第二步验证，这样仅凭验证码无法打开此账户。您也可以稍后在账户页面添加。 | Add a passkey or authenticator app as a second verification step so that the account cannot be opened with a verification code alone. You can also add it later on the account page. |
 | holding.building | The ShyTalk app is being built now. | ShyTalk 应用正在开发中。 | The ShyTalk app is under development. |
 | holding.comingSoon | Coming soon | 即将推出 | coming soon |
 | holding.roadmapInvite | Follow ShyTalk's road to launch, kept up to date as the work moves on. | 关注 ShyTalk 的通往发布之路，随着工作进展持续更新。 | Follow ShyTalk's journey to launch and stay updated as the project progresses. |

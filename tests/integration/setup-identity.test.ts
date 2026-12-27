@@ -23,8 +23,11 @@ afterAll(async () => {
 
 describe('setupIdentity on D1', () => {
   it('names one member when one sign-up token is used twice at once', async () => {
-    await local.DB.prepare("INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at) VALUES (?, 'sign-up', NULL, ?, ?)")
-      .bind(await tokenHash('two-tabs'), 'two-tabs@example.test', Date.now() + 600_000)
+    // A sign-up token carries the terms its code held (shyden-labs/ShyTalk#142).
+    await local.DB.prepare(
+      "INSERT INTO one_time_token (token_hash, purpose, user_id, email, expires_at, terms_version, terms_locale, terms_at) VALUES (?, 'sign-up', NULL, ?, ?, '2026-12-27', 'en', ?)",
+    )
+      .bind(await tokenHash('two-tabs'), 'two-tabs@example.test', Date.now() + 600_000, Date.now())
       .run();
     let made = 0;
     const deps = { now: Date.now, newId: () => `u-tab-${String((made += 1))}` };
