@@ -3,6 +3,7 @@ import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import type { MailMessage } from '../../packages/mail/index.ts';
 import { addressHash, newToken } from '../../workers/web/src/app/email-code.ts';
 import { handleEmailStart, handleEmailVerify, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
+import { waitForOneWindow } from '../support/rate-window.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
@@ -174,11 +175,15 @@ describe('POST /api/app/email/start on the real limits', () => {
       headers: { 'content-type': 'application/json', 'cf-connecting-ip': connection },
       body: JSON.stringify({ email, purpose: 'sign-in' }),
     });
+  // The local limiter's windows follow the wall clock (shyden-labs/ShyTalk#720): each run starts where at least 5 s of
+  // its minute is left, against runs measured at under 1 s on CI, so all its starts are counted in one window.
+  const inOneWindow = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, waitForOneWindow(Date.now(), 60_000, 5_000)));
 
   it('mails a sign-in code to each of twelve members signing in from one connection within a minute', async () => {
     const emails = Array.from({ length: 12 }, (_, i) => `class-${i}@example.test`);
     for (const [i, email] of emails.entries()) await member(`class-${i}`, email);
     const before = mails.length;
+    await inOneWindow();
     const statuses: number[] = [];
     for (const email of emails) statuses.push((await handleEmailStart(from('198.51.100.12', email), limited(), deps)).status);
     expect(statuses).toEqual(Array.from({ length: 12 }, () => 202));
@@ -187,6 +192,7 @@ describe('POST /api/app/email/start on the real limits', () => {
 
   it('mails at most 30 codes a minute for one connection, whatever the addresses, and refuses the 31st with 429', async () => {
     const before = mails.length;
+    await inOneWindow();
     const statuses: number[] = [];
     for (let i = 0; i < 31; i += 1)
       statuses.push((await handleEmailStart(from('198.51.100.31', `flood-${i}@example.test`), limited(), deps)).status);
