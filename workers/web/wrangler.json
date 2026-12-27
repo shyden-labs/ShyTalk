@@ -66,7 +66,8 @@
             "limit": 60,
             "period": 60
           }
-        }
+        },
+        { "name": "CODE_MAIL_LIMIT", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
       ],
       "durable_objects": {
         "bindings": [
@@ -127,7 +128,8 @@
             "limit": 60,
             "period": 60
           }
-        }
+        },
+        { "name": "CODE_MAIL_LIMIT", "namespace_id": "1011", "simple": { "limit": 30, "period": 60 } }
       ],
       "durable_objects": {
         "bindings": [
@@ -188,7 +190,8 @@
             "limit": 60,
             "period": 60
           }
-        }
+        },
+        { "name": "CODE_MAIL_LIMIT", "namespace_id": "1012", "simple": { "limit": 30, "period": 60 } }
       ],
       "durable_objects": {
         "bindings": [

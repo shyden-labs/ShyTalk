@@ -67,6 +67,7 @@ function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined
     BETTER_AUTH_SECRET: 'a-unit-secret-long-enough-for-better-auth',
     DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGNUPS_OPEN,
   } as unknown as EmailEnv;
   const deps: EmailDeps = {
