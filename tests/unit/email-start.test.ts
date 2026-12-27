@@ -61,7 +61,9 @@ function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId
     GOOGLE_CLIENT_IDS: 'g',
     APPLE_AUDIENCES: 'a',
     DB,
-    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: !limited }) },
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: !limited }) },
   } as unknown as EmailEnv;
   let clock = NOW;
   const deps: EmailDeps = {
@@ -112,7 +114,7 @@ describe('POST /api/app/email/start: refusals', () => {
     expect(response.headers.get('allow')).toBe('POST');
   });
 
-  it('answers 429 when the IP is over its limit, before reading the body', async () => {
+  it('answers 429 when the connection is over its code-mail limit, before reading the body', async () => {
     const { env, deps, batches } = setting({}, undefined, true);
     expect(await answerOf(await handleEmailStart(start('not json'), env, deps))).toEqual({ status: 429, body: { error: 'slow_down' } });
     expect(batches).toHaveLength(0);
@@ -136,6 +138,78 @@ describe('POST /api/app/email/start: refusals', () => {
     const { env, deps } = setting();
     const response = await handleEmailStart(start({ email: 'a@example.test', purpose: 'sign-up' }, 'POST', 'text/plain'), env, deps);
     expect(response.status).toBe(400);
+  });
+});
+
+/**
+ * Which limit a start counts against (shyden-labs/ShyTalk#718; Shyden 2026-12-27, "Per-account + 30/min cap"): a
+ * sign-in mails a code, so it counts as every sign-in does (#400): against the account on its connection, 10 a minute,
+ * and the connection alone, 60 a minute, so a class or a family on one connection is not locked out. Sign-up and
+ * recovery mails keep the connection's 10 a minute. And every code mail, whatever its address, counts against the
+ * connection's 30 a minute, so one connection cannot flood the mail.
+ */
+describe('POST /api/app/email/start: the limits a start counts against', () => {
+  type Limit = 'SIGN_IN_LIMIT' | 'SIGN_IN_ADDRESS_LIMIT' | 'CODE_MAIL_LIMIT';
+  const limitsOf = (env: EmailEnv, refuse: Partial<Record<Limit, (key: string) => boolean>> = {}) => {
+    const keys: Record<Limit, string[]> = { SIGN_IN_LIMIT: [], SIGN_IN_ADDRESS_LIMIT: [], CODE_MAIL_LIMIT: [] };
+    for (const name of Object.keys(keys) as Limit[])
+      Object.assign(env, {
+        [name]: {
+          limit: ({ key }: { key: string }) => (keys[name].push(key), Promise.resolve({ success: !(refuse[name]?.(key) ?? false) })),
+        },
+      });
+    return keys;
+  };
+  const SLOW_DOWN = { status: 429, body: { error: 'slow_down' } };
+
+  it('counts a sign-in start against the account on its connection, the connection alone and the code mails', async () => {
+    const { env, deps, mails } = setting({ userId: 'u-1' });
+    const keys = limitsOf(env);
+    expect(await answerOf(await handleEmailStart(start({ email: 'M@Example.test', purpose: 'sign-in' }), env, deps))).toEqual(SENT);
+    expect(keys).toEqual({
+      SIGN_IN_LIMIT: ['203.0.113.9|m@example.test'],
+      SIGN_IN_ADDRESS_LIMIT: ['203.0.113.9'],
+      CODE_MAIL_LIMIT: ['203.0.113.9'],
+    });
+    expect(mails).toHaveLength(1);
+  });
+
+  it.each(['sign-up', 'recovery'] as const)(
+    "counts a %s start against the connection's 10 a minute and the code mails",
+    async (purpose) => {
+      const { env, deps } = setting();
+      const keys = limitsOf(env);
+      expect((await handleEmailStart(start({ email: 'new@example.test', purpose }), env, deps)).status).toBe(202);
+      expect(keys).toEqual({ SIGN_IN_LIMIT: ['203.0.113.9'], SIGN_IN_ADDRESS_LIMIT: [], CODE_MAIL_LIMIT: ['203.0.113.9'] });
+    },
+  );
+
+  it.each([
+    ['its account on the connection', 'SIGN_IN_LIMIT'],
+    ['the connection', 'SIGN_IN_ADDRESS_LIMIT'],
+    ["the connection's code mails", 'CODE_MAIL_LIMIT'],
+  ] as const)('answers 429 to a sign-in start when %s is over its limit, writing and mailing nothing', async (_name, limit) => {
+    const { env, deps, batches, mails } = setting({ userId: 'u-1' });
+    limitsOf(env, { [limit]: () => true });
+    expect(await answerOf(await handleEmailStart(start({ email: 'm@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SLOW_DOWN);
+    expect(batches).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+  });
+
+  it("answers 429 to a sign-up start when the connection's 10 a minute is spent, writing and mailing nothing", async () => {
+    const { env, deps, batches, mails } = setting();
+    limitsOf(env, { SIGN_IN_LIMIT: () => true });
+    expect(await answerOf(await handleEmailStart(start({ email: 'new@example.test', purpose: 'sign-up' }), env, deps))).toEqual(SLOW_DOWN);
+    expect(batches).toHaveLength(0);
+    expect(mails).toHaveLength(0);
+  });
+
+  it('lets a sign-in through while another account on the connection is over its own 10 a minute', async () => {
+    const { env, deps, mails } = setting({ userId: 'u-2' });
+    limitsOf(env, { SIGN_IN_LIMIT: (key) => key.endsWith('|busy@example.test') });
+    expect(await answerOf(await handleEmailStart(start({ email: 'busy@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SLOW_DOWN);
+    expect(await answerOf(await handleEmailStart(start({ email: 'other@example.test', purpose: 'sign-in' }), env, deps))).toEqual(SENT);
+    expect(mails).toHaveLength(1);
   });
 });
 
