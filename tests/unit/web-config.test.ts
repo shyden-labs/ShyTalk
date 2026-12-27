@@ -111,20 +111,22 @@ describe('app sign-in config', () => {
   });
 
   // Shyden 2026-11-29 (shyden-labs/ShyTalk#400): 10 a minute per account on an address, 60 a minute per address.
+  // Shyden 2026-12-27 (shyden-labs/ShyTalk#718): at most 30 code mails a minute leave for one address.
   it.each(Object.keys(ORIGINS))(
-    '%s limits sign-in to 10 a minute per account and 60 per address, and closed-testing applications to 5',
+    '%s limits sign-in to 10 a minute per account and 60 per address, code mails to 30 per address, and closed-testing applications to 5',
     (name) => {
-      const [signIn, apply, address, ...others] = environment(name)['ratelimits'] as Config[];
+      const [signIn, apply, address, codeMail, ...others] = environment(name)['ratelimits'] as Config[];
       expect(others).toEqual([]);
       expect(signIn).toMatchObject({ name: 'SIGN_IN_LIMIT', simple: { limit: 10, period: 60 } });
       expect(apply).toMatchObject({ name: 'APPLY_LIMIT', simple: { limit: 5, period: 60 } });
       expect(address).toMatchObject({ name: 'SIGN_IN_ADDRESS_LIMIT', simple: { limit: 60, period: 60 } });
+      expect(codeMail).toMatchObject({ name: 'CODE_MAIL_LIMIT', simple: { limit: 30, period: 60 } });
     },
   );
 
   it('gives each environment its own counter: dev and test share an account, so they must not share a namespace', () => {
     const ids = Object.keys(ORIGINS).flatMap((name) => (environment(name)['ratelimits'] as Config[]).map((limit) => limit['namespace_id']));
-    expect(new Set(ids).size).toBe(9);
+    expect(new Set(ids).size).toBe(12);
     for (const id of ids) expect(id).toMatch(/^[1-9][0-9]*$/);
   });
 

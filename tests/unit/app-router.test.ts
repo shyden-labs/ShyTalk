@@ -96,6 +96,7 @@ describe('/api/app/sign-in and sign-out', () => {
     APPLE_AUDIENCES: 'com.shyden.shytalk',
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   });
   const postTo = (path: string, body: string): Request =>
     new Request(`https://site.example.test${path}`, {
@@ -278,6 +279,8 @@ describe('/api/app/sign-in and sign-out', () => {
     ['SIGN_IN_LIMIT', { SIGN_IN_LIMIT: undefined }],
     // #400: the address's limit too.
     ['SIGN_IN_ADDRESS_LIMIT', { SIGN_IN_ADDRESS_LIMIT: undefined }],
+    // #718: the connection's code mails too.
+    ['CODE_MAIL_LIMIT', { CODE_MAIL_LIMIT: undefined }],
     [
       'a DB without batch',
       { DB: { prepare: () => ({ first: <T>() => Promise.resolve({ name: 'dev' } as T) }), exec: () => Promise.resolve({}) } as D1Like },
