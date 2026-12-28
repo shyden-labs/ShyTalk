@@ -67,7 +67,7 @@ jobs:
       # Oracle PL/SQL. The home-page end-to-end test's checks are all expect.soft, which SonarCloud does not count as
       # assertions, though a failed one fails the test (run 43480438187) (#245).
       - name: Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
