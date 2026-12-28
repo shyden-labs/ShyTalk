@@ -10,7 +10,8 @@
  */
 import { createMarkerGuard, requireDoorSecret, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
-import { handleAppApi, isAppApi } from './app/router.ts';
+import { handleAppApi, handleStaff, handleStaffDocsPage, isAppApi } from './app/router.ts';
+import { isStaffDocs } from './staff/docs-route.ts';
 import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
@@ -48,8 +49,13 @@ export function supportPolicy(shydeskOrigin: string): string {
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
 
-/** The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk, else the site's. */
+/**
+ * The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk; on the private
+ * API docs (shyden-labs/ShyTalk#100), the site's plus `data:` pictures, which Swagger UI draws two of its icons as;
+ * else the site's.
+ */
 function policyFor(pathname: string, shydeskOrigin: string | undefined): string {
+  if (isStaffDocs(pathname)) return `${CONTENT_SECURITY_POLICY}; img-src 'self' data:`;
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
@@ -72,6 +78,8 @@ export interface WebEnv extends HookEnv {
   ANNOUNCER?: AnnouncerNamespace;
   /** The secret a deploy puts in the Worker and calls `/api/app/live/announce` with; absent, that route answers 503. */
   ANNOUNCE_SECRET?: string;
+  /** The user ids of this environment's staff admins, comma-separated (shyden-labs/ShyTalk#77); unset, nobody is staff. */
+  STAFF_ADMINS?: string;
   SITE_ORIGIN?: string;
   /** "true" while production holds (a var, prod only): every address answers the holding page (shyden-labs/ShyTalk#261). */
   HOLDING?: string;
@@ -113,7 +121,9 @@ const hasFullD1 = (env: WebEnv): env is WebEnv & ClosedTestingEnv => env.DB !== 
 
 /** The API: the closed-testing form (plan 3 Task 5, shyden-labs/ShyTalk#55). */
 export function handleApi(request: Request, env: WebEnv): Promise<Response> {
-  if (!isClosedTesting(new URL(request.url).pathname)) return Promise.resolve(json(404, { error: 'not_found' }));
+  const { pathname } = new URL(request.url);
+  if (pathname.startsWith('/api/staff/')) return handleStaff(request, env);
+  if (!isClosedTesting(pathname)) return Promise.resolve(json(404, { error: 'not_found' }));
   if (!hasFullD1(env)) return Promise.resolve(json(503, { state: 'send_failed' }));
   return handleClosedTesting(request, env);
 }
@@ -211,6 +221,7 @@ async function served(request: Request, env: WebEnv): Promise<Response> {
   // The roadmap page answers with the latest board already drawn in (shyden-labs/ShyTalk#321).
   const roadmap = roadmapLocale(pathname);
   if (roadmap !== null) return serveRoadmapPage(request, env, roadmap);
+  if (isStaffDocs(pathname)) return handleStaffDocsPage(request, env);
   return env.ASSETS.fetch(request);
 }
 

@@ -61,7 +61,11 @@ function announceSettings(env: Record<string, string | undefined>): { environmen
   if (!ENVIRONMENTS.has(environment)) {
     throw new Error(`announce-ui: ANNOUNCE_ENVIRONMENT must be dev, test or prod, not ${environment}`);
   }
-  const headers: Record<string, string> = { authorization: `Bearer ${env['ANNOUNCE_SECRET'] as string}` };
+  // The deploy names itself the website, which has no version floor (shyden-labs/ShyTalk#77).
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${env['ANNOUNCE_SECRET'] as string}`,
+    'X-ShyTalk-Platform': 'web',
+  };
   if (environment !== 'prod') {
     const door = env['DOOR_SECRET'];
     if (!door) throw new Error(`announce-ui: missing DOOR_SECRET, which ${environment} needs`);

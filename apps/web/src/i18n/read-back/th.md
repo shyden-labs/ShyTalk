@@ -219,3 +219,17 @@
 | milestones.m17Name | Launch | เปิดตัว | Launched |
 | milestones.m17Summary | ShyTalk on the App Store and Google Play. | ShyTalk บน App Store และ Google Play | ShyTalk is available on the App Store and Google Play. |
 | milestones.m17Brings1 | Download ShyTalk on iPhone and Android | ดาวน์โหลด ShyTalk บน iPhone และ Android | Download ShyTalk on iPhone and Android. |
+| staff.floor.title | App version floor | เวอร์ชันขั้นต่ำของแอป | Minimum version of the app. |
+| staff.floor.intro | Set the oldest app version each phone may use. Anyone on an older app is asked to update. | กำหนดเวอร์ชันแอปที่เก่าที่สุดที่โทรศัพท์แต่ละเครื่องใช้ได้ ผู้ที่ใช้แอปเวอร์ชันเก่ากว่าจะถูกขอให้อัปเดต | Determine the oldest app version that each phone can use. Users with older versions of the app will be asked to update. |
+| staff.floor.android | Android | Android | Android |
+| staff.floor.ios | iPhone and iPad | iPhone และ iPad | iPhone and iPad |
+| staff.floor.current | Current floor: {version} | เวอร์ชันขั้นต่ำปัจจุบัน: {version} | Current minimum version: {version} |
+| staff.floor.none | No floor is set. | ยังไม่ได้กำหนดเวอร์ชันขั้นต่ำ | The minimum version has not yet been specified. |
+| staff.floor.versionLabel | New floor, for example 1.4.0 | เวอร์ชันขั้นต่ำใหม่ เช่น 1.4.0 | The new minimum version number is, for example, 1.4.0. |
+| staff.floor.set | Set floor | กำหนดเวอร์ชันขั้นต่ำ | Specify the minimum version. |
+| staff.floor.saved | The floor is set. | กำหนดเวอร์ชันขั้นต่ำแล้ว | Minimum version has been set. |
+| staff.floor.invalid | Enter a version as three numbers, such as 1.4.0. | ป้อนเวอร์ชันเป็นตัวเลขสามชุด เช่น 1.4.0 | Enter the version as three numbers, for example, 1.4.0. |
+| staff.floor.notAllowed | Only staff can use this page. | เฉพาะเจ้าหน้าที่เท่านั้นที่ใช้หน้านี้ได้ | This page is for authorized personnel only. |
+| staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | เวอร์ชันนี้ต่ำกว่าเวอร์ชันขั้นต่ำปัจจุบัน ({current}) แอปเวอร์ชันเก่าจึงจะกลับมาใช้ได้อีก | This version is below the current minimum version ( {current} ). Older app versions will become usable again. |
+| staff.floor.setAnyway | Set it anyway | กำหนดเวอร์ชันนี้แม้จะต่ำกว่า | Set this version even if it's lower. |
+| staff.floor.failed | Something went wrong. Please try again later. | เกิดข้อผิดพลาด กรุณาลองอีกครั้งในภายหลัง | An error occurred. Please try again later. |

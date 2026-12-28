@@ -241,5 +241,23 @@
     "m17Name": "发布",
     "m17Summary": "ShyTalk 登陆 App Store 和 Google Play。",
     "m17Brings1": "在 iPhone 和 Android 上下载 ShyTalk"
+  },
+  "staff": {
+    "floor": {
+      "title": "应用最低版本",
+      "intro": "设置每部手机可使用的最旧应用版本。使用更旧版本的人会被要求更新。",
+      "android": "Android",
+      "ios": "iPhone 和 iPad",
+      "current": "当前最低版本：{version}",
+      "none": "尚未设置最低版本。",
+      "versionLabel": "新的最低版本，例如 1.4.0",
+      "set": "设置最低版本",
+      "saved": "最低版本已设置。",
+      "invalid": "请输入由三个数字组成的版本，例如 1.4.0。",
+      "notAllowed": "只有工作人员可以使用此页面。",
+      "lower": "此版本低于当前最低版本（{current}），旧版应用将可以再次使用。",
+      "setAnyway": "仍然设置",
+      "failed": "出现问题。请稍后再试。"
+    }
   }
 }

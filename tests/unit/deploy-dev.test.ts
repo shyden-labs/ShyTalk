@@ -241,6 +241,27 @@ describe('deploy-dev', () => {
     expect(step).toContain('SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}');
   });
 
+  // shyden-labs/ShyTalk#77 (plan 6.1 Task 4): the staff list, user ids and no
+  // emails, is a dev environment secret the Worker reads as STAFF_ADMINS.
+  it('puts the staff list after the ShyDesk callback secret, and stops naming it when the environment lacks it', () => {
+    const step = deployStep().join('\n');
+    const shydesk = step.indexOf(
+      'printf %s $SHYDESK_CALLBACK_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put SHYDESK_CALLBACK_SECRET --env dev ||',
+    );
+    const missing = step.indexOf('if [ -z $STAFF_ADMINS ]; then');
+    const named = step.indexOf(
+      'echo ::error title=STAFF_ADMINS missing::Set STAFF_ADMINS in the dev environment (shyden-labs/ShyTalk#77); until then nobody on dev is staff.',
+    );
+    const put = step.indexOf(
+      'printf %s $STAFF_ADMINS | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put STAFF_ADMINS --env dev || { echo ::error title=deploy-dev failed::the dev staff list was not set; exit 1; }',
+    );
+    expect(shydesk).toBeGreaterThan(-1);
+    expect(missing).toBeGreaterThan(shydesk);
+    expect(named).toBeGreaterThan(missing);
+    expect(put).toBeGreaterThan(named);
+    expect(step).toContain('STAFF_ADMINS: ${{ secrets.STAFF_ADMINS }}');
+  });
+
   // shyden-labs/ShyTalk#88: the five Oracle secrets reach only a last step of
   // their own, which runs nothing but `wrangler secret put`, and only after the
   // deploy step deployed (it records `deployed=true` last). The build and the

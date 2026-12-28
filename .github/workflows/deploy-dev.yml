@@ -101,6 +101,7 @@ jobs:
           SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
           SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
+          STAFF_ADMINS: ${{ secrets.STAFF_ADMINS }}
         run: |
           # The address smoke-dev checks, written first, so dev is checked after every merge, even one that deploys
           # nothing (shyden-labs/ShyTalk#587).
@@ -188,6 +189,13 @@ jobs:
             exit 1
           fi
           printf '%s' "$SHYDESK_CALLBACK_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put SHYDESK_CALLBACK_SECRET --env dev || { echo "::error title=deploy-dev failed::the dev ShyDesk callback secret was not set"; exit 1; }
+          # shyden-labs/ShyTalk#77 (plan 6.1 Task 4): the staff list, comma-separated
+          # user ids and no emails, kept in the dev environment.
+          if [ -z "$STAFF_ADMINS" ]; then
+            echo "::error title=STAFF_ADMINS missing::Set STAFF_ADMINS in the dev environment (shyden-labs/ShyTalk#77); until then nobody on dev is staff."
+            exit 1
+          fi
+          printf '%s' "$STAFF_ADMINS" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put STAFF_ADMINS --env dev || { echo "::error title=deploy-dev failed::the dev staff list was not set"; exit 1; }
           # Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07): last,
           # every open app hears the newest UI version. Each deploy makes a
           # fresh announce secret, puts it in the Worker and calls the Worker
