@@ -3,6 +3,7 @@ import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import type { MailMessage } from '../../packages/mail/index.ts';
 import { addressHash, newToken } from '../../workers/web/src/app/email-code.ts';
 import { handleEmailStart, handleEmailVerify, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
+import { waitForOneWindow } from '../support/rate-window.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
@@ -42,6 +43,7 @@ beforeAll(async () => {
     DB: local.DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as EmailEnv;
 });
 
@@ -157,5 +159,44 @@ describe('POST /api/app/email/verify on D1', () => {
     expect(audited.results).toHaveLength(1);
     expect(audited.results[0]?.detail).not.toContain(recoveryToken);
     expect(mails.at(-1)?.text).toMatch(/\/recover\/cancel\/#[A-Za-z0-9_-]{43}/);
+  });
+});
+
+/**
+ * The real limits from workers/web/wrangler.json, as Cloudflare's local engine keeps them (shyden-labs/ShyTalk#718;
+ * Shyden 2026-12-27, "Per-account + 30/min cap"): a class on one connection all get their sign-in codes, and one
+ * connection mails at most 30 codes a minute, unknown addresses included.
+ */
+describe('POST /api/app/email/start on the real limits', () => {
+  const limited = (): EmailEnv => ({ ...env, ...(local as unknown as Partial<EmailEnv>), DB: local.DB });
+  const from = (connection: string, email: string): Request =>
+    new Request('https://site.example.test/api/app/email/start', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': connection },
+      body: JSON.stringify({ email, purpose: 'sign-in' }),
+    });
+  // The local limiter's windows follow the wall clock (shyden-labs/ShyTalk#720): each run starts where at least 5 s of
+  // its minute is left, against runs measured at under 1 s on CI, so all its starts are counted in one window.
+  const inOneWindow = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, waitForOneWindow(Date.now(), 60_000, 5_000)));
+
+  it('mails a sign-in code to each of twelve members signing in from one connection within a minute', async () => {
+    const emails = Array.from({ length: 12 }, (_, i) => `class-${i}@example.test`);
+    for (const [i, email] of emails.entries()) await member(`class-${i}`, email);
+    const before = mails.length;
+    await inOneWindow();
+    const statuses: number[] = [];
+    for (const email of emails) statuses.push((await handleEmailStart(from('198.51.100.12', email), limited(), deps)).status);
+    expect(statuses).toEqual(Array.from({ length: 12 }, () => 202));
+    expect(mails.slice(before).map(({ to }) => to)).toEqual(emails);
+  });
+
+  it('mails at most 30 codes a minute for one connection, whatever the addresses, and refuses the 31st with 429', async () => {
+    const before = mails.length;
+    await inOneWindow();
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i += 1)
+      statuses.push((await handleEmailStart(from('198.51.100.31', `flood-${i}@example.test`), limited(), deps)).status);
+    expect(statuses).toEqual([...Array.from({ length: 30 }, () => 202), 429]);
+    expect(mails.length - before).toBe(30);
   });
 });

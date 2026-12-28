@@ -56,6 +56,7 @@ function world(reply: (statement: Bound) => Partial<Answer> = () => ({}), blocke
     },
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as SignInEnv;
   const auth = createAuth(env, {
     database: memoryAdapter(store),
