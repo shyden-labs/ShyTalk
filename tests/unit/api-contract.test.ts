@@ -68,6 +68,7 @@ const env = (): WebEnv => ({
   APPLE_AUDIENCES: 'com.shyden.shytalk',
   SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   TOTP_KEY: 'a-test-totp-key-that-is-long-enough',
   // Bound as in every deployed Worker; no route here reaches the announcer itself.
   ANNOUNCER: {} as NonNullable<WebEnv['ANNOUNCER']>,

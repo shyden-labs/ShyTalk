@@ -90,6 +90,8 @@ export interface WebEnv extends HookEnv {
   SIGN_IN_LIMIT?: RateLimit;
   /** 60 sign-in tries a minute per address (shyden-labs/ShyTalk#400). */
   SIGN_IN_ADDRESS_LIMIT?: RateLimit;
+  /** 30 code mails a minute per address, whatever they are sent to (shyden-labs/ShyTalk#718). */
+  CODE_MAIL_LIMIT?: RateLimit;
   /** Seals authenticator-app secrets (a Wrangler secret, shyden-labs/ShyTalk#134). */
   TOTP_KEY?: string;
   /** Closed-testing applications per IP (wrangler.json `ratelimits`); absent, the form answers 503. */
