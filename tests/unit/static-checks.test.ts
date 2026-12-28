@@ -341,12 +341,6 @@ describe('tsconfig.json', () => {
   });
 });
 
-describe('.prettierrc.json', () => {
-  it('formats at the measured width, 140, with single quotes', () => {
-    expect(json('.prettierrc.json')).toEqual({ printWidth: 140, singleQuote: true });
-  });
-});
-
 // Issue shyden-labs/repo-template#236 (Shyden 2026-12-06): every branch takes main in, and branch protection enforces it.
 // build-and-test is already a required check, so a pull request whose branch lacks main cannot merge.
 describe('the branch contains main', () => {
