@@ -1026,3 +1026,24 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
   await page.getByRole('button', { name: t('en', 'account.cancelButton') }).click();
   await expect(cancelAnswer).toHaveText(t('en', 'account.cancelled'));
 });
+
+/**
+ * The private API docs (shyden-labs/ShyTalk#100 AC3) answer only staff: a visitor who is not signed in gets the
+ * site's own 404 page for the page and for the spec it reads, with nothing of either in the answer.
+ */
+test('the private API docs answer a signed-out visitor with the 404 page, the spec included', async ({ page, request }) => {
+  const refusals = await cspRefusals(page);
+  for (const path of ['/staff/api-docs/', '/staff/api-docs']) {
+    const response = await page.goto(path, { waitUntil: 'load' });
+    expect.soft(response?.status(), path).toBe(404);
+    await expect.soft(page.getByRole('navigation'), path).toBeVisible();
+    await expect.soft(page.locator('#swagger-ui'), path).toHaveCount(0);
+  }
+  const spec = await request.get('/staff/api-docs/openapi.json');
+  expect.soft(spec.status()).toBe(404);
+  expect.soft(spec.headers()['cache-control']).toBe('no-store');
+  expect.soft(await spec.text()).not.toContain('"openapi"');
+  expect.soft(refusals).toEqual([]);
+  // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+  expect(test.info().errors).toEqual([]);
+});

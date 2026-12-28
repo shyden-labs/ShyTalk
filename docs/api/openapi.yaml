@@ -1156,7 +1156,7 @@ components:
       pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
       description: MAJOR.MINOR.PATCH, numbers without leading zeros (SemVer 2.0.0, section 2).
     StaffPermission:
-      enum: [floor.manage]
+      enum: [floor.manage, docs.read]
     Error:
       type: object
       required: [error]

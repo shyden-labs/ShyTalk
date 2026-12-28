@@ -1,0 +1,107 @@
+---
+import Base from '../../../layouts/Base.astro';
+import 'swagger-ui-dist/swagger-ui.css';
+import swaggerUi from 'swagger-ui-dist/swagger-ui-bundle.js?url';
+
+/**
+ * The private API docs (shyden-labs/ShyTalk#100 AC3): Swagger UI over the hand-written spec, both self-hosted. The
+ * Worker serves this page and its spec only to a signed-in member holding `docs.read`; anyone else gets the 404 page
+ * (workers/web/src/staff/docs-route.ts). Staff tooling in English, the language Swagger UI itself is written in.
+ * Swagger UI's own bundle is copied in as it is and loaded by its address, a file like any other (so the site's
+ * policy needs no inline script); bundled with the page it would drag in Node's `path` module.
+ */
+---
+
+<Base locale="en" title="API docs">
+  <div id="swagger-ui"></div>
+  <script is:inline src={swaggerUi}></script>
+</Base>
+
+<script>
+  /** The part of Swagger UI's bundle used here, which it puts on `window` as it loads. */
+  type SwaggerUi = (options: { dom_id: string; spec: object; supportedSubmitMethods: string[] }) => unknown;
+  const { SwaggerUIBundle } = window as unknown as { SwaggerUIBundle: SwaggerUi };
+  import { environmentOf, forThisSite } from '../../../staff/api-docs.ts';
+
+  /** The health answer's environment, or null when it cannot be read, so nothing is offered to try. */
+  async function environment(): Promise<ReturnType<typeof environmentOf>> {
+    try {
+      const answer = await fetch('/api/app/health', { headers: { accept: 'application/json' } });
+      return environmentOf(answer.status, await answer.json());
+    } catch {
+      return null;
+    }
+  }
+
+  const [spec, where] = await Promise.all([
+    fetch('/staff/api-docs/openapi.json').then((answer) => answer.json() as Promise<{ servers?: { url: string; description?: string }[] }>),
+    environment(),
+  ]);
+  const shown = forThisSite(spec, location.origin, where);
+  SwaggerUIBundle({ dom_id: '#swagger-ui', spec: shown.spec, supportedSubmitMethods: shown.supportedSubmitMethods });
+</script>
+
+<style>
+  /* Swagger UI draws dark text for a white page: it gets its own white panel in light and dark mode alike, so its text
+     keeps its contrast on the site's navy (measured: 282 of 284 texts under 4.5:1 on navy without it). */
+  #swagger-ui {
+    color-scheme: light;
+    background: #fff;
+    color: #3b4151;
+    border-radius: 0.5rem;
+    padding: 1rem;
+  }
+
+  /* Swagger UI's own palette puts white or grey text on light fills (2.0:1 at worst, measured); black text clears every
+     one of them, the lowest about 5.4:1. Its green Authorize button is darkened to 5.3:1 on white. */
+  #swagger-ui :global(:is(.version, .opblock-summary-method, .json-schema-2020-12__constraint)),
+  #swagger-ui :global(:is(.json-schema-2020-12__title, .json-schema-2020-12-expand-deep-button)) {
+    color: #000;
+  }
+
+  #swagger-ui :global(.json-schema-2020-12__constraint--array) {
+    color: #fff;
+  }
+
+  #swagger-ui :global(.parameter__name.required span) {
+    color: #c00000;
+  }
+
+  #swagger-ui :global(.parameter__in) {
+    color: #595959;
+  }
+
+  #swagger-ui :global(:not(pre) > code) {
+    color: #6f0fc4;
+  }
+
+  /* The code samples' numbers, coloured by an inline style on a dark block (3.45:1, measured). */
+  #swagger-ui :global(.highlight-code span[style*='rgb(211, 99, 99)']) {
+    color: #f08080 !important;
+  }
+
+  /* Form fields' edges at 3:1 (WCAG 1.4.11, as shyden-labs/ShyTalk#557): Swagger's #d9d9d9 is 1.31:1. */
+  #swagger-ui :global(:is(input, select, textarea)) {
+    border-color: #767676;
+  }
+
+  /* "Try it out" (DEV only): Cancel's red was 2.92:1 and Execute's white on blue 3.30:1. */
+  #swagger-ui :global(.btn.try-out__btn.cancel) {
+    color: #c00000;
+    border-color: #c00000;
+  }
+
+  #swagger-ui :global(.btn.execute) {
+    background-color: #1f5fa8;
+    border-color: #1f5fa8;
+  }
+
+  #swagger-ui :global(.btn.authorize) {
+    color: #1f7a4f;
+    border-color: #1f7a4f;
+  }
+
+  #swagger-ui :global(.btn.authorize svg) {
+    fill: #1f7a4f;
+  }
+</style>

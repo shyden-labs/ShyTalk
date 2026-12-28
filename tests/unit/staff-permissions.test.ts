@@ -9,8 +9,16 @@ import { can, permissionsOf, PERMISSIONS, ROLE_PERMISSIONS, staffRole } from '..
  */
 
 describe('staff permissions', () => {
-  it('has one permission until plan 10', () => {
-    expect(PERMISSIONS).toEqual(['floor.manage']);
+  it('has the floor and the API docs until plan 10', () => {
+    expect(PERMISSIONS).toEqual(['floor.manage', 'docs.read']);
+  });
+
+  it('lets an admin read the API docs (shyden-labs/ShyTalk#100)', () => {
+    expect(can('u1', 'docs.read', { STAFF_ADMINS: 'u1' })).toBe(true);
+  });
+
+  it('keeps the API docs from a member who is not staff', () => {
+    expect(can('u2', 'docs.read', { STAFF_ADMINS: 'u1' })).toBe(false);
   });
 
   it('gives an admin every permission', () => {
@@ -39,7 +47,7 @@ describe('staff permissions', () => {
   });
 
   it('lists an admin’s permissions, and none for a member', () => {
-    expect(permissionsOf('u1', { STAFF_ADMINS: 'u1' })).toEqual(['floor.manage']);
+    expect(permissionsOf('u1', { STAFF_ADMINS: 'u1' })).toEqual(['floor.manage', 'docs.read']);
     expect(permissionsOf('u9', { STAFF_ADMINS: 'u1' })).toEqual([]);
   });
 

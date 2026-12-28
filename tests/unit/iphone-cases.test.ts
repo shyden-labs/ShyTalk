@@ -2074,6 +2074,80 @@ describe('the iPhone journeys that check their own page look (shyden-labs/ShyTal
   });
 });
 
+describe('the iPhone private API docs', () => {
+  const TITLE = 'the private API docs answer a signed-out visitor with the 404 page, the spec included';
+  const docs = () => {
+    const found = IPHONE_CASES.find(({ title }) => title === TITLE);
+    if (found === undefined) throw new Error(`no case titled ${TITLE}`);
+    return found;
+  };
+
+  /** Safari on the 404 page: the site's navigation, no Swagger UI. */
+  function notFoundPages(overrides: Partial<SafariPage> = {}) {
+    const steps: string[] = [];
+    const page = safari('en', {
+      goto: (path) => (steps.push(`goto ${path}`), Promise.resolve(404)),
+      isVisible: (selector) => Promise.resolve(selector === 'nav'),
+      count: () => Promise.resolve(0),
+      ...overrides,
+    });
+    return { page, steps };
+  }
+
+  let asked: { url: string; init: RequestInit }[] = [];
+  const answer = (body: string, status: number, cacheControl: string) => {
+    vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
+      asked.push({ url: String(url), init });
+      return Promise.resolve(new Response(body, { status, headers: { 'cache-control': cacheControl } }));
+    });
+  };
+
+  beforeEach(() => {
+    asked = [];
+    vi.stubEnv('PHONE_BASE_URL', 'https://dev.example');
+    vi.stubEnv('SITE_ENVIRONMENT', 'dev');
+    vi.stubEnv('E2E_DEV_PASS', 'the-dev-pass');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('finds the 404 page at both addresses and the spec held back, through the DEV door', async () => {
+    answer('not found', 404, 'no-store');
+    const { page, steps } = notFoundPages();
+    const check = countingCheck();
+    await docs().run(page, check);
+    expect(steps).toEqual(['goto /staff/api-docs/', 'goto /staff/api-docs']);
+    expect(asked).toEqual([
+      { url: 'https://dev.example/staff/api-docs/openapi.json', init: { headers: { 'x-dev-pass': 'the-dev-pass' } } },
+    ]);
+    // Its twin on CI makes these 10 checks, and one more that every soft check held.
+    expect(check.count).toBe(10);
+  });
+
+  it.each([
+    ['the page answers 200', { goto: () => Promise.resolve(200) }],
+    ['Swagger UI is on the page', { count: () => Promise.resolve(1) }],
+    ['the page has no navigation', { isVisible: () => Promise.resolve(false) }],
+    ['a page refuses something under its policy', { cspRefusals: () => Promise.resolve(['img-src data:']) }],
+  ] as const)('fails when %s', async (_case, broken) => {
+    answer('not found', 404, 'no-store');
+    const { page } = notFoundPages(broken);
+    await expect(docs().run(page, countingCheck())).rejects.toThrow();
+  });
+
+  it.each([
+    ['answers 200', '{"openapi":"3.1.1"}', 200, 'no-store'],
+    ['may be cached', 'not found', 404, 'public, max-age=60'],
+    ['carries the spec', '{"openapi":"3.1.1"}', 404, 'no-store'],
+  ] as const)('fails when the spec %s', async (_case, body, status, cacheControl) => {
+    answer(body, status, cacheControl);
+    const { page } = notFoundPages();
+    await expect(docs().run(page, countingCheck())).rejects.toThrow();
+  });
+});
+
 /**
  * Each form field's edge at 3:1 (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557 AC1), judged beside axe in every look, as the
  * end-to-end suite judges it: a weak field fails naming it, and so does a probe that sampled fewer fields than the page

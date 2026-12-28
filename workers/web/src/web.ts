@@ -10,7 +10,8 @@
  */
 import { createMarkerGuard, requireDoorSecret, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
-import { handleAppApi, handleStaff, isAppApi } from './app/router.ts';
+import { handleAppApi, handleStaff, handleStaffDocsPage, isAppApi } from './app/router.ts';
+import { isStaffDocs } from './staff/docs-route.ts';
 import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
@@ -48,8 +49,13 @@ export function supportPolicy(shydeskOrigin: string): string {
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
 
-/** The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk, else the site's. */
+/**
+ * The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk; on the private
+ * API docs (shyden-labs/ShyTalk#100), the site's plus `data:` pictures, which Swagger UI draws two of its icons as;
+ * else the site's.
+ */
 function policyFor(pathname: string, shydeskOrigin: string | undefined): string {
+  if (isStaffDocs(pathname)) return `${CONTENT_SECURITY_POLICY}; img-src 'self' data:`;
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
@@ -215,6 +221,7 @@ async function served(request: Request, env: WebEnv): Promise<Response> {
   // The roadmap page answers with the latest board already drawn in (shyden-labs/ShyTalk#321).
   const roadmap = roadmapLocale(pathname);
   if (roadmap !== null) return serveRoadmapPage(request, env, roadmap);
+  if (isStaffDocs(pathname)) return handleStaffDocsPage(request, env);
   return env.ASSETS.fetch(request);
 }
 

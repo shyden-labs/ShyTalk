@@ -56,7 +56,7 @@ describe('GET /api/staff/me', () => {
   it('lists an admin’s permissions', async () => {
     expect(await answer(await handleStaffApi(request('/api/staff/me'), deps(ADMIN)))).toEqual({
       status: 200,
-      body: { permissions: ['floor.manage'] },
+      body: { permissions: ['floor.manage', 'docs.read'] },
     });
   });
 
