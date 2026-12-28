@@ -479,7 +479,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     test(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async ({ page }) => {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path, { waitUntil: 'load' });
+        const response = await page.goto(path, { waitUntil: 'load' });
+        // The page itself answers, not the site's 404 page, which wears the same look (shyden-labs/ShyTalk#685 AC3).
+        // Judged on the first visit only: each test's browser starts with an empty cache, so that visit is fresh,
+        // while Firefox and WebKit revalidate the second visit of the same address and get 304 (run 52387930248).
+        if (scheme === 'light') expect.soft(response?.status(), path).toBe(200);
         // The account and staff floor pages send a signed-out visitor on to sign in once their session check answers:
         // judged where it lands, once that page has loaded its styles (its heading is in the document before they apply).
         if (path.endsWith('/account/') || path.endsWith('/staff/floor')) {
