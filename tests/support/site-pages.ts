@@ -41,6 +41,7 @@ export const SITE_PAGE_FILES: readonly string[] = [
   'roadmap.astro',
   'sign-in/index.astro',
   'sign-up/index.astro',
+  'staff/api-docs/index.astro',
   'staff/floor.astro',
   'support.astro',
   'support/ticket.astro',

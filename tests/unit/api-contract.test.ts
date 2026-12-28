@@ -7,6 +7,7 @@ import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { API_ROUTES } from '../../workers/web/src/api-routes.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
 import { PLATFORM_HEADER, VERSION_HEADER } from '../../workers/web/src/app/floor.ts';
+import { PERMISSIONS } from '../../workers/web/src/staff/permissions.ts';
 
 /**
  * ShyTalk's API docs (shyden-labs/ShyTalk#100): `docs/api/openapi.yaml` is hand-written, and this contract test holds
@@ -17,7 +18,7 @@ import { PLATFORM_HEADER, VERSION_HEADER } from '../../workers/web/src/app/floor
  */
 
 type SpecResponse = { $ref?: string; content?: Record<string, { schema: object }> };
-type Parameter = { $ref?: string; in?: string; name?: string };
+type Parameter = { $ref?: string; in?: string; name?: string; schema?: { $ref?: string; type?: string } };
 type Operation = { parameters?: Parameter[]; responses: Record<string, SpecResponse> };
 type Spec = {
   openapi: string;
@@ -110,6 +111,10 @@ describe('docs/api/openapi.yaml', () => {
     expect(spec.openapi).toMatch(/^3\.1\.\d+$/);
   });
 
+  it('lists every staff permission the Worker grants', () => {
+    expect(spec.components?.schemas?.['StaffPermission']).toEqual({ enum: [...PERMISSIONS] });
+  });
+
   it.each([...API_ROUTES])('documents %s, a route the Worker declares', (path) => {
     expect(Object.keys(spec.paths)).toContain(path);
   });
@@ -163,6 +168,24 @@ describe('docs/api/openapi.yaml', () => {
       )
       .filter((parameter) => parameter?.in === 'header')
       .map((parameter) => parameter?.name ?? '');
+
+  // Swagger UI shows a parameter whose schema names no type as "any" (shyden-labs/ShyTalk#696), though a header is text.
+  it.each(
+    Object.entries(spec.paths).flatMap(([path, item]) =>
+      [
+        ...(item.parameters ?? []),
+        ...Object.values(item).flatMap((operation) => (Array.isArray(operation) ? [] : (operation.parameters ?? []))),
+      ].map((parameter) => [path, parameter.name ?? parameter.$ref ?? '', parameter] as const),
+    ),
+  )('%s documents its parameter %s with a type', (_path, _name, given) => {
+    const parameter = given.$ref === undefined ? given : spec.components?.parameters?.[given.$ref.replace('#/components/parameters/', '')];
+    const schema = parameter?.schema;
+    const named =
+      schema?.$ref === undefined
+        ? schema
+        : (spec.components?.schemas?.[schema.$ref.replace('#/components/schemas/', '')] as { type?: string });
+    expect(named?.type, `${parameter?.name ?? ''}'s schema`).toEqual(expect.any(String));
+  });
 
   it('holds some operations to the version floor', () => {
     expect(floored.length).toBeGreaterThan(0);

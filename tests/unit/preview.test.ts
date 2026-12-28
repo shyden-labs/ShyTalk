@@ -126,6 +126,13 @@ describe('sitePages', () => {
   it('reads Windows separators as folders', () => {
     expect(sitePages(['[locale]\\sign-up\\index.astro', 'id\\terms.astro'], 'id')).toEqual(['id/sign-up/index.html', 'id/terms.html']);
   });
+
+  // The private API docs answer only staff (shyden-labs/ShyTalk#100 AC3): no visitor is shown them, so no link
+  // preview is made for them and no signed-out check visits them as a page.
+  it('leaves out the private API docs, in English as in every other language', () => {
+    expect(sitePages(['staff/api-docs/index.astro', 'staff/floor.astro'], 'en')).toEqual(['staff/floor.html']);
+    expect(sitePages(['[locale]/staff/api-docs/index.astro', '[locale]/staff/floor.astro'], 'id')).toEqual(['id/staff/floor.html']);
+  });
 });
 
 describe('siteOrigin', () => {

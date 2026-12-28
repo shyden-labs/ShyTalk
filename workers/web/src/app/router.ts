@@ -7,6 +7,7 @@
 import { json } from '../http.ts';
 import { checkFloor, d1FloorStore, type FloorStore } from './floor.ts';
 import { d1StaffFloorStore, handleStaffApi } from '../staff/floor-route.ts';
+import { handleStaffDocs } from '../staff/docs-route.ts';
 import type { WebEnv } from '../web.ts';
 import { getAuth } from '../auth/better-auth.ts';
 import { handleSignIn, handleSignOut, type Provider } from './sign-in.ts';
@@ -180,6 +181,16 @@ export const handleStaff = withSignIn((request, ready, env) =>
     now: Date.now,
   }),
 );
+
+/** The private API docs, for staff holding `docs.read` only (shyden-labs/ShyTalk#100 AC3). */
+export function handleStaffDocsPage(request: Request, env: WebEnv): Promise<Response> {
+  const ready = readyForSignIn(env);
+  return handleStaffDocs(request, {
+    sessionOf: ready === null ? null : sessionReader(authFor(ready)),
+    staff: env,
+    assets: env.ASSETS,
+  });
+}
 
 /** The app API's answer, with the website's session cookie renewed where sign-in is configured (shyden-labs/ShyTalk#184). */
 export async function handleAppApi(request: Request, env: WebEnv): Promise<Response> {
