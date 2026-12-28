@@ -40,6 +40,7 @@ const signInReady: WebEnv = {
   APPLE_AUDIENCES: 'a',
   SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
 };
 
 const get = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });

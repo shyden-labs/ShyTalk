@@ -85,11 +85,13 @@ export function readyForSignIn(env: WebEnv): ReadyEnv | null {
     APPLE_AUDIENCES,
     SIGN_IN_LIMIT,
     SIGN_IN_ADDRESS_LIMIT,
+    CODE_MAIL_LIMIT,
     SIGNUPS_OPEN,
   } = env;
   if (SITE_ORIGIN === undefined || BETTER_AUTH_SECRET === undefined || GOOGLE_CLIENT_IDS === undefined || APPLE_AUDIENCES === undefined)
     return null;
-  if (SIGN_IN_LIMIT === undefined || SIGN_IN_ADDRESS_LIMIT === undefined || DB === undefined || !isD1(DB)) return null;
+  if (SIGN_IN_LIMIT === undefined || SIGN_IN_ADDRESS_LIMIT === undefined || CODE_MAIL_LIMIT === undefined) return null;
+  if (DB === undefined || !isD1(DB)) return null;
   return {
     ENVIRONMENT_NAME,
     DB,
@@ -99,6 +101,7 @@ export function readyForSignIn(env: WebEnv): ReadyEnv | null {
     APPLE_AUDIENCES,
     SIGN_IN_LIMIT,
     SIGN_IN_ADDRESS_LIMIT,
+    CODE_MAIL_LIMIT,
     SIGNUPS_OPEN,
   };
 }
