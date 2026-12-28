@@ -7,10 +7,18 @@
  */
 import { defineConfig } from '@playwright/test';
 import { desktopProjects } from '@shyden-labs/playwright-devices/desktop';
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DOOR_SECRET_HEADER } from '../../packages/environment/index.ts';
-import { GITHUB_STAND_IN_PORT, MAIL_STAND_IN_PORT, E2E_TARGETS, roadmapWebhookSecret, shydeskCallbackSecret } from './targets.ts';
+import {
+  GITHUB_STAND_IN_PORT,
+  MAIL_STAND_IN_PORT,
+  E2E_TARGETS,
+  e2eAccount,
+  e2eAuthenticatorKey,
+  roadmapWebhookSecret,
+  shydeskCallbackSecret,
+} from './targets.ts';
 
 const PORT = 8787;
 /**
@@ -39,6 +47,33 @@ const LOCAL_D1 = `--config workers/web/wrangler.json --env dev --local --persist
 const MARKER_SQL =
   "CREATE TABLE IF NOT EXISTS environment_marker (name TEXT NOT NULL); INSERT INTO environment_marker (name) SELECT 'dev' WHERE NOT EXISTS (SELECT 1 FROM environment_marker);";
 
+/** The authenticator app's sealing key for this run (shyden-labs/ShyTalk#134): the Worker's, and the seeded accounts'. */
+const TOTP_KEY = randomBytes(32).toString('hex');
+
+/**
+ * `secret` sealed under the run's TOTP_KEY as the Worker seals it (workers/web/src/app/totp.ts `encryptSecret`): AES-GCM
+ * under the key's SHA-256, base64 of a fresh 12-byte nonce, the ciphertext and its 16-byte tag. Here in Node's own
+ * crypto, so the config stays synchronous.
+ */
+function sealed(secret: Uint8Array): string {
+  const nonce = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', createHash('sha256').update(TOTP_KEY).digest(), nonce);
+  return Buffer.concat([nonce, cipher.update(secret), cipher.final(), cipher.getAuthTag()]).toString('base64');
+}
+
+/**
+ * The staff pages' accounts (shyden-labs/ShyTalk#692 AC1): for each browser a staff account and a member who is not
+ * staff, each with a live authenticator whose key the tests make from the door secret (tests/end-to-end/targets.ts).
+ * Seeded once the migrations have run, and again harmlessly on a reused state folder; only the staff ids are staff.
+ */
+const ACCOUNTS = E2E_TARGETS.flatMap((browser) => [e2eAccount('staff', browser), e2eAccount('member', browser)]);
+const SEED_SQL = ACCOUNTS.map(
+  ({ id, email }) =>
+    `INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('${id}', '${id}', '${email}', 1, '2026-12-26T00:00:00.000Z', '2026-12-26T00:00:00.000Z'); ` +
+    `INSERT INTO sign_in_method (user_id, kind, secret_enc, last_step, created_at) VALUES ('${id}', 'totp', '${sealed(e2eAuthenticatorKey(secret, id))}', 0, 0) ON CONFLICT (user_id, kind) DO UPDATE SET secret_enc = excluded.secret_enc, last_step = 0;`,
+).join(' ');
+const STAFF_VARS = `--var STAFF_ADMINS:${E2E_TARGETS.map((browser) => e2eAccount('staff', browser).id).join(',')}`;
+
 /**
  * The sender signs every request, so it needs settings and a real key even for
  * the stand-in (tests/end-to-end/mail-stand-in.ts). A throwaway key each run, on one
@@ -59,7 +94,7 @@ const MAIL_VARS = [
   // Email codes (shyden-labs/ShyTalk#133) need Better Auth's secret to key their hashes: a throwaway one each run.
   `BETTER_AUTH_SECRET:${randomBytes(32).toString('hex')}`,
   // The authenticator app's sign-in seals its secrets with TOTP_KEY (shyden-labs/ShyTalk#134): a throwaway one each run.
-  `TOTP_KEY:${randomBytes(32).toString('hex')}`,
+  `TOTP_KEY:${TOTP_KEY}`,
 ]
   .map((value) => `--var "${value}"`)
   .join(' ');
@@ -133,7 +168,8 @@ export default defineConfig({
       command: [
         `npx wrangler d1 migrations apply DB ${LOCAL_D1}`,
         `npx wrangler d1 execute DB ${LOCAL_D1} --command "${MARKER_SQL}"`,
-        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/e2e-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS}`,
+        `npx wrangler d1 execute DB ${LOCAL_D1} --command "${SEED_SQL}"`,
+        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/e2e-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS} ${STAFF_VARS}`,
       ].join(' && '),
       // Playwright counts a 403 as up: the door answers before the secret is sent (and a 401 for the password after it).
       url: `${SITE}/`,
