@@ -22,20 +22,17 @@ git's `core.hooksPath` at `.githooks`. The hook runs no test suite: run
   nothing is emitted and only erasable syntax is allowed
   (`erasableSyntaxOnly`). Relative imports name their `.ts` file, as Node
   needs (`nodenext`).
-- **`eslint.config.js`** applies `@eslint/js` recommended and
-  typescript-eslint's `strictTypeChecked`, with type information. An unused
-  disable comment is an error. Two options are named, and nothing else is
-  loosened:
-  - `restrict-template-expressions` allows numbers (`` `line ${n}` ``). Every
-    other option is spelled out `false`: options given here replace the
-    preset's, and the rule's own defaults would allow `null`.
-  - `no-unused-vars` ignores rest siblings, so `{ key: _key, ...rest }` can
-    leave a key out of a copy.
-  The config is `.js` because ESLint needs the `jiti` package to load a `.ts`
-  config.
-- **`.prettierrc.json`** formats at width 140 with single quotes. The width was
-  measured: over every code and config file, 140 changed the fewest lines
-  (1,623, against 1,625 at 160, 2,016 at 120 and 3,176 at 100).
+- **`eslint.config.js`** starts from Shyden Labs' shared settings,
+  `@shyden-labs/eslint-config` (shyden-labs/repo-template#391): `@eslint/js`
+  recommended and typescript-eslint's `strictTypeChecked`, with type
+  information, an unused disable comment as an error, and two named options:
+  `restrict-template-expressions` allows numbers (`` `line ${n}` ``), and
+  `no-unused-vars` ignores rest siblings. ShyTalk only adds to them, never
+  loosening one: its ignored folders, and a default project for the Astro
+  config, which sits outside `tsconfig.json`. The config is `.js` because
+  ESLint needs the `jiti` package to load a `.ts` config.
+- **Prettier** takes the same package's settings (`"prettier"` in
+  `package.json`): width 140 with single quotes.
   `.prettierignore` leaves out files that tools write (`package-lock.json`,
   `coverage/`) and Markdown, which is prose kept as written.
 

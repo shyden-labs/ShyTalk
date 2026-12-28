@@ -19,13 +19,15 @@ vi.mock('@shyden-labs/eslint-config', () => ({ default: shyden }));
 shyden.mockReturnValue(SHARED);
 
 const { default: config } = await import('../../eslint.config.js');
+// The unit config clears mocks before each test, so the call is read once the config has loaded.
+const calls = [...shyden.mock.calls];
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const sharedAt = config.indexOf(STAND_IN);
 const own = config.filter((c) => !SHARED.includes(c));
 
 describe('eslint.config.js', () => {
   it('starts from the shared settings, rooted at the repository', () => {
-    expect([shyden.mock.calls, sharedAt >= 0]).toEqual([[[{ tsconfigRootDir: ROOT }]], true]);
+    expect([calls, sharedAt >= 0]).toEqual([[[{ tsconfigRootDir: ROOT }]], true]);
   });
 
   it('leaves out only generated folders and the private, git-ignored working folder', () => {
