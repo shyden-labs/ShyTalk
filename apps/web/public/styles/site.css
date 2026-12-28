@@ -387,6 +387,12 @@ shydesk-support {
   --shydesk-error: var(--error);
 }
 
+/* The contact form holds 48em, just under the shortest ready form measured on DEV in every language and width (781 px,
+   shyden-labs/ShyTalk#726 AC3), so the support page does not move as the form draws. */
+shydesk-support[view='contact'] {
+  min-height: 48em;
+}
+
 /* Read by screen readers, never drawn. */
 .visually-hidden {
   position: absolute;
