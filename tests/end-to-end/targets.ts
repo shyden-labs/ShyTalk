@@ -54,3 +54,31 @@ export function e2eShydeskSecret(env: Record<string, string | undefined> = proce
   if (door !== '') return shydeskCallbackSecret(door);
   throw new Error('neither E2E_SHYDESK_CALLBACK_SECRET nor E2E_DOOR_SECRET is set: the sign-in journey cannot sign a suspension');
 }
+
+/** The two kinds of account the staff pages' tests sign in as (shyden-labs/ShyTalk#692): staff, and a member who is not. */
+export type E2eRole = 'staff' | 'member';
+
+/** An account the CI end-to-end run seeds into its local database before the Worker starts (shyden-labs/ShyTalk#692). */
+export interface E2eAccount {
+  id: string;
+  email: string;
+}
+
+/**
+ * The seeded account of `role` for one browser (shyden-labs/ShyTalk#692 AC1). Each browser has its own: the four run at
+ * once against one Worker, and an authenticator code is taken once, at a step above the last (RFC 6238 section 5.2),
+ * so a shared account would refuse the browsers that sign in after the first within the same 30 seconds.
+ */
+export function e2eAccount(role: E2eRole, browser: string): E2eAccount {
+  return { id: `e2e-${role}-${browser}`, email: `e2e-${role}-${browser}@example.com` };
+}
+
+/**
+ * The authenticator key of a seeded account for one CI end-to-end run (shyden-labs/ShyTalk#692): 20 bytes (RFC 4226's
+ * recommended length) of the run's door secret hashed under the account's id, so the seeding config and every Playwright
+ * process agree on it with nothing more to pass.
+ */
+export function e2eAuthenticatorKey(doorSecret: string, accountId: string): Uint8Array<ArrayBuffer> {
+  const digest = createHash('sha256').update(`shytalk-e2e-authenticator:${accountId}:${doorSecret}`).digest();
+  return new Uint8Array(digest.subarray(0, 20));
+}

@@ -32,15 +32,18 @@ export const previewImageUrl = (origin: string, path: string): string => `${orig
 
 const EACH_LANGUAGE = '[locale]/';
 
+/** The private API docs (shyden-labs/ShyTalk#100 AC3), shown only to staff: no visitor's page, so none is listed. */
+const PRIVATE = /(^|\/)staff\/api-docs\//;
+
 /**
  * The pages the site builds in `locale`, as built files, from the page files under `src/pages` (as a recursive
  * `readdirSync` lists them): a `[locale]` page in every language but English, a page in a language's own folder in
- * that language only, and any other page in English.
+ * that language only, and any other page in English. The private API docs are left out.
  */
 export function sitePages(files: readonly string[], locale: Locale): string[] {
   const built = files
     .map((file) => file.replaceAll('\\', '/'))
-    .filter((file) => file.endsWith('.astro'))
+    .filter((file) => file.endsWith('.astro') && !PRIVATE.test(file))
     .map((file) => file.replace(/\.astro$/, '.html'));
   if (locale === 'en') {
     return built.filter((file) => !file.startsWith(EACH_LANGUAGE) && !LOCALES.some((other) => file.startsWith(`${other}/`)));

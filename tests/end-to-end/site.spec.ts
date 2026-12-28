@@ -8,7 +8,7 @@
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Page } from '@playwright/test';
-import { test, expect, type Mailbox } from './fixture.ts';
+import { test, expect, standInMail, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
 import AxeBuilder from '@axe-core/playwright';
@@ -24,7 +24,8 @@ import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
-import { e2eShydeskSecret, e2eWebhookSecret } from './targets.ts';
+import { e2eAccount, e2eAuthenticatorKey, e2eShydeskSecret, e2eWebhookSecret, type E2eRole } from './targets.ts';
+import { SPEC_PATHS } from '../support/api-spec-paths.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
 import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
@@ -1025,4 +1026,152 @@ test('asking to recover shows the code step, and a cancel link answers on its pr
   await expect(cancelAnswer).toBeHidden();
   await page.getByRole('button', { name: t('en', 'account.cancelButton') }).click();
   await expect(cancelAnswer).toHaveText(t('en', 'account.cancelled'));
+});
+
+/**
+ * The private API docs (shyden-labs/ShyTalk#100 AC3) answer only staff: a visitor who is not signed in gets the
+ * site's own 404 page for the page and for the spec it reads, with nothing of either in the answer.
+ */
+test('the private API docs answer a signed-out visitor with the 404 page, the spec included', async ({ page, request }) => {
+  const refusals = await cspRefusals(page);
+  for (const path of ['/staff/api-docs/', '/staff/api-docs']) {
+    const response = await page.goto(path, { waitUntil: 'load' });
+    expect.soft(response?.status(), path).toBe(404);
+    await expect.soft(page.getByRole('navigation'), path).toBeVisible();
+    await expect.soft(page.locator('#swagger-ui'), path).toHaveCount(0);
+  }
+  const spec = await request.get('/staff/api-docs/openapi.json');
+  expect.soft(spec.status()).toBe(404);
+  expect.soft(spec.headers()['cache-control']).toBe('no-store');
+  expect.soft(await spec.text()).not.toContain('"openapi"');
+  expect.soft(refusals).toEqual([]);
+  // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+  expect(test.info().errors).toEqual([]);
+});
+
+/**
+ * Signs in as the run's seeded account of `role` for this browser (shyden-labs/ShyTalk#692 AC1) by real input: its
+ * address and the code its authenticator shows now, typed key by key, as a member signs in.
+ */
+async function signInAs(page: Page, role: E2eRole): Promise<void> {
+  const account = e2eAccount(role, test.info().project.name);
+  const key = e2eAuthenticatorKey(process.env.E2E_DOOR_SECRET ?? '', account.id);
+  // The sign-in page asks for a mailed code first, then the authenticator as the second step (shyden-labs/ShyTalk#677).
+  // The seeded address is no test's own: its code is read from the stand-in, waiting for a code mail newer than any it held.
+  const newest = (): Promise<{ subject: string; text: string } | null> => standInMail(page.request, account.email).catch(() => null);
+  const before = (await newest())?.text;
+  await page.goto('/sign-in/', { waitUntil: 'load' });
+  await page.getByLabel(t('en', 'account.emailLabel')).pressSequentially(account.email);
+  await mailSlot();
+  await page.getByRole('button', { name: t('en', 'account.sendCode') }).click();
+  await expect(page.getByRole('status')).toHaveText(t('en', 'account.sent'));
+  await expect
+    .poll(
+      async () => {
+        const mail = await newest();
+        return mail?.subject === t('en', 'email.codeSubject') && mail.text !== before;
+      },
+      { timeout: MAIL_CEILING_MS },
+    )
+    .toBe(true);
+  const mail = await newest();
+  if (mail === null) throw new Error(`the stand-in holds no mail for ${account.email}`);
+  await page.getByLabel(t('en', 'account.codeLabel')).pressSequentially(codeIn(mail));
+  await page.getByRole('button', { name: t('en', 'account.signInWithCode'), exact: true }).click();
+  await expect(page.getByTestId('second-step')).toBeVisible();
+  await page.getByLabel(t('en', 'account.authenticatorCodeLabel')).pressSequentially(await totpAt(key, 0));
+  await page.getByRole('button', { name: t('en', 'account.signInWithAuthenticator'), exact: true }).click();
+  await page.waitForURL('**/account/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('en', 'account.accountTitle'));
+}
+
+/** axe, contrast included, and each form field's edge at 3:1 (shyden-labs/ShyTalk#557), on the page as it stands. */
+async function axeAndFields(page: Page, label: string): Promise<void> {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
+  expect
+    .soft(
+      // Each rule with the first nodes it names, so a failure says where to look (shyden-labs/ShyTalk#696).
+      [
+        ...violations.map(
+          ({ id, nodes }) =>
+            `${id}: ${String(nodes.length)} (${nodes
+              .slice(0, 3)
+              .map(({ target }) => target.join(' '))
+              .join('; ')})`,
+        ),
+        ...fields,
+      ],
+      `${label}: axe, and each field's edge at 3:1`,
+    )
+    .toEqual([]);
+}
+
+/**
+ * Signed in as staff (shyden-labs/ShyTalk#692 AC1-3), in light and then dark mode (global rule 2026-11-25): the API docs
+ * show Swagger UI with every documented path, only the page's own address under Servers and no CSP refusal, and pass
+ * axe with each field's edge at 3:1 once every operation is opened; the floor page shows its form, passing the same.
+ */
+test('signed in as staff, the API docs and the floor page pass axe in light and dark mode, every operation opened', async ({ page }) => {
+  // One journey, both modes (shyden-labs/ShyTalk#586), outgrows the 30 s test timeout: each of the 33 operations takes
+  // a real click of 0.6 to 2.1 s to open and axe reads the opened page in up to 11 s, about 96 s for Firefox's two modes
+  // (PR #693 run 51911609277's blob reports). Swagger re-renders the growing page on each click, so later clicks take
+  // longer: on PR #697 run 51918875896 Firefox took 132 s and WebKit ran past 150 s (66 clicks 80 s, their checks 46 s,
+  // axe 23 s, in its blob report) with every other step done. Playwright's per-test timeout, about 1.7 times that.
+  test.setTimeout(300_000);
+  const refusals = await cspRefusals(page);
+  await signInAs(page, 'staff');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const response = await page.goto('/staff/api-docs/', { waitUntil: 'load' });
+    expect.soft(response?.status(), `${scheme}: the docs page`).toBe(200);
+    const operations = page.locator('.opblock-summary-control');
+    await expect(operations.first()).toBeVisible();
+    const paths = await page.locator('.opblock-summary-path').evaluateAll((spans) => spans.map((span) => span.dataset.path ?? ''));
+    expect
+      .soft(
+        [...new Set(paths)].sort((a, b) => a.localeCompare(b)),
+        `${scheme}: every documented path`,
+      )
+      .toEqual(SPEC_PATHS);
+    const servers = page.locator('.servers select option');
+    await expect.soft(servers, `${scheme}: one server`).toHaveCount(1);
+    await expect.soft(servers.first(), `${scheme}: the page's own address`).toHaveAttribute('value', new URL(page.url()).origin);
+    for (const operation of await operations.all()) {
+      await operation.click();
+      await expect.soft(operation).toHaveAttribute('aria-expanded', 'true');
+    }
+    await axeAndFields(page, `/staff/api-docs/ ${scheme}`);
+
+    await page.goto('/staff/floor', { waitUntil: 'load' });
+    await expect.soft(page.getByTestId('floor-android'), `${scheme}: the floor form`).toBeVisible();
+    await expect.soft(page.getByTestId('floor-ios'), `${scheme}: the floor form`).toBeVisible();
+    await expect.soft(page.getByTestId('staff-floor-answer')).toBeHidden();
+    await brandLook(page, `/staff/floor ${scheme}`);
+  }
+  expect.soft(refusals).toEqual([]);
+  // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+  expect(test.info().errors).toEqual([]);
+});
+
+/**
+ * A signed-in member who is not staff (shyden-labs/ShyTalk#692 AC4) gets the 404 page from the API docs, the spec
+ * included, and the not-allowed message on the floor page, its form kept hidden.
+ */
+test('a signed-in member who is not staff gets the 404 page from the API docs and the not-allowed message on the floor page', async ({
+  page,
+}) => {
+  await signInAs(page, 'member');
+  const response = await page.goto('/staff/api-docs/', { waitUntil: 'load' });
+  expect.soft(response?.status()).toBe(404);
+  await expect.soft(page.getByRole('navigation')).toBeVisible();
+  await expect.soft(page.locator('#swagger-ui')).toHaveCount(0);
+  const spec = await page.request.get('/staff/api-docs/openapi.json');
+  expect.soft(spec.status()).toBe(404);
+  expect.soft(await spec.text()).not.toContain('"openapi"');
+  await page.goto('/staff/floor', { waitUntil: 'load' });
+  await expect.soft(page.getByTestId('staff-floor-answer')).toHaveText(t('en', 'staff.floor.notAllowed'));
+  await expect.soft(page.getByTestId('floor-android')).toBeHidden();
+  // Every soft check above held (shyden-labs/ShyTalk#353: one hard assertion SonarCloud counts, S2699).
+  expect(test.info().errors).toEqual([]);
 });
