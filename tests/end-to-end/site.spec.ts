@@ -479,7 +479,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     test(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async ({ page }) => {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path, { waitUntil: 'load' });
+        // The page itself answers, not the site's 404 page, which wears the same look (shyden-labs/ShyTalk#685 AC3).
+        const response = await page.goto(path, { waitUntil: 'load' });
+        expect.soft(response?.status(), `${path} ${scheme}`).toBe(200);
         // The account and staff floor pages send a signed-out visitor on to sign in once their session check answers:
         // judged where it lands, once that page has loaded its styles (its heading is in the document before they apply).
         if (path.endsWith('/account/') || path.endsWith('/staff/floor')) {

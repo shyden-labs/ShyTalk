@@ -36,6 +36,7 @@ export const SITE_PAGE_FILES: readonly string[] = [
   'id/terms.astro',
   'index.astro',
   'privacy.astro',
+  'proof-685.astro',
   'recover/cancel/index.astro',
   'recover/index.astro',
   'roadmap.astro',
