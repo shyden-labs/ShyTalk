@@ -25,6 +25,7 @@ import { FULL_NAME_WIDTH, nextLocale, wantedLive, type MenuLive } from '../suppo
 import { MILESTONES, boardDelivery, linePattern, stateEndings, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
 import { e2eShydeskSecret, e2eWebhookSecret } from '../end-to-end/targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
+import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
@@ -983,7 +984,11 @@ const SUSPENSION_JOURNEY: IphoneCase = counted(
     const door = doorPass();
     // The app's first step is an email code too, then the second step with its challenge (#677).
     const asApp = (path: string, body: unknown) =>
-      fetch(new URL(path, base), { method: 'POST', headers: { 'content-type': 'application/json', ...door }, body: JSON.stringify(body) });
+      fetch(new URL(path, base), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...door, ...appHeaders('android', '1.0.0') },
+        body: JSON.stringify(body),
+      });
     check.equal((await asApp('/api/app/email/start', { email: address, purpose: 'sign-in' })).status, 202);
     const appSignInCode = await check.poll(() =>
       waitFor(

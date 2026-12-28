@@ -241,5 +241,23 @@
     "m17Name": "Launch",
     "m17Summary": "ShyTalk on the App Store and Google Play.",
     "m17Brings1": "Download ShyTalk on iPhone and Android"
+  },
+  "staff": {
+    "floor": {
+      "title": "App version floor",
+      "intro": "Set the oldest app version each phone may use. Anyone on an older app is asked to update.",
+      "android": "Android",
+      "ios": "iPhone and iPad",
+      "current": "Current floor: {version}",
+      "none": "No floor is set.",
+      "versionLabel": "New floor, for example 1.4.0",
+      "set": "Set floor",
+      "saved": "The floor is set.",
+      "invalid": "Enter a version as three numbers, such as 1.4.0.",
+      "notAllowed": "Only staff can use this page.",
+      "lower": "This is lower than the current floor ({current}), so older apps could be used again.",
+      "setAnyway": "Set it anyway",
+      "failed": "Something went wrong. Please try again later."
+    }
   }
 }

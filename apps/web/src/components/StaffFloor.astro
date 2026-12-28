@@ -1,0 +1,123 @@
+---
+import Base from '../layouts/Base.astro';
+import { localePath, t, type Locale } from '../i18n/t.ts';
+
+/**
+ * The staff floor page (plan 6.1 Task 4, shyden-labs/ShyTalk#77 AC4): the
+ * oldest app version each phone platform may use, read and set through the
+ * staff API. Only a member holding `floor.manage` sees the form; signed out,
+ * it goes to the sign-in page. A floor lower than the current one is set
+ * only after "Set it anyway".
+ */
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const line = (key: string): string => t(locale, `staff.floor.${key}`);
+const keys = ['current', 'none', 'saved', 'invalid', 'notAllowed', 'lower', 'failed'];
+const data = Object.fromEntries(keys.map((key) => [`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, line(key)]));
+const platforms = [
+  { id: 'android', label: line('android') },
+  { id: 'ios', label: line('ios') },
+] as const;
+---
+
+<Base locale={locale} title={line('title')}>
+  <h1>{line('title')}</h1>
+  <noscript><p>{t(locale, 'account.noScript')}</p></noscript>
+  <div id="staff-floor" data-locale={locale} data-sign-in={localePath(locale, '/sign-in/')} {...data}>
+    <p id="staff-floor-answer" data-testid="staff-floor-answer" role="status" hidden></p>
+    <div id="staff-floor-form" hidden>
+      <p>{line('intro')}</p>
+      {
+        platforms.map(({ id, label }) => (
+          <form class="floor" data-platform={id} data-testid={`floor-${id}`}>
+            <h2>{label}</h2>
+            <p class="floor-current" data-testid={`floor-${id}-current`} />
+            <p>
+              <label for={`floor-${id}-version`}>{line('versionLabel')}</label>
+              <input id={`floor-${id}-version`} name="version" type="text" inputmode="decimal" autocomplete="off" required />
+            </p>
+            <p>
+              <button type="submit">{line('set')}</button>
+              <button class="floor-force" type="button" hidden>
+                {line('setAnyway')}
+              </button>
+            </p>
+          </form>
+        ))
+      }
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { call } from '../account/api.ts';
+  import { accessState, floorMessage } from '../staff/answers.ts';
+
+  type Floors = Record<string, string | null>;
+
+  const root = document.querySelector<HTMLElement>('#staff-floor');
+  const answer = document.querySelector<HTMLElement>('#staff-floor-answer');
+  const form = document.querySelector<HTMLElement>('#staff-floor-form');
+  const text = (key: string): string => root?.dataset[key] ?? '';
+  const say = (message: string): void => {
+    if (!answer) return;
+    answer.textContent = message;
+    answer.hidden = false;
+  };
+
+  function showFloors(floors: Floors): void {
+    for (const entry of document.querySelectorAll<HTMLFormElement>('form.floor')) {
+      const current = floors[entry.dataset['platform'] ?? ''] ?? null;
+      const shown = entry.querySelector<HTMLElement>('.floor-current');
+      if (shown) shown.textContent = current === null ? text('none') : text('current').replace('{version}', current);
+    }
+  }
+
+  /** The current floors, or a failure line; true when they were shown. */
+  async function readFloors(): Promise<boolean> {
+    const read = await call('floor', undefined, 'GET', 'staff');
+    if (read.status !== 200 || typeof read.body !== 'object' || read.body === null) {
+      say(text(read.status === 403 ? 'notAllowed' : 'failed'));
+      return false;
+    }
+    showFloors(read.body as Floors);
+    return true;
+  }
+
+  async function setFloor(entry: HTMLFormElement, force: boolean): Promise<void> {
+    const platform = entry.dataset['platform'];
+    const version = new FormData(entry).get('version')?.toString().trim() ?? '';
+    const forceButton = entry.querySelector<HTMLButtonElement>('.floor-force');
+    if (forceButton) forceButton.hidden = true;
+    const sent = await call('floor', force ? { platform, version, force: true } : { platform, version }, 'POST', 'staff');
+    const result = floorMessage(sent.status, sent.body);
+    if (result.message === 'signedOut') return location.assign(text('signIn') || '/');
+    if (result.message === 'lower') {
+      say(text('lower').replace('{current}', result.current));
+      if (forceButton) forceButton.hidden = false;
+      return;
+    }
+    say(text(result.message));
+    if (result.message === 'saved') await readFloors();
+  }
+
+  async function start(): Promise<void> {
+    const me = await call('me', undefined, 'GET', 'staff');
+    const state = accessState(me.status, me.body);
+    if (state === 'signedOut') return location.assign(text('signIn') || '/');
+    if (state !== 'allowed') return say(text(state));
+    if (!(await readFloors())) return;
+    for (const entry of document.querySelectorAll<HTMLFormElement>('form.floor')) {
+      entry.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void setFloor(entry, false);
+      });
+      entry.querySelector('.floor-force')?.addEventListener('click', () => void setFloor(entry, true));
+    }
+    if (form) form.hidden = false;
+  }
+
+  void start();
+</script>

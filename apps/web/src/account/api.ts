@@ -4,19 +4,25 @@
  * cookies. A lost connection answers status 0, which every page's answer
  * mapping reads as a failure.
  */
+/** The website names itself on every app call; it has no version floor (shyden-labs/ShyTalk#77). */
+const PLATFORM = { 'X-ShyTalk-Platform': 'web' };
+
 export interface Answer {
   status: number;
   body: unknown;
 }
 
-export async function call(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST'): Promise<Answer> {
+/** `app` is the member API; `staff` the staff API (plan 6.1 Task 4, #77), which the same site session reaches. */
+export type Api = 'app' | 'staff';
+
+export async function call(path: string, body?: unknown, method: 'GET' | 'POST' | 'DELETE' = 'POST', api: Api = 'app'): Promise<Answer> {
   const init: RequestInit =
     method === 'POST'
-      ? { method, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-      : { method, credentials: 'same-origin' };
+      ? { method, credentials: 'same-origin', headers: { 'content-type': 'application/json', ...PLATFORM }, body: JSON.stringify(body) }
+      : { method, credentials: 'same-origin', headers: PLATFORM };
   let response: Response;
   try {
-    response = await fetch(`/api/app/${path}`, init);
+    response = await fetch(`/api/${api}/${path}`, init);
   } catch {
     return { status: 0, body: null };
   }

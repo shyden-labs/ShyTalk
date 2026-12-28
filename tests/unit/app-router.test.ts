@@ -1,3 +1,4 @@
+import { appHeaders } from '../support/app-headers.ts';
 import { describe, it, expect } from 'vitest';
 import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
@@ -29,7 +30,8 @@ function env(environment: WebEnv['ENVIRONMENT_NAME']): WebEnv {
   };
 }
 
-const get = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });
+const get = (path: string): Request =>
+  new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') } });
 
 describe('/api/app/*', () => {
   it.each(['dev', 'test', 'prod'] as const)('health answers 200 naming %s, never cached', async (environment) => {
@@ -102,7 +104,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request(`https://site.example.test${path}`, {
       method: 'POST',
       body,
-      headers: { [DOOR_SECRET_HEADER]: SECRET },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') },
     });
 
   it.each(['/api/app/sign-in/google', '/api/app/sign-in/apple'])(
@@ -130,7 +132,7 @@ describe('/api/app/sign-in and sign-out', () => {
     new Request('https://site.example.test/api/app/email/start', {
       method: 'POST',
       body: JSON.stringify({ email: 'new@example.test', purpose: 'sign-up', locale: 'en', terms: LEGAL_VERSION }),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web'), 'content-type': 'application/json' },
     });
   /** As `ready`, with a database whose send-limit insert changes nothing, so a start that passes the switch answers 429. */
   const limited = (SIGNUPS_OPEN: string): WebEnv => ({
@@ -223,7 +225,7 @@ describe('/api/app/sign-in and sign-out', () => {
     const request = new Request(`https://site.example.test${path}`, {
       method: 'POST',
       body: JSON.stringify({ email: 'm@example.test', code: '123456', response: {} }),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web'), 'content-type': 'application/json' },
     });
     const response = await handle(request, { ...ready(), TOTP_KEY: 'a-test-totp-key' });
     expect(response.status).toBe(401);
@@ -241,7 +243,7 @@ describe('/api/app/sign-in and sign-out', () => {
 
   it('/api/app/sign-up/finish reaches the sign-up finish handler (GET answers 405)', async () => {
     const response = await handle(
-      new Request('https://site.example.test/api/app/sign-up/finish', { headers: { [DOOR_SECRET_HEADER]: SECRET } }),
+      new Request('https://site.example.test/api/app/sign-up/finish', { headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') } }),
       ready(),
     );
     expect(response.status).toBe(405);
@@ -383,5 +385,38 @@ describe('json', () => {
     const response = json(200, {}, '"v7"');
     expect(response.headers.get('etag')).toBe('"v7"');
     expect(response.headers.get('cache-control')).toBeNull();
+  });
+});
+
+// The staff API (plan 6.1 Task 4, shyden-labs/ShyTalk#77 AC3) is reached under /api/staff/, only where sign-in works.
+describe('/api/staff/*', () => {
+  const staffReady = (): WebEnv => ({
+    ...env('dev'),
+    DB: {
+      prepare: () => ({ first: <T>() => Promise.resolve({ name: 'dev' } as T), bind: () => ({}) }),
+      batch: () => Promise.resolve([]),
+      exec: () => Promise.resolve({}),
+    } as D1Like,
+    SITE_ORIGIN: 'https://site.example.test',
+    BETTER_AUTH_SECRET: 'a-test-secret-that-is-long-enough-for-better-auth',
+    GOOGLE_CLIENT_IDS: 'web.apps.googleusercontent.com',
+    APPLE_AUDIENCES: 'com.shyden.shytalk',
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+  });
+  const post = (path: string): Request =>
+    new Request(`https://site.example.test${path}`, { method: 'POST', headers: { [DOOR_SECRET_HEADER]: SECRET } });
+
+  it('reaches the staff API, which answers a POST to /api/staff/me with 405', async () => {
+    const response = await handle(post('/api/staff/me'), staffReady());
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('GET');
+  });
+
+  it('answers 503 where sign-in is not set up', async () => {
+    const response = await handle(get('/api/staff/me'), env('dev'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'sign_in_unavailable' });
   });
 });

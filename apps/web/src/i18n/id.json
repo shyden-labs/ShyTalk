@@ -241,5 +241,23 @@
     "m17Name": "Peluncuran",
     "m17Summary": "ShyTalk di App Store dan Google Play.",
     "m17Brings1": "Unduh ShyTalk di iPhone dan Android"
+  },
+  "staff": {
+    "floor": {
+      "title": "Batas versi aplikasi",
+      "intro": "Tetapkan versi aplikasi tertua yang boleh digunakan di setiap ponsel. Siapa pun yang memakai aplikasi yang lebih lama akan diminta memperbaruinya.",
+      "android": "Android",
+      "ios": "iPhone dan iPad",
+      "current": "Batas saat ini: {version}",
+      "none": "Belum ada batas yang ditetapkan.",
+      "versionLabel": "Batas baru, misalnya 1.4.0",
+      "set": "Tetapkan batas",
+      "saved": "Batas sudah ditetapkan.",
+      "invalid": "Masukkan versi berupa tiga angka, seperti 1.4.0.",
+      "notAllowed": "Hanya staf yang dapat menggunakan halaman ini.",
+      "lower": "Ini lebih rendah dari batas saat ini ({current}), sehingga aplikasi lama dapat digunakan lagi.",
+      "setAnyway": "Tetapkan versi ini meskipun lebih rendah",
+      "failed": "Terjadi kesalahan. Silakan coba lagi nanti."
+    }
   }
 }

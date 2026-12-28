@@ -26,6 +26,7 @@ import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
 import { e2eShydeskSecret, e2eWebhookSecret } from './targets.ts';
 import { suspensionDelivery } from '../support/shydesk-delivery.ts';
+import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 
@@ -478,9 +479,9 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.goto(path, { waitUntil: 'load' });
-        // The account page sends a signed-out visitor on to sign in once its session check answers: judged where it
-        // lands, once that page has loaded its styles (its heading is in the document before they apply).
-        if (path.endsWith('/account/')) {
+        // The account and staff floor pages send a signed-out visitor on to sign in once their session check answers:
+        // judged where it lands, once that page has loaded its styles (its heading is in the document before they apply).
+        if (path.endsWith('/account/') || path.endsWith('/staff/floor')) {
           await expect(page.getByRole('heading', { level: 1 })).toHaveText(t(locale, 'account.signInTitle'));
           await page.waitForLoadState('load');
         }
@@ -902,18 +903,28 @@ test('a ShyDesk suspension blocks the member, whose sign-in then says so and lin
   // The app signs in from the same connection as this browser, as a phone on the same home network does: since #400 it
   // spends this member's own tries, not the connection's, so other journeys keep their own. No
   // client may name its own address (Cloudflare refuses a cf-connecting-ip header on a deployed host, error 1000).
-  // The app's first step is an email code too, then the second step with its challenge (#677).
+  // The app's first step is an email code too, then the second step with its challenge (#677). Each call names its
+  // platform and version as every app call must, or the version floor refuses it with 426 (#77 AC1).
   const lastCode = codeIn(await mailbox.anyMail());
   await mailSlot();
-  expect((await page.request.post('/api/app/email/start', { data: { email: mailbox.address, purpose: 'sign-in' } })).status()).toBe(202);
+  expect(
+    (
+      await page.request.post('/api/app/email/start', {
+        data: { email: mailbox.address, purpose: 'sign-in' },
+        headers: appHeaders('android', '1.0.0'),
+      })
+    ).status(),
+  ).toBe(202);
   await expect.poll(async () => codeIn(await mailbox.anyMail()), { timeout: MAIL_CEILING_MS }).not.toBe(lastCode);
   const firstStep = await page.request.post('/api/app/email/verify', {
     data: { email: mailbox.address, purpose: 'sign-in', code: codeIn(await mailbox.anyMail()) },
+    headers: appHeaders('android', '1.0.0'),
   });
   expect(firstStep.status()).toBe(200);
   const { secondStep } = (await firstStep.json()) as { secondStep: { challenge: string } };
   const viaApp = await page.request.post('/api/app/sign-in/recovery-code', {
     data: { challenge: secondStep.challenge, code: codes[1] ?? '' },
+    headers: appHeaders('android', '1.0.0'),
   });
   expect(viaApp.status()).toBe(200);
   const { userId } = (await viaApp.json()) as { userId: string };

@@ -6,6 +6,7 @@ import addFormats from 'ajv-formats';
 import { handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { API_ROUTES } from '../../workers/web/src/api-routes.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
+import { PLATFORM_HEADER, VERSION_HEADER } from '../../workers/web/src/app/floor.ts';
 
 /**
  * ShyTalk's API docs (shyden-labs/ShyTalk#100): `docs/api/openapi.yaml` is hand-written, and this contract test holds
@@ -16,11 +17,12 @@ import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/inde
  */
 
 type SpecResponse = { $ref?: string; content?: Record<string, { schema: object }> };
-type Operation = { responses: Record<string, SpecResponse> };
+type Parameter = { $ref?: string; in?: string; name?: string };
+type Operation = { parameters?: Parameter[]; responses: Record<string, SpecResponse> };
 type Spec = {
   openapi: string;
-  paths: Record<string, Record<string, Operation>>;
-  components?: { schemas?: Record<string, object>; responses?: Record<string, SpecResponse> };
+  paths: Record<string, Record<string, Operation> & { parameters?: Parameter[] }>;
+  components?: { schemas?: Record<string, object>; responses?: Record<string, SpecResponse>; parameters?: Record<string, Parameter> };
 };
 
 // Better Auth reads its tables before any session, which no stand-in database can satisfy: every request here is signed out.
@@ -75,11 +77,14 @@ const env = (): WebEnv => ({
 /** `path` with each `{parameter}` filled in. */
 const filled = (path: string): string => path.replace(/\{[^}]+\}/g, 'example');
 
-const send = (method: string, path: string): Promise<Response> =>
+/** The website names itself, so the version floor (shyden-labs/ShyTalk#77) lets it through to the route itself. */
+const AS_WEBSITE = { [PLATFORM_HEADER]: 'web' };
+
+const send = (method: string, path: string, named: Record<string, string> = AS_WEBSITE): Promise<Response> =>
   handle(
     new Request(`https://site.example.test${filled(path)}`, {
       method: method.toUpperCase(),
-      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json' },
+      headers: { [DOOR_SECRET_HEADER]: SECRET, 'content-type': 'application/json', ...named },
       ...(method === 'get' ? {} : { body: '{' }),
     }),
     env(),
@@ -113,8 +118,8 @@ describe('docs/api/openapi.yaml', () => {
     expect(API_ROUTES).toContain(path);
   });
 
-  it.each(Object.entries(spec.paths))('%s documents exactly one method', (_path, item) => {
-    expect(METHODS.filter((method) => item[method] !== undefined)).toHaveLength(1);
+  it.each(Object.entries(spec.paths))('%s documents at least one method', (_path, item) => {
+    expect(METHODS.filter((method) => item[method] !== undefined).length).toBeGreaterThan(0);
   });
 
   it.each(operations.map(({ path, method, operation }) => [method.toUpperCase(), path, operation] as const))(
@@ -131,13 +136,56 @@ describe('docs/api/openapi.yaml', () => {
     },
   );
 
+  /** Each path's documented methods, upper case and in `METHODS` order, as a 405's `allow` header lists them. */
+  const allowed = (path: string): string[] =>
+    METHODS.filter((method) => spec.paths[path]?.[method] !== undefined).map((method) => method.toUpperCase());
+
   it.each(
-    operations.flatMap(({ path, method }) =>
-      METHODS.filter((other) => other !== method).map((other) => [other.toUpperCase(), path, method.toUpperCase()] as const),
+    Object.keys(spec.paths).flatMap((path) =>
+      METHODS.filter((other) => !allowed(path).includes(other.toUpperCase())).map(
+        (other) => [other.toUpperCase(), path, allowed(path).join(', ')] as const,
+      ),
     ),
   )('%s %s answers 405 allowing only %s', async (other, path, allowed) => {
     const response = await send(other.toLowerCase(), path);
     expect(response.status).toBe(405);
     expect(response.headers.get('allow')).toBe(allowed);
   });
+
+  /** The app's operations held to the version floor: every one under /api/app/ but health. */
+  const floored = operations.filter(({ path }) => path.startsWith('/api/app/') && path !== '/api/app/health');
+
+  /** The header names an operation documents, its path's own parameters included, each `$ref` followed. */
+  const headers = (path: string, operation: Operation): string[] =>
+    [...(spec.paths[path]?.parameters ?? []), ...(operation.parameters ?? [])]
+      .map((parameter) =>
+        parameter.$ref === undefined ? parameter : spec.components?.parameters?.[parameter.$ref.replace('#/components/parameters/', '')],
+      )
+      .filter((parameter) => parameter?.in === 'header')
+      .map((parameter) => parameter?.name ?? '');
+
+  it('holds some operations to the version floor', () => {
+    expect(floored.length).toBeGreaterThan(0);
+  });
+
+  it.each(floored.map(({ path, method, operation }) => [method.toUpperCase(), path, operation] as const))(
+    '%s %s documents the headers the version floor reads',
+    (_method, path, operation) => {
+      expect(headers(path, operation)).toEqual(expect.arrayContaining([PLATFORM_HEADER, VERSION_HEADER]));
+    },
+  );
+
+  it.each(floored.map(({ path, method, operation }) => [method.toUpperCase(), path, operation] as const))(
+    '%s %s answers a caller that does not name itself as documented',
+    async (method, path, operation) => {
+      const response = await send(method.toLowerCase(), path, {});
+      expect(response.status).toBe(426);
+      const documented = operation.responses['426'];
+      expect(documented, `${method} ${path} does not document 426`).toBeDefined();
+      const schema = documented === undefined ? undefined : resolved(documented).content?.['application/json']?.schema;
+      expect(schema, `${method} ${path}'s 426 has no JSON schema`).toBeDefined();
+      const body: unknown = await response.json();
+      expect(ajv.validate(rehomed(schema as object), body), `${method} ${path} 426: ${ajv.errorsText()}`).toBe(true);
+    },
+  );
 });

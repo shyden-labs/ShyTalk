@@ -6,6 +6,7 @@ import { CLOSED_TESTING_ROUTES } from './api/closed-testing.ts';
 import { APP_API_ROUTES } from './app/router.ts';
 import { SHYDESK_CALLBACK_PATH } from './moderation/callback-route.ts';
 import { ROADMAP_JSON, ROADMAP_LIVE } from './roadmap/routes.ts';
+import { STAFF_ROUTES } from './staff/floor-route.ts';
 
 export const API_ROUTES: readonly string[] = [
   ...APP_API_ROUTES,
@@ -13,4 +14,5 @@ export const API_ROUTES: readonly string[] = [
   ROADMAP_JSON,
   ROADMAP_LIVE,
   SHYDESK_CALLBACK_PATH,
+  ...STAFF_ROUTES,
 ];
