@@ -85,6 +85,7 @@ function setting(rows: Rows) {
     DB,
     SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
     SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
   } as unknown as EmailEnv;
   const tokens = ['token-one', 'token-two'];
   const signedIn: { id: string; email: string }[] = [];
