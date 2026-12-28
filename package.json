@@ -21,12 +21,12 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@eslint/js": "10.0.1",
     "@fontsource/noto-sans": "6.0.0",
     "@fontsource/noto-sans-sc": "6.0.0",
     "@fontsource/noto-sans-thai": "6.0.0",
     "@fontsource/outfit": "6.0.0",
     "@playwright/test": "1.66.1",
+    "@shyden-labs/eslint-config": "0.6.0",
     "@shyden-labs/playwright-devices": ">=0.3.1",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
@@ -38,7 +38,6 @@
     "prettier": "3.10.3",
     "swagger-ui-dist": "5.36.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0",
     "vitest": "5.1.2",
     "wrangler": "4.177.0",
     "yaml": "2.9.1"
@@ -70,5 +69,6 @@
     "better-call": "1.4.9",
     "jose": "6.3.1",
     "valibot": "1.6.0"
-  }
+  },
+  "prettier": "@shyden-labs/eslint-config/prettier"
 }
