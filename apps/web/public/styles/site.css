@@ -372,9 +372,12 @@ main:has(.holding) {
   }
 }
 
-/* ShyDesk's support piece, in the site's colours (shyden-labs/ShyTalk#37). */
+/* ShyDesk's support piece, in the site's colours (shyden-labs/ShyTalk#37), its space held before its script draws it so
+   the page does not move as it loads: 3em is its loading and link-invalid height (shyden-labs/ShyTalk#726,
+   shyden-labs/shydesk#463, after web.dev's Optimize CLS guidance). */
 shydesk-support {
   display: block;
+  min-height: 3em;
   --shydesk-font: inherit;
   --shydesk-text: var(--ink);
   --shydesk-background: var(--paper);
