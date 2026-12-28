@@ -7,7 +7,7 @@
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, standInMail, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
@@ -149,6 +149,19 @@ async function brandLookInDark(page: Page, path: string): Promise<void> {
   await page.goto(path, { waitUntil: 'load' });
   await brandLook(page, `${path} dark`);
   await page.emulateMedia({ colorScheme: 'light' });
+}
+
+/**
+ * The space ShyDesk's support piece holds before its script draws it (shyden-labs/ShyTalk#726; shyden-labs/shydesk#463,
+ * after web.dev's Optimize CLS guidance): a block at least 3em tall, so the page does not move as the piece loads.
+ */
+const RESERVED_SPACE = { display: 'block', minHeightInEm: 3 };
+
+async function reservedSpace(piece: Locator): Promise<{ display: string; minHeightInEm: number }> {
+  return piece.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { display: style.display, minHeightInEm: Number.parseFloat(style.minHeight) / Number.parseFloat(style.fontSize) };
+  });
 }
 
 /** The name the page calls to hand each Content Security Policy violation back to the test. */
@@ -447,9 +460,14 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(piece).toHaveAttribute('view', 'contact');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586), and the piece's space held in each (shyden-labs/ShyTalk#726).
     await brandLook(page, `${localePath(locale, SUPPORT_PATH)} light`);
-    await brandLookInDark(page, localePath(locale, SUPPORT_PATH));
+    expect.soft(await reservedSpace(piece), 'light').toEqual(RESERVED_SPACE);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
+    await brandLook(page, `${localePath(locale, SUPPORT_PATH)} dark`);
+    expect.soft(await reservedSpace(piece), 'dark').toEqual(RESERVED_SPACE);
+    await page.emulateMedia({ colorScheme: 'light' });
     expect(refusals).toEqual([]);
   });
 
