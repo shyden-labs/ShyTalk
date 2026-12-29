@@ -83,6 +83,8 @@ export interface WebEnv extends HookEnv {
   SITE_ORIGIN?: string;
   /** "true" while production holds (a var, prod only): every address answers the holding page (shyden-labs/ShyTalk#261). */
   HOLDING?: string;
+  /** "true" on DEV while production holds (a var, dev only): its homes answer the holding page live answers (shyden-labs/ShyTalk#741). */
+  LIVE_HOLDS?: string;
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_IDS?: string;
   APPLE_AUDIENCES?: string;
