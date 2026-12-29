@@ -129,7 +129,7 @@ describe('smoke.yml', () => {
         '        timeout-minutes: 5',
         '        env:',
         '          SMOKE_ADDRESS: ${{ inputs.rehearsal && http://127.0.0.1:8080 || inputs.address }}',
-        '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || inputs.environment == dev && smoke-checks.json,smoke-checks.dev.json || smoke-checks.json }}',
+        '          SMOKE_CHECKS: ${{ inputs.rehearsal && tests/fixtures/smoke-site/smoke-checks.json || inputs.environment == dev && smoke-checks.json,smoke-checks.dev.json,smoke-checks.live.json || smoke-checks.json,smoke-checks.home.json }}',
         '          SMOKE_DEV_DOOR: ${{ inputs.dev-door }}',
         '          DEV_PASS: ${{ steps.pass.outputs.pass }}',
         '          SMOKE_SHYDESK_TICKET: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}',

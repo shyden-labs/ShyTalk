@@ -353,7 +353,7 @@ describe('the smoke after the production deploy', () => {
         '        env:',
         '          NODE_VERSION: ${{ steps.node.outputs.version }}',
         `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
-        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json,smoke-checks.home.json' }}`,
         '        run: |',
         '          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \\',
         "            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'",

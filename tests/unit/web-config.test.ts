@@ -97,6 +97,8 @@ describe('app sign-in config', () => {
         MAIL_FROM: MAIL[name as keyof typeof MAIL].from,
         // Production holds until the full release; dev and test never do (shyden-labs/ShyTalk#261).
         ...(name === 'prod' ? { HOLDING: 'true' } : {}),
+        // DEV's homes show the holding page live shows, so DEV is never behind live (shyden-labs/ShyTalk#741).
+        ...(name === 'dev' ? { LIVE_HOLDS: 'true' } : {}),
         // The ShyDesk each environment's support pages embed (shyden-labs/ShyTalk#37): TEST uses the live desk.
         SHYDESK_ORIGIN: name === 'dev' ? 'https://shydesk.shydesk-non-prod.workers.dev' : 'https://shydesk.dpdns.org',
         // The roadmap reads the board as its read-only App, the same in every environment (shyden-labs/ShyTalk#320, #321).
