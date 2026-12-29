@@ -50,23 +50,34 @@ interface StoredReading {
   do_requests: number;
 }
 
-/** Today's usage: the stored reading while it is under `CACHE_MS` old, otherwise a fresh read, stored. */
+function fromStored(stored: StoredReading): Usage {
+  return {
+    workersRequests: stored.workers_requests,
+    d1RowsRead: stored.d1_rows_read,
+    d1RowsWritten: stored.d1_rows_written,
+    doRequests: stored.do_requests,
+  };
+}
+
+/**
+ * Today's usage: the stored reading while it is under `CACHE_MS` old, otherwise a fresh read, stored. When the analytics
+ * cannot be read, today's stale reading is used and kept for another `CACHE_MS`, so a failing API is not asked on every
+ * sign-up; with no reading from today, the usage is unknown.
+ */
 async function todaysUsage(env: BusyEnv, deps: BusyDeps, now: Date, day: string): Promise<Usage | null> {
   const stored = await env.DB.prepare(
     'SELECT read_at, workers_requests, d1_rows_read, d1_rows_written, do_requests FROM usage_reading WHERE day = ?',
   )
     .bind(day)
     .first<StoredReading>();
-  if (stored !== null && now.getTime() - stored.read_at < CACHE_MS)
-    return {
-      workersRequests: stored.workers_requests,
-      d1RowsRead: stored.d1_rows_read,
-      d1RowsWritten: stored.d1_rows_written,
-      doRequests: stored.do_requests,
-    };
+  if (stored !== null && now.getTime() - stored.read_at < CACHE_MS) return fromStored(stored);
 
   const usage = await deps.read(env, now);
-  if (usage === null) return null;
+  if (usage === null) {
+    if (stored === null) return null;
+    await env.DB.prepare('UPDATE usage_reading SET read_at = ? WHERE day = ?').bind(now.getTime(), day).run();
+    return fromStored(stored);
+  }
   await env.DB.prepare(
     `INSERT INTO usage_reading (day, read_at, workers_requests, d1_rows_read, d1_rows_written, do_requests)
      VALUES (?, ?, ?, ?, ?, ?)
@@ -85,15 +96,22 @@ function tightest(usage: Usage, limits: Usage): { name: string; percent: number 
   return { name: LIMIT_NAMES[measure], percent: Math.floor((usage[measure] * 100) / limits[measure]) };
 }
 
-/** Emails the operator once per level per UTC day; a failed send gives the day's row back so a later sign-up sends it. */
+/**
+ * Emails the operator once per level per UTC day. A failed send leaves the day's row unsent, so a sign-up at least
+ * `CACHE_MS` later claims it and tries again; one failing mail service is not asked on every sign-up.
+ */
 async function alert(env: BusyEnv, deps: BusyDeps, level: Exclude<BusyLevel, 'ok'>, usage: Usage, limits: Usage, now: Date, day: string) {
   const to = env.OPERATOR_ALERT_EMAIL;
   if (!to) {
     console.warn('busy: no OPERATOR_ALERT_EMAIL');
     return;
   }
-  const claimed = await env.DB.prepare('INSERT INTO busy_alert (day, level, sent_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
-    .bind(day, level, now.getTime())
+  const claimed = await env.DB.prepare(
+    `INSERT INTO busy_alert (day, level, claimed_at) VALUES (?, ?, ?)
+     ON CONFLICT (day, level) DO UPDATE SET claimed_at = excluded.claimed_at
+     WHERE sent = 0 AND claimed_at <= excluded.claimed_at - ?`,
+  )
+    .bind(day, level, now.getTime(), CACHE_MS)
     .run();
   if (claimed.meta.changes !== 1) return;
 
@@ -104,8 +122,10 @@ async function alert(env: BusyEnv, deps: BusyDeps, level: Exclude<BusyLevel, 'ok
     subject: `ShyTalk: ${level} at ${String(percent)}% of ${name}`,
     text: `Today (${day}, UTC) has used ${String(percent)}% of Cloudflare's free daily ${name}. ${action}`,
   });
-  if (result.ok) return;
-  await env.DB.prepare('DELETE FROM busy_alert WHERE day = ? AND level = ?').bind(day, level).run();
+  if (result.ok) {
+    await env.DB.prepare('UPDATE busy_alert SET sent = 1 WHERE day = ? AND level = ?').bind(day, level).run();
+    return;
+  }
   console.error('busy: alert not sent', level, result.reason);
 }
 
