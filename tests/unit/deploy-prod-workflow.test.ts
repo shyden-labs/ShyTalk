@@ -243,12 +243,13 @@ describe('deploy-prod.yml', () => {
   });
 
   // shyden-labs/ShyTalk#428: the same busy gate wiring as TEST (the script is shared), from production's own values.
-  it("hands the busy gate production's token, alert address and account", () => {
+  it("hands the busy gate production's token and alert address", () => {
     const step = stepNamed('deploy-prod', 'Deploy to production');
+    // shyden-labs/ShyTalk#736: the account comes from the Worker's config, so no variable is read or required.
+    expect(step).not.toContain('CF_ACCOUNT_ID');
     for (const line of [
       '          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}',
       '          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}',
-      '          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}',
       '          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}',
     ]) {
       expect(step).toContain(line);
@@ -353,7 +354,7 @@ describe('the smoke after the production deploy', () => {
         '        env:',
         '          NODE_VERSION: ${{ steps.node.outputs.version }}',
         `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
-        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json,smoke-checks.home.json' }}`,
         '        run: |',
         '          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \\',
         "            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'",
