@@ -57,6 +57,17 @@ describe('web config', () => {
   it('has no top-level account, so no deploy can fall back to one', () => {
     expect(config()['account_id']).toBeUndefined();
   });
+
+  // shyden-labs/ShyTalk#736: the busy gate reads its own account's usage, so the Worker is told that account here,
+  // beside the account it deploys to, and no deploy needs a hand-set copy.
+  it.each([
+    ['prod', PROD],
+    ['test', NON_PROD],
+    ['dev', NON_PROD],
+  ])('%s tells the Worker the account it deploys to', (name, account) => {
+    expect(environment(name)['account_id']).toBe(account);
+    expect((environment(name)['vars'] as Record<string, string>)['CF_ACCOUNT_ID']).toBe(account);
+  });
 });
 
 // App sign-in's settings (plan 4 Task 3, shyden-labs/ShyTalk#76). Client IDs
