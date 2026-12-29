@@ -95,6 +95,8 @@
     "recoverIntro": "Nếu đã mất mọi cách đăng nhập, một mã được gửi đến địa chỉ email của bạn sẽ bắt đầu quá trình khôi phục. Có thể thêm một cách đăng nhập mới sau 24 giờ, và có thể hủy việc khôi phục cho đến lúc đó.",
     "emailLabel": "Địa chỉ email",
     "sendCode": "Gửi mã",
+    "orWithProvider": "Hoặc đăng nhập bằng tài khoản Google hoặc Apple của bạn.",
+    "providerNoAccount": "Chưa có tài khoản ShyTalk nào dùng tài khoản Google hoặc Apple này. Để tham gia, hãy chấp nhận điều khoản bên dưới, rồi nhấn lại chính nút đó.",
     "codeLabel": "Mã 6 chữ số",
     "confirmCode": "Xác nhận",
     "sent": "Một email đang được gửi đến bạn. Nếu email có mã, hãy nhập mã vào đây: mã chỉ dùng được một lần, trong 10 phút.",

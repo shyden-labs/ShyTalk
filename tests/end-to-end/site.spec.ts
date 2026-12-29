@@ -30,6 +30,7 @@ import { suspensionDelivery } from '../support/shydesk-delivery.ts';
 import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
+import { siteProviderIds } from '../../apps/web/src/provider-ids.ts';
 
 /**
  * The run's DEV pass (shyden-labs/ShyTalk#314), for the one check that fetches with no cookie: DEV's door lets in only a
@@ -188,6 +189,24 @@ async function cspRefusals(page: Page): Promise<string[]> {
   window.${VIOLATION_BINDING}(event.effectiveDirective + ' ' + (event.blockedURI || 'inline'));
 });`);
   return refusals;
+}
+
+/** Google's drawn button: the frame its script puts inside our container (developers.google.com/identity/gsi/web). */
+const GOOGLE_BUTTON_FRAME = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
+/** Apple's drawn button inside our container (developer.apple.com, Sign in with Apple JS). */
+const APPLE_BUTTON = '#appleid-signin [role="button"]';
+/** Where Apple sends its answer for DEV's Services ID, the environment the pre-merge site is built for (shyden-labs/ShyTalk#712). */
+const APPLE_RETURN_URL = 'https://dev.shytalk.app/sign-in/';
+/** The hosts the two vendors' sign-in scripts come from. */
+const VENDOR_SCRIPT_HOSTS = ['accounts.google.com', 'appleid.cdn-apple.com'] as const;
+
+/** The provider section as the page draws it: its line, and each vendor's own button inside our container (shyden-labs/ShyTalk#712). */
+async function providerButtonsDrawn(page: Page, locale: Locale, label: string): Promise<void> {
+  const section = page.getByTestId('provider-sign-in');
+  await expect.soft(section, `${label}: the provider section`).toBeVisible();
+  await expect.soft(section.getByText(t(locale, 'account.orWithProvider')), `${label}: its line`).toBeVisible();
+  await expect.soft(page.locator(GOOGLE_BUTTON_FRAME), `${label}: Google's button`).toBeVisible();
+  await expect.soft(page.locator(APPLE_BUTTON), `${label}: Apple's button`).toBeVisible();
 }
 
 for (const { lang, locale, prefix } of LANGUAGES) {
@@ -399,9 +418,59 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(page.getByTestId('second-step')).toBeHidden();
     await expect.soft(page.getByLabel(t(locale, 'account.authenticatorCodeLabel'))).toBeHidden();
     await expect.soft(page.getByRole('button', { name: t(locale, 'account.signInWithPasskey') })).toBeHidden();
-    // The page's look in both modes (shyden-labs/ShyTalk#410, #586).
+    // Google's and Apple's buttons beside the email code, drawn by the vendors' own scripts (shyden-labs/ShyTalk#712).
+    await providerButtonsDrawn(page, locale, `${prefix}/sign-in light`);
+    // The page's look in both modes (shyden-labs/ShyTalk#410, #586), the buttons drawn in dark too.
     await brandLook(page, `${prefix}/sign-in light`);
-    await brandLookInDark(page, `${prefix}/sign-in/`);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    await providerButtonsDrawn(page, locale, `${prefix}/sign-in dark`);
+    await brandLook(page, `${prefix}/sign-in dark`);
+    await page.emulateMedia({ colorScheme: 'light' });
+    expect(refusals).toEqual([]);
+  });
+
+  // A real press on each provider's button opens that vendor's own window naming this environment's id, and closing it
+  // leaves the page quiet and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2; Review Focus 2).
+  test(`${lang}: on the sign-in page in ${lang}, pressing Sign in with Google opens Google's window and Sign in with Apple opens Apple's, each naming this site's id, and closing either leaves no error and the email form usable, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const ids = siteProviderIds();
+    const refusals = await cspRefusals(page);
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    const googleWindow = page.waitForEvent('popup');
+    await page.frameLocator(GOOGLE_BUTTON_FRAME).getByRole('button').click();
+    const google = await googleWindow;
+    await google.waitForURL((url) => url.host === 'accounts.google.com');
+    expect.soft(new URL(google.url()).searchParams.get('client_id'), 'Google: client_id').toBe(ids.google);
+    await google.close();
+    const appleWindow = page.waitForEvent('popup');
+    await page.locator(APPLE_BUTTON).click();
+    const apple = await appleWindow;
+    await apple.waitForURL((url) => url.host === 'appleid.apple.com');
+    const appleAsked = new URL(apple.url()).searchParams;
+    expect.soft(appleAsked.get('client_id'), 'Apple: client_id').toBe(ids.apple);
+    expect.soft(appleAsked.get('redirect_uri'), 'Apple: redirect_uri').toBe(APPLE_RETURN_URL);
+    await apple.close();
+    await expect.soft(page.locator('#signin-answer')).toBeHidden();
+    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+    await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
+    expect(refusals).toEqual([]);
+  });
+
+  // A browser that blocks the vendors' scripts still signs in by email, and no empty button space is left
+  // (shyden-labs/ShyTalk#712; Review Focus 5).
+  test(`${lang}: on the sign-in page in ${lang} with Google's and Apple's scripts blocked, the provider section is hidden and the email code still sends, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const refusals = await cspRefusals(page);
+    for (const host of VENDOR_SCRIPT_HOSTS) await page.route(`https://${host}/**`, (route) => route.abort());
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
+    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+    await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
     expect(refusals).toEqual([]);
   });
 
