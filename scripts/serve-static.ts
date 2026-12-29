@@ -26,7 +26,6 @@ function answer(response: ServerResponse, status: number, text: string): void {
   response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' }).end(text);
 }
 
-/** Whether the path names a file that is there. */
 /** Whether the path names a folder that is there. */
 function isFolder(path: string): boolean {
   try {
