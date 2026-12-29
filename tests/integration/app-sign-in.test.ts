@@ -5,6 +5,8 @@ import { END_SESSION_SQL, handleSignIn, handleSignOut, type SignInEnv } from '..
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
 import { appSession } from '../../workers/web/src/app/session.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
+import { newNonce, providerBody } from '../../apps/web/src/account/provider-sign-in.ts';
+import { SIGN_UPS_CLOSED } from '../../workers/web/src/app/signups.ts';
 
 /**
  * App sign-in on a real D1 (plan 4 Task 3, shyden-labs/ShyTalk#76): Better
@@ -139,6 +141,55 @@ describe('app sign-in on D1', () => {
     const cookie = (setCookie ?? '').split(';')[0] ?? '';
     const session = await appSession(new Request('https://site.example.test/api/app/recovery', { headers: { cookie } }), auth);
     expect(session?.userId).toBe(userId);
+  });
+
+  // The website's join, through the exact body its sign-in page sends (shyden-labs/ShyTalk#712; Review Focus 3).
+  it("the website's Google body for an unknown identity: without the terms 401 no_account and no member; with them, while sign-ups are open, 200 with a cookie, one member and their terms row", async () => {
+    const email = 'web-join@example.test';
+    const idToken = await provider.idToken({ email, sub: 'g-web-join' });
+    const asked = await handleSignIn(post('sign-in/google', providerBody('google', idToken, null, null, 'th')), env, auth, 'google');
+    expect.soft(asked.status).toBe(401);
+    expect.soft(await asked.json()).toEqual({ error: 'no_account' });
+    expect.soft(await count('user WHERE email = ?', email)).toBe(0);
+    const joined = await handleSignIn(
+      post('sign-in/google', providerBody('google', idToken, null, LEGAL_VERSION, 'th')),
+      env,
+      auth,
+      'google',
+    );
+    expect.soft(joined.status).toBe(200);
+    expect.soft(joined.headers.get('set-cookie')).not.toBeNull();
+    const { userId } = (await joined.json()) as { userId: string };
+    expect.soft(await count('user WHERE email = ?', email)).toBe(1);
+    expect.soft(await count("terms_acceptance WHERE user_id = ? AND version = ? AND locale = 'th'", userId, LEGAL_VERSION)).toBe(1);
+  });
+
+  it("the website's Google body with the terms while sign-ups are closed is refused 403 and makes no member", async () => {
+    const email = 'web-closed@example.test';
+    const idToken = await provider.idToken({ email, sub: 'g-web-closed' });
+    const refused = await handleSignIn(
+      post('sign-in/google', providerBody('google', idToken, null, LEGAL_VERSION, 'en')),
+      { ...env, SIGNUPS_OPEN: 'false' },
+      auth,
+      'google',
+    );
+    expect.soft(refused.status).toBe(403);
+    expect.soft(await refused.json()).toEqual(SIGN_UPS_CLOSED);
+    expect.soft(refused.headers.get('set-cookie')).toBeNull();
+    expect.soft(await count('user WHERE email = ?', email)).toBe(0);
+  });
+
+  it("the website's Apple body with the page's own raw nonce signs in", async () => {
+    const nonce = newNonce();
+    const idToken = await provider.appleToken(nonce, { email: 'web-apple@example.test', sub: 'a-web' });
+    const response = await handleSignIn(
+      post('sign-in/apple', providerBody('apple', idToken, nonce, LEGAL_VERSION, 'vi')),
+      env,
+      auth,
+      'apple',
+    );
+    expect.soft(response.status).toBe(200);
+    expect.soft(response.headers.get('set-cookie')).not.toBeNull();
   });
 
   it('an Apple sign-in signs in and keeps no provider token on its account row', async () => {
