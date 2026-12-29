@@ -131,9 +131,18 @@ async function alert(env: BusyEnv, deps: BusyDeps, level: Exclude<BusyLevel, 'ok
 
 /**
  * Whether new sign-ups pause now: at 90% of any one free daily limit. Unknown usage never pauses. The answer does not
- * depend on the alert email's outcome.
+ * depend on the alert email's outcome. Any failure inside the gate fails open, logged by name (shyden-labs/ShyTalk#746).
  */
 export async function signUpsBusy(env: BusyEnv, deps: BusyDeps = DEFAULT_DEPS): Promise<boolean> {
+  try {
+    return await busyNow(env, deps);
+  } catch (error) {
+    console.error('busy: gate failed open', String(error));
+    return false;
+  }
+}
+
+async function busyNow(env: BusyEnv, deps: BusyDeps): Promise<boolean> {
   const now = deps.now();
   const day = utcDay(now);
   const usage = await todaysUsage(env, deps, now, day);
