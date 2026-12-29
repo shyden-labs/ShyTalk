@@ -8,8 +8,8 @@
  * and HEAD are answered. It runs until the server closes.
  */
 import { createServer as httpCreateServer, type RequestListener, type ServerResponse } from 'node:http';
-import { readFileSync, statSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, join, relative, resolve, sep } from 'node:path';
 import { runIfEntry } from './cli.ts';
 
 const USAGE = 'usage: node scripts/serve-static.ts <folder> <port 1-65535>';
@@ -27,14 +27,6 @@ function answer(response: ServerResponse, status: number, text: string): void {
 }
 
 /** Whether the path names a file that is there. */
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
 /** Whether the path names a folder that is there. */
 function isFolder(path: string): boolean {
   try {
@@ -47,6 +39,16 @@ function isFolder(path: string): boolean {
 /** A request listener serving the files under `root`. */
 export function serveStatic(root: string): RequestListener {
   const base = resolve(root);
+  // Every file the folder holds, by the address that asks for it, listed once: a request only picks from this list,
+  // so nothing it says reaches the file system and no address can climb out of the folder (SonarCloud S2083).
+  const files = new Map<string, string>(
+    readdirSync(base, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const file = join(entry.parentPath, entry.name);
+        return [`/${relative(base, file).split(sep).join('/')}`, file] as const;
+      }),
+  );
   return (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       answer(response, 405, 'Method not allowed');
@@ -64,8 +66,8 @@ export function serveStatic(root: string): RequestListener {
       return;
     }
     const asked = path.endsWith('/') ? `${path}index.html` : path;
-    const file = resolve(base, `.${asked}`);
-    if (!file.startsWith(`${base}${sep}`) || !isFile(file)) {
+    const file = files.get(asked);
+    if (file === undefined) {
       answer(response, 404, 'Not found');
       return;
     }
