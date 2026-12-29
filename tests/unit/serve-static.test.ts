@@ -65,10 +65,12 @@ describe('serveStatic', () => {
 
   it('serves any other file as bytes', () => {
     expect(send(serveStatic('tests/fixtures'), 'GET', '/smoke-site/tsconfig.json').type).toBe('application/json; charset=utf-8');
-    expect(send(serveStatic('.'), 'GET', '/LICENSE')).toEqual({
+    // A small fixture folder, never the repository root: listing the root walks node_modules and .git, which took
+    // over 2 s under load (shyden-labs/ShyTalk#748).
+    expect(send(serveStatic('tests/fixtures'), 'GET', '/serve-static/notes.bin')).toEqual({
       status: 200,
       type: 'application/octet-stream',
-      body: readFileSync('LICENSE', 'utf8'),
+      body: readFileSync('tests/fixtures/serve-static/notes.bin', 'utf8'),
     });
   });
 
