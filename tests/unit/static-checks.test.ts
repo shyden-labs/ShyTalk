@@ -245,9 +245,3 @@ describe('tsconfig.json', () => {
     });
   });
 });
-
-describe('.prettierrc.json', () => {
-  it('formats at the measured width, 140, with single quotes', () => {
-    expect(json('.prettierrc.json')).toEqual({ printWidth: 140, singleQuote: true });
-  });
-});

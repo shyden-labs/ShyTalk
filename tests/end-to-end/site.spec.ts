@@ -7,7 +7,7 @@
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect, standInMail, type Mailbox } from './fixture.ts';
 import { codeIn, MAIL_CEILING_MS } from '../phones/test-mailbox.ts';
 import { base32, totpAt } from '../support/totp.ts';
@@ -149,6 +149,24 @@ async function brandLookInDark(page: Page, path: string): Promise<void> {
   await page.goto(path, { waitUntil: 'load' });
   await brandLook(page, `${path} dark`);
   await page.emulateMedia({ colorScheme: 'light' });
+}
+
+/**
+ * The space ShyDesk's support piece holds before its script draws it (shyden-labs/ShyTalk#726; shyden-labs/shydesk#463 and
+ * #465, after web.dev's Optimize CLS guidance), so the page does not move as the piece loads. The contact form holds 48em,
+ * just under the shortest ready form measured on DEV in every language and width (781 px, shyden-labs/ShyTalk#726 AC3);
+ * the ticket and appeal views hold their 3em status line, as a link that is not valid shows nothing taller.
+ */
+const RESERVED_SPACE = {
+  contact: { display: 'block', minHeightInEm: 48 },
+  statusLine: { display: 'block', minHeightInEm: 3 },
+} as const;
+
+async function reservedSpace(piece: Locator): Promise<{ display: string; minHeightInEm: number }> {
+  return piece.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { display: style.display, minHeightInEm: Number.parseFloat(style.minHeight) / Number.parseFloat(style.fontSize) };
+  });
 }
 
 /** The name the page calls to hand each Content Security Policy violation back to the test. */
@@ -447,9 +465,14 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(piece).toHaveAttribute('view', 'contact');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
-    // Its look in both modes (shyden-labs/ShyTalk#410, #586).
+    // Its look in both modes (shyden-labs/ShyTalk#410, #586), and the piece's space held in each (shyden-labs/ShyTalk#726).
     await brandLook(page, `${localePath(locale, SUPPORT_PATH)} light`);
-    await brandLookInDark(page, localePath(locale, SUPPORT_PATH));
+    expect.soft(await reservedSpace(piece), 'light').toEqual(RESERVED_SPACE.contact);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(localePath(locale, SUPPORT_PATH), { waitUntil: 'load' });
+    await brandLook(page, `${localePath(locale, SUPPORT_PATH)} dark`);
+    expect.soft(await reservedSpace(piece), 'dark').toEqual(RESERVED_SPACE.contact);
+    await page.emulateMedia({ colorScheme: 'light' });
     expect(refusals).toEqual([]);
   });
 
@@ -479,7 +502,11 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     test(`${lang}: the navy brand look in light and dark mode on ${path}, passing axe in each`, async ({ page }) => {
       for (const scheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme: scheme });
-        await page.goto(path, { waitUntil: 'load' });
+        const response = await page.goto(path, { waitUntil: 'load' });
+        // The page itself answers, not the site's 404 page, which wears the same look (shyden-labs/ShyTalk#685 AC3).
+        // Judged on the first visit only: each test's browser starts with an empty cache, so that visit is fresh,
+        // while Firefox and WebKit revalidate the second visit of the same address and get 304 (run 52387930248).
+        if (scheme === 'light') expect.soft(response?.status(), path).toBe(200);
         // The account and staff floor pages send a signed-out visitor on to sign in once their session check answers:
         // judged where it lands, once that page has loaded its styles (its heading is in the document before they apply).
         if (path.endsWith('/account/') || path.endsWith('/staff/floor')) {
@@ -665,6 +692,7 @@ test.describe('in a Thai browser', () => {
     await expect.soft(page.locator('[data-line]')).toHaveCount(0);
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
+    expect.soft(await reservedSpace(piece), 'ticket').toEqual(RESERVED_SPACE.statusLine);
     await menuKeepsToken(page, locale, TICKET_PATH, `#t=${E2E_TICKET_TOKEN}`, 'ticket');
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
@@ -695,6 +723,7 @@ test.describe('in a Thai browser', () => {
     await expect.soft(piece).toHaveAttribute('product', 'shytalk');
     await expect.soft(piece).toHaveAttribute('lang', locale);
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
+    expect.soft(await reservedSpace(piece), 'appeal').toEqual(RESERVED_SPACE.statusLine);
     await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${E2E_APPEAL_TOKEN}`, 'appeal');
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
