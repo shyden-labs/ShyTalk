@@ -102,6 +102,10 @@ jobs:
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
           SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
           STAFF_ADMINS: ${{ secrets.STAFF_ADMINS }}
+          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}
         run: |
           # The address smoke-dev checks, written first, so dev is checked after every merge, even one that deploys
           # nothing (shyden-labs/ShyTalk#587).
@@ -119,6 +123,13 @@ jobs:
           # The sign-up switch (shyden-labs/ShyTalk#314): this environment's SIGNUPS_OPEN variable becomes the
           # Worker's var; nothing is changed without exactly true or false.
           case "$SIGNUPS_OPEN" in true|false) ;; *) echo "::error title=SIGNUPS_OPEN missing::Set SIGNUPS_OPEN to true or false in the dev environment variables (shyden-labs/ShyTalk#314)."; exit 1 ;; esac
+          # The busy gate (shyden-labs/ShyTalk#428) reads this account's usage, so the Worker needs its id; the
+          # limit scale, which only a proof on DEV sets, goes in only when the variable is set.
+          if [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the dev environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage."
+            exit 1
+          fi
+          busy_scale=(); if [ -n "$BUSY_LIMITS_SCALE" ]; then busy_scale=(--var BUSY_LIMITS_SCALE:"$BUSY_LIMITS_SCALE"); fi
           # Plan 4 Task 2 (shyden-labs/ShyTalk#75, decisions 219, 220): the
           # database exists, is migrated and is marked `dev` before the Worker
           # deploys, or the site answers 503 to everyone. Only Wrangler's
@@ -147,7 +158,7 @@ jobs:
           # dev already serves that document.
           ui_db=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info shytalk-dev --env dev --json | jq -er '.uuid') || { echo "::error title=deploy-dev failed::the shytalk-dev id could not be read"; exit 1; }
           (cd "$GITHUB_WORKSPACE" && UI_ENVIRONMENT=dev UI_DATABASE_NAME=shytalk-dev UI_DATABASE_ID="$ui_db" UI_PUBLISHED_BY=ci:deploy-dev node scripts/publish-ui.ts) || { echo "::error title=deploy-dev failed::the UI document was not published"; exit 1; }
-          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env dev --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" || { echo "::error title=deploy-dev failed::workers/web did not deploy"; exit 1; }
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env dev --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" --var CF_ACCOUNT_ID:"$CF_ACCOUNT_ID" "${busy_scale[@]}" || { echo "::error title=deploy-dev failed::workers/web did not deploy"; exit 1; }
           if [ -z "$DOOR_SECRET" ]; then
             echo "::error title=DOOR_SECRET missing::Set DOOR_SECRET in the dev environment (decision 216); until then the dev origin refuses every request."
             exit 1
@@ -196,6 +207,17 @@ jobs:
             exit 1
           fi
           printf '%s' "$STAFF_ADMINS" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put STAFF_ADMINS --env dev || { echo "::error title=deploy-dev failed::the dev staff list was not set"; exit 1; }
+          # shyden-labs/ShyTalk#428: the busy gate's read-only analytics token, and the address its alert goes to.
+          if [ -z "$CF_ANALYTICS_TOKEN" ]; then
+            echo "::error title=CF_ANALYTICS_TOKEN missing::Set CF_ANALYTICS_TOKEN in the dev environment (shyden-labs/ShyTalk#428); until then the busy gate cannot pause sign-ups."
+            exit 1
+          fi
+          printf '%s' "$CF_ANALYTICS_TOKEN" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put CF_ANALYTICS_TOKEN --env dev || { echo "::error title=deploy-dev failed::the dev analytics token was not set"; exit 1; }
+          if [ -z "$OPERATOR_ALERT_EMAIL" ]; then
+            echo "::error title=OPERATOR_ALERT_EMAIL missing::Set OPERATOR_ALERT_EMAIL in the dev environment (shyden-labs/ShyTalk#428); until then the busy gate cannot pause sign-ups."
+            exit 1
+          fi
+          printf '%s' "$OPERATOR_ALERT_EMAIL" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put OPERATOR_ALERT_EMAIL --env dev || { echo "::error title=deploy-dev failed::the dev alert address was not set"; exit 1; }
           # Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07): last,
           # every open app hears the newest UI version. Each deploy makes a
           # fresh announce secret, puts it in the Worker and calls the Worker

@@ -1,10 +1,23 @@
 import { appHeaders } from '../support/app-headers.ts';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
 import { isAppApi, readyForSignIn } from '../../workers/web/src/app/router.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
+
+// The busy gate (shyden-labs/ShyTalk#428) reads Cloudflare's analytics, so here it is a stand-in each test sets.
+const gate = vi.hoisted(() => ({ busy: false, envs: [] as unknown[] }));
+vi.mock('../../workers/web/src/app/busy-gate.ts', () => ({
+  signUpsBusy: (env: unknown) => {
+    gate.envs.push(env);
+    return Promise.resolve(gate.busy);
+  },
+}));
+beforeEach(() => {
+  gate.busy = false;
+  gate.envs = [];
+});
 
 /** The dev and test site password (shyden-labs/ShyTalk#262), given in its header as the app gives it beside a bearer token. */
 
@@ -150,6 +163,27 @@ describe('/api/app/sign-in and sign-out', () => {
         ]),
       exec: () => Promise.resolve({}),
     } as D1Like,
+  });
+
+  // The router hands each sign-up path the busy gate, with the Worker's own settings (shyden-labs/ShyTalk#428).
+  it('a sign-up start is paused while ShyTalk is busy, the gate reading the Worker settings', async () => {
+    gate.busy = true;
+    const response = await handle(signUpStart(), { ...limited('true'), CF_ACCOUNT_ID: 'account', CF_ANALYTICS_TOKEN: 'token' });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'busy' });
+    expect(gate.envs).toHaveLength(1);
+    expect(gate.envs[0]).toMatchObject({ CF_ACCOUNT_ID: 'account', CF_ANALYTICS_TOKEN: 'token', SIGNUPS_OPEN: 'true' });
+  });
+
+  it('the sign-in settings carry the busy gate settings', () => {
+    const settings = {
+      CF_ACCOUNT_ID: 'a',
+      CF_ANALYTICS_TOKEN: 't',
+      BUSY_LIMITS_SCALE: '0.001',
+      OPERATOR_ALERT_EMAIL: 'o@example.test',
+      MAIL_FROM: 'm@example.test',
+    };
+    expect(readyForSignIn({ ...ready(), ...settings })).toMatchObject(settings);
   });
 
   it('a sign-up start is refused when SIGNUPS_OPEN is false', async () => {

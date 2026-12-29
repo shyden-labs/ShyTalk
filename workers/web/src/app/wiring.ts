@@ -18,17 +18,27 @@ import { confirmTotp, setupTotp, signInTotp, totpGoesLive } from './totp.ts';
 import type { TotpRouteDeps } from './totp-routes.ts';
 import { firstStepDone, spendChallenge, takeChallenge } from './second-step.ts';
 import { newToken } from './email-code.ts';
+import { signUpsBusy, type BusyDatabase, type BusyEnv } from './busy-gate.ts';
 
 /** Everything sign-in needs from the Worker's environment, D1 included. */
 export type ReadyEnv = SignInEnv &
-  SetupEnv & {
-    DB: AuthDatabase;
+  SetupEnv &
+  Omit<BusyEnv, 'DB'> & {
+    /** D1: Better Auth's view of it, and the busy gate's (shyden-labs/ShyTalk#428). */
+    DB: AuthDatabase & BusyDatabase;
     /** Code mails per address, whatever they are sent to: 30 a minute (shyden-labs/ShyTalk#718). */
     CODE_MAIL_LIMIT: RateLimit;
   };
 
-/** Who-is-setting-up's clock and member ids, in production. */
-export const SETUP_DEPS: SetupDeps = { now: Date.now, newId: crypto.randomUUID.bind(crypto) };
+/** The busy gate (shyden-labs/ShyTalk#428) on this environment: whether new sign-ups pause now. */
+export function busyGate(ready: ReadyEnv): () => Promise<boolean> {
+  // The gate runs its own D1 statements, so it is given the database in the shape it reads.
+  const DB: BusyDatabase = ready.DB;
+  return () => signUpsBusy({ ...ready, DB });
+}
+
+/** Who-is-setting-up's clock, member ids and busy gate, in production. */
+export const setupDeps = (ready: ReadyEnv): SetupDeps => ({ now: Date.now, newId: crypto.randomUUID.bind(crypto), busy: busyGate(ready) });
 
 /** Reads a request's session through Better Auth. */
 export const sessionReader =
@@ -63,7 +73,7 @@ export function totpRouteDeps(request: Request, ready: ReadyEnv, totpKey: string
   return {
     limit: ipLimit(request, ready),
     identity: async (token) => {
-      const identity = await setupIdentity(ready, await appSession(request, auth), token, SETUP_DEPS);
+      const identity = await setupIdentity(ready, await appSession(request, auth), token, setupDeps(ready));
       if (!(identity instanceof Response) && identity.kind !== 'session') {
         flow = identity.tokenHash;
         recovering = identity.kind === 'recovery';
@@ -91,7 +101,7 @@ export function totpRouteDeps(request: Request, ready: ReadyEnv, totpKey: string
 export function passkeyHooksFor(ready: ReadyEnv, prepared: PreparedPasskeys): PasskeyHooks {
   return passkeyHooks(
     {
-      identityByHash: (hash) => setupIdentityByHash(ready, hash, SETUP_DEPS),
+      identityByHash: (hash) => setupIdentityByHash(ready, hash, setupDeps(ready)),
       prepare: (identity) => prepareSetup(ready, identity, 'passkey', Date.now()),
     },
     prepared,
@@ -111,7 +121,7 @@ export function passkeyRouteDeps(request: Request, ready: ReadyEnv, auth: ShyTal
     prepared,
     limit: ipLimit(request, ready),
     session: () => appSession(request, auth),
-    identity: (session, token) => setupIdentity(ready, session, token, SETUP_DEPS),
+    identity: (session, token) => setupIdentity(ready, session, token, setupDeps(ready)),
     startSession: (userId, detail) => startSession(ready, auth, userId, detail),
     signedIn: (userId, sessionToken) => auditPasskeySignIn(ready, auth, userId, sessionToken),
     sessionCookie: (token) => sessionCookie(auth, token),

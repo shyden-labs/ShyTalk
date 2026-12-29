@@ -12,6 +12,10 @@ import { withoutYamlComments, withoutYamlQuotes, yamlBlock as topLevel } from '.
 const WORKFLOW = '.github/workflows/deploy-dev.yml';
 const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
 
+/** The Worker's deploy, with the sign-up switch and the busy gate's account (shyden-labs/ShyTalk#314, #428). */
+const DEPLOY_LINE =
+  '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||';
+
 describe('deploy-dev', () => {
   it('runs on every push to main, on every pull request as a rehearsal, and otherwise only by hand', () => {
     expect(topLevel(workflow(), 'on')).toBe(
@@ -108,7 +112,7 @@ describe('deploy-dev', () => {
     const step = deployStep().join('\n');
     const rehearsal = step.indexOf('if [ $DEPLOY_REHEARSAL = true ]; then');
     const dryRun = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --dry-run --env dev --outdir $RUNNER_TEMP/web');
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    const deploy = step.indexOf(DEPLOY_LINE);
     expect(rehearsal).toBeGreaterThan(-1);
     expect(dryRun).toBeGreaterThan(rehearsal);
     expect(deploy).toBeGreaterThan(dryRun);
@@ -120,7 +124,7 @@ describe('deploy-dev', () => {
   // refuses everything.
   it('sets the door secret after the deploy, and fails naming it when the environment lacks it', () => {
     const step = deployStep().join('\n');
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    const deploy = step.indexOf(DEPLOY_LINE);
     const missing = step.indexOf('if [ -z $DOOR_SECRET ]; then');
     const put = step.indexOf(
       "printf '%s' $DOOR_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put DOOR_SECRET --env dev ||".replaceAll("'", ''),
@@ -151,7 +155,7 @@ describe('deploy-dev', () => {
   // exists, and stops naming the secret when the environment has none.
   it('puts the Better Auth secret after the deploy, and stops naming it when the environment lacks it', () => {
     const step = deployStep().join('\n');
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    const deploy = step.indexOf(DEPLOY_LINE);
     const missing = step.indexOf('if [ -z $BETTER_AUTH_SECRET ]; then');
     const put = step.indexOf(
       'printf %s $BETTER_AUTH_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put BETTER_AUTH_SECRET --env dev ||',
@@ -262,6 +266,48 @@ describe('deploy-dev', () => {
     expect(step).toContain('STAFF_ADMINS: ${{ secrets.STAFF_ADMINS }}');
   });
 
+  // shyden-labs/ShyTalk#428: the busy gate reads the account's usage with its own read-only analytics token and emails
+  // the operator; each missing value stops the deploy naming it, and the limit scale goes in only when it is set.
+  it('hands the busy gate its token, alert address and account, and puts them after the staff list', () => {
+    const step = deployStep().join('\n');
+    for (const line of [
+      '          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}',
+      '          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}',
+      '          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}',
+      '          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}',
+    ]) {
+      expect(step).toContain(line);
+    }
+    const order = [
+      step.indexOf('if [ -z $CF_ACCOUNT_ID ]; then'),
+      step.indexOf(
+        'echo ::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the dev environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage.',
+      ),
+      step.indexOf('busy_scale=(); if [ -n $BUSY_LIMITS_SCALE ]; then busy_scale=(--var BUSY_LIMITS_SCALE:$BUSY_LIMITS_SCALE); fi'),
+      step.indexOf(DEPLOY_LINE),
+      step.indexOf('wrangler secret put STAFF_ADMINS --env dev ||'),
+    ];
+    const secrets: [string, string][] = [
+      ['CF_ANALYTICS_TOKEN', 'analytics token'],
+      ['OPERATOR_ALERT_EMAIL', 'alert address'],
+    ];
+    for (const [name, what] of secrets) {
+      order.push(
+        step.indexOf(`if [ -z $${name} ]; then`),
+        step.indexOf(
+          `echo ::error title=${name} missing::Set ${name} in the dev environment (shyden-labs/ShyTalk#428); until then the busy gate cannot pause sign-ups.`,
+        ),
+        step.indexOf(
+          `printf %s $${name} | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put ${name} --env dev || { echo ::error title=deploy-dev failed::the dev ${what} was not set; exit 1; }`,
+        ),
+      );
+    }
+    expect(order[0]).toBeGreaterThan(-1);
+    for (let index = 1; index < order.length; index += 1) {
+      expect(order[index]).toBeGreaterThan(order[index - 1] ?? Infinity);
+    }
+  });
+
   // shyden-labs/ShyTalk#88: the five Oracle secrets reach only a last step of
   // their own, which runs nothing but `wrangler secret put`, and only after the
   // deploy step deployed (it records `deployed=true` last). The build and the
@@ -330,7 +376,7 @@ describe('deploy-dev', () => {
       '$GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 migrations apply DB --remote --env dev ||',
       '$GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 execute DB --remote --env dev --command CREATE TABLE IF NOT EXISTS environment_marker (name TEXT NOT NULL); INSERT INTO environment_marker (name) SELECT dev WHERE NOT EXISTS (SELECT 1 FROM environment_marker); ||',
       'marker=$($GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 execute DB --remote --env dev --json --command SELECT name FROM environment_marker) ||',
-      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||',
+      DEPLOY_LINE,
     ].map((line) => step.indexOf(line));
     expect(order.every((at) => at > -1)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -350,9 +396,7 @@ describe('deploy-dev', () => {
     const check = step.indexOf('if [ $(printf %s $marker | jq -c [.[0].results[].name]) != [dev] ]; then');
     expect(read).toBeGreaterThan(-1);
     expect(check).toBeGreaterThan(read);
-    expect(
-      step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||'),
-    ).toBeGreaterThan(check);
+    expect(step.indexOf(DEPLOY_LINE)).toBeGreaterThan(check);
   });
 
   // shyden-labs/ShyTalk#79: the app's UI document, published to the migrated
@@ -369,9 +413,7 @@ describe('deploy-dev', () => {
     expect(marker).toBeGreaterThan(-1);
     expect(id).toBeGreaterThan(marker);
     expect(publish).toBeGreaterThan(id);
-    expect(
-      step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||'),
-    ).toBeGreaterThan(publish);
+    expect(step.indexOf(DEPLOY_LINE)).toBeGreaterThan(publish);
   });
 
   // Plan 4 Task 8 (shyden-labs/ShyTalk#81; Shyden 2026-11-07, a secret
@@ -423,7 +465,7 @@ describe('deploy-dev', () => {
   it('passes SIGNUPS_OPEN from the environment variables to the Worker', () => {
     const step = deployStep();
     expect(step).toContain('          SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}');
-    expect(step.join('\n')).toContain('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    expect(step.join('\n')).toContain(DEPLOY_LINE);
   });
 
   it('fails naming SIGNUPS_OPEN, before deploying, unless it is exactly true or false', () => {

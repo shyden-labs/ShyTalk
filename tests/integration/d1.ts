@@ -16,7 +16,7 @@ export interface D1 {
 
 export interface D1Statement {
   bind(...values: unknown[]): D1Statement;
-  run(): Promise<unknown>;
+  run(): Promise<D1Result<unknown>>;
   first<T>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
 }
@@ -47,7 +47,7 @@ class KeptStatement implements D1Statement {
     return new KeptStatement(this.proxied.bind(...values), this.kept);
   }
 
-  run(): Promise<unknown> {
+  run(): Promise<D1Result<unknown>> {
     return this.proxied.run();
   }
 

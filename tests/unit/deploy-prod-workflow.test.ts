@@ -242,6 +242,19 @@ describe('deploy-prod.yml', () => {
     expect(job.indexOf('run: node scripts/npm-ci.ts')).toBeLessThan(job.indexOf('name: Deploy to production'));
   });
 
+  // shyden-labs/ShyTalk#428: the same busy gate wiring as TEST (the script is shared), from production's own values.
+  it("hands the busy gate production's token, alert address and account", () => {
+    const step = stepNamed('deploy-prod', 'Deploy to production');
+    for (const line of [
+      '          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}',
+      '          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}',
+      '          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}',
+      '          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}',
+    ]) {
+      expect(step).toContain(line);
+    }
+  });
+
   it('puts the Oracle mail secrets on production only after the deploy, as TEST does', () => {
     const step = stepNamed('deploy-prod', 'Put the Oracle mail secrets');
     expect(runOf(step)).toBe(runOf(testStep('Put the Oracle mail secrets')));

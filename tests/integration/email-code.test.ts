@@ -6,6 +6,9 @@ import { handleEmailStart, handleEmailVerify, type EmailDeps, type EmailEnv } fr
 import { waitForOneWindow } from '../support/rate-window.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * Email codes on a real D1 (plan 6, shyden-labs/ShyTalk#133): the tables from
  * migrations/0006_email_codes.sql, with the sender, the pause and the code
@@ -20,6 +23,7 @@ const mails: MailMessage[] = [];
 let code = '100000';
 
 const deps: EmailDeps = {
+  busy: NOT_BUSY,
   pause: () => Promise.resolve(),
   send: (message) => {
     mails.push(message);
