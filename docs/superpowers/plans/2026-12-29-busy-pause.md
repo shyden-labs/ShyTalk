@@ -14,6 +14,7 @@
 
 - Free daily limits, reset 00:00 UTC (Cloudflare docs, read 29 Dec 2026): Workers 100,000 requests (developers.cloudflare.com/workers/platform/limits/); D1 5,000,000 rows read and 100,000 rows written (developers.cloudflare.com/d1/platform/pricing/); Durable Objects 100,000 requests (developers.cloudflare.com/durable-objects/platform/pricing/).
 - Thresholds: warn at 80%, pause at 90%, of any one limit.
+- The limits are per Cloudflare account, so the query sums the whole account (no script or database filter): TEST and DEV share one account and pause together, which is right, since they spend the same allowance (plan review 29 Dec).
 - No `schedule:` and no Cron Trigger is added (AC4; global "nothing on a clock unasked").
 - A unit test reaches no real service: fetch, D1 and mail are mocks there. Integration tests use Miniflare's real D1 (`tests/integration/d1.ts` `localDev()`).
 - Strict TDD: each test seen red before its code; integration tests red on CI by name before their code exists.
@@ -28,6 +29,7 @@
 3. Day rollover: yesterday's pause row must not pause today. Integration test in Task 3 (AC3).
 4. An existing member signing in while paused still signs in (only new accounts pause). Unit test in Task 4.
 5. `BUSY_LIMITS_SCALE` unset, empty, 0, negative or above 1: treated as 1 (real limits), never as "pause everything". Unit test in Task 1.
+6. A failed alert email is not lost: its dedupe row is removed and the failure logged by name. Unit test in Task 3.
 
 ---
 
@@ -40,7 +42,7 @@
 **Interfaces:**
 - Produces: `interface Usage { workersRequests: number; d1RowsRead: number; d1RowsWritten: number; doRequests: number }`; `FREE_DAILY_LIMITS: Usage` (values above); `limitsFor(env: { BUSY_LIMITS_SCALE?: string | undefined }): Usage`; `type BusyLevel = 'ok' | 'warn' | 'pause'`; `levelOf(usage: Usage, limits: Usage): BusyLevel`; `utcDay(now: Date): string` (`YYYY-MM-DD`); `secondsToReset(now: Date): number` (to the next 00:00 UTC, at least 1).
 
-- [ ] **Step 1: Write the failing tests** (one per case): `levelOf` is `ok` at 79.99% of every limit, `warn` at exactly 80% of one, `pause` at exactly 90% of one (each limit in its own test, so a missed field fails); `limitsFor` scales by `BUSY_LIMITS_SCALE: '0.0001'` (Workers 10) and returns `FREE_DAILY_LIMITS` for unset, `''`, `'0'`, `'-1'`, `'2'`, `'abc'`; `utcDay(new Date('2026-12-29T23:59:59Z'))` is `'2026-12-29'` and `utcDay(new Date('2026-12-30T00:00:00Z'))` is `'2026-12-30'`; `secondsToReset(new Date('2026-12-29T23:59:00Z'))` is 60.
+- [ ] **Step 1: Write the failing tests** (one per case): `levelOf` is `ok` at 79.99% of every limit, `warn` at exactly 80% of one, `pause` at exactly 90% of one (each limit in its own test, so a missed field fails); `limitsFor` scales by `BUSY_LIMITS_SCALE: '0.0001'` (Workers 10, D1 read 500, D1 written 10, DO 10) and returns `FREE_DAILY_LIMITS` for unset, `''`, `'0'`, `'-1'`, `'2'`, `'abc'`; `utcDay(new Date('2026-12-29T23:59:59Z'))` is `'2026-12-29'` and `utcDay(new Date('2026-12-30T00:00:00Z'))` is `'2026-12-30'`; `secondsToReset(new Date('2026-12-29T23:59:00Z'))` is 60.
 - [ ] **Step 2:** `npm run test:unit -- tests/unit/busy.test.ts`: FAIL, module not found.
 - [ ] **Step 3:** Implement the exports in `busy.ts`; a scaled limit is `Math.max(1, Math.floor(limit * scale))`.
 - [ ] **Step 4:** Same command: PASS. Mutate `>=` to `>` in `levelOf` and see the 80% test fail; put it back.
@@ -70,7 +72,7 @@ query Usage($account: string!, $start: Time!, $end: Time!, $date: Date!) {
 }
 ```
 
-Field names are from Cloudflare's GraphQL docs; once Shyden's token exists (Task 6), confirm them by introspection on DEV and fix here first if they differ.
+Plan run (29 Dec, scratch): the JSON body is cast `as Answer` (`response.json()` is `unknown` under this repo's types); a missing account in the answer is also `null`, logged `no account in the answer` (add that test); the tests read the sent body with `init?.body as string` (`no-base-to-string`). Field names are from Cloudflare's GraphQL docs; once Shyden's token exists (Task 6), confirm them by introspection on DEV and fix here first if they differ.
 - [ ] **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(web): read the day's usage from Cloudflare's analytics (Refs #428)`.
 
@@ -94,7 +96,7 @@ CREATE TABLE busy_alert (day TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN 
 - [ ] **Step 1: Integration tests** (real D1, `deps.read` counting its calls, mail to the CI stand-in or a counted `sendMail` stub at the env boundary as the existing mail integration tests do): (a) a fresh row (read 1 min ago) is used without a read; (b) a 6-min-old row is read once and replaced; (c) at 90% `signUpsBusy` is `true`, at 80% `false` with one `warn` row; (d) two calls at once at 90% leave one `pause` row and one email; (e) AC3: a `pause` reading for 2026-12-29, then `now` = 2026-12-30T00:00:01Z with a 10% reading answers `false`; (f) `read` returning `null` with no row answers `false` and stores nothing.
 - [ ] **Step 2:** Commit the tests with a stub `signUpsBusy` that throws, push to the PR, read each failing by name on CI.
 - [ ] **Step 3:** Unit tests (mocked DB): the email's `to` is `OPERATOR_ALERT_EMAIL`, subject `ShyTalk: <level> at <n>% of <limit name>`; no email and `console.warn('busy: no OPERATOR_ALERT_EMAIL')` when unset. Run: FAIL.
-- [ ] **Step 4:** Implement: dedupe with `INSERT ... ON CONFLICT DO NOTHING` and send only when `meta.changes === 1`.
+- [ ] **Step 4:** Implement: dedupe with `INSERT ... ON CONFLICT DO NOTHING` and send only when `meta.changes === 1`. When `sendMail` answers `ok: false`, delete that `busy_alert` row and `console.error('busy: alert not sent', level, reason)`, so the next sign-up attempt sends it (plan review 29 Dec: otherwise a failed send loses the day's alert silently; this is no retry loop, the next real attempt is a new event). Unit tests for both, red first. The pause itself never waits on the email.
 - [ ] **Step 5:** Unit PASS; push; integration green by name.
 - [ ] **Step 6:** Commit `feat(web): sign-ups ask the busy gate, cached in D1 (Refs #428)`.
 
@@ -107,9 +109,10 @@ CREATE TABLE busy_alert (day TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN 
 
 **Interfaces:**
 - Consumes: `signUpsBusy` (Task 3).
+- Injection (plan review 29 Dec: `handleSignIn(request, env, auth, provider)` has no deps today): `handleSignIn` gains an optional fifth parameter `busy: () => Promise<boolean>`, and `EmailDeps` and `SetupDeps` an optional `busy` field, each defaulting to `() => signUpsBusy(env)`; `SignInEnv`, `EmailEnv` and `SetupEnv` extend `BusyEnv` (check `SetupEnv`'s `DB` type meets `MailEnv`'s, or narrow `BusyEnv` to what the gate uses).
 - Produces: `SIGN_UPS_BUSY = { error: 'busy' } as const`; `busyAnswer(now: Date): Response` (503, `Retry-After: secondsToReset(now)`, RFC 9110 section 15.6.4); web line `busy`.
 
-- [ ] **Step 1: Failing unit tests:** each of the three sign-up paths answers 503 `{ error: 'busy' }` with `Retry-After` when the gate says busy (gate injected), and is unchanged when not; a sign-in with no terms (an existing member) never calls the gate and signs in while busy; the web maps 503 `busy` to line `busy`.
+- [ ] **Step 1: Failing unit tests:** each of the three sign-up paths answers 503 `{ error: 'busy' }` with `Retry-After` when the gate says busy (gate injected), and is unchanged when not; a sign-in with no terms (an existing member) never calls the gate and signs in while busy; an existing member whose request carries the terms (Google or Apple button on the sign-up page) still signs in while busy, since `requestSignUp = false` only stops a new account (plan review pass 3); the web maps 503 `busy` to line `busy`.
 - [ ] **Step 2:** FAIL.
 - [ ] **Step 3:** Implement. In `handleSignIn` the gate runs only when `given.terms !== null && signUpsOpen(env)`; busy sets `requestSignUp = false` and the "signup disabled" refusal then answers `busyAnswer`. Copy (en): `"busy": "ShyTalk is busy right now. Please try again later. If you already have an account, you can still sign in."`; the other four locales by Google read-back, table in the commit body and `apps/web/src/i18n/read-back/`.
 - [ ] **Step 4:** PASS; `npm run lint && npm run typecheck`.
@@ -134,3 +137,10 @@ Shyden's step first (parked when reached): one Cloudflare API token per account 
 - [ ] **Step 1:** Workflow tests red, then the wiring.
 - [ ] **Step 2:** On DEV: introspect the three datasets with the token (Task 2 note); deploy with `BUSY_LIMITS_SCALE=0.0001`; a real sign-up attempt in a real browser answers busy (screenshot), the alert email arrives (read in the mailbox); reset the var; record both on #428 and tick AC2.
 - [ ] **Step 3:** Tick AC1, AC3 (Task 3 test e run id), AC4, AC5 with evidence.
+
+## Review log
+
+- Pass 1 (29 Dec): #712 owns the website's provider sign-in (Task 4 order); #652 moves deploys to `cf` (Tasks 5, 6).
+- Pass 2 (29 Dec, Tasks 1-2 run on `scratch/428-plan-run`: 29 unit tests pass, type check and lint clean, `>=` mutation fails 4): `as Answer` cast, no-account case, body typing in tests, scale values per limit, failed alert email keeps no dedupe row, account-wide usage, gate injection for `handleSignIn`.
+- Pass 3: existing member with terms signs in while busy (test added).
+- Pass 4: clean. Self-approved 29 Dec 2026.
