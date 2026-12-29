@@ -13,8 +13,7 @@ const WORKFLOW = '.github/workflows/deploy-dev.yml';
 const workflow = () => withoutYamlQuotes(withoutYamlComments(readFileSync(WORKFLOW, 'utf8')));
 
 /** The Worker's deploy, with the sign-up switch and the busy gate's account (shyden-labs/ShyTalk#314, #428). */
-const DEPLOY_LINE =
-  '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||';
+const DEPLOY_LINE = '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env dev --var SIGNUPS_OPEN:$SIGNUPS_OPEN ${busy_scale[@]} ||';
 
 describe('deploy-dev', () => {
   // main joins develop while the project switches to repo-template's CI (shyden-labs/ShyTalk#638,
@@ -270,21 +269,18 @@ describe('deploy-dev', () => {
 
   // shyden-labs/ShyTalk#428: the busy gate reads the account's usage with its own read-only analytics token and emails
   // the operator; each missing value stops the deploy naming it, and the limit scale goes in only when it is set.
-  it('hands the busy gate its token, alert address and account, and puts them after the staff list', () => {
+  it('hands the busy gate its token and alert address, and puts them after the staff list', () => {
     const step = deployStep().join('\n');
+    // shyden-labs/ShyTalk#736: the account comes from the Worker's config, so no variable is read or required.
+    expect(step).not.toContain('CF_ACCOUNT_ID');
     for (const line of [
       '          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}',
       '          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}',
-      '          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}',
       '          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}',
     ]) {
       expect(step).toContain(line);
     }
     const order = [
-      step.indexOf('if [ -z $CF_ACCOUNT_ID ]; then'),
-      step.indexOf(
-        'echo ::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the dev environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage.',
-      ),
       step.indexOf('busy_scale=(); if [ -n $BUSY_LIMITS_SCALE ]; then busy_scale=(--var BUSY_LIMITS_SCALE:$BUSY_LIMITS_SCALE); fi'),
       step.indexOf(DEPLOY_LINE),
       step.indexOf('wrangler secret put STAFF_ADMINS --env dev ||'),
