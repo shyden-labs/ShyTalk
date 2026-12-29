@@ -768,3 +768,85 @@ describe('safariPage: url', () => {
     expect(fake.calls).toEqual([['GET', '/session/s1/url', undefined]]);
   });
 });
+
+// A press that opens a vendor's own window (shyden-labs/ShyTalk#712), as Playwright's `waitForEvent('popup')`: Safari
+// opens it as a new window, which WebDriver lists among its handles.
+describe('safariPage: openedWindow', () => {
+  /** Appium with one window before the tap and a second after it, whose address reads blank first, then `opened`. */
+  function windows(opened: string, settles = true) {
+    const calls: [string, string, unknown][] = [];
+    const executes: unknown[] = [
+      { x: 210, y: 373 },
+      { x: 210, y: 305 },
+      { x: 26, y: 515, width: 420, height: 746 },
+    ];
+    let tapped = false;
+    let current = 'main';
+    const addresses = ['about:blank', opened];
+    const call: WebDriverCall = (method, path, body) => {
+      calls.push([method, path, body]);
+      if (path.includes('/execute/')) return Promise.resolve(executes.shift() ?? null);
+      if (method === 'GET' && path.endsWith('/context')) return Promise.resolve('WEBVIEW_7');
+      if (path.endsWith('/actions')) tapped = true;
+      if (method === 'GET' && path.endsWith('/window/handles')) return Promise.resolve(tapped ? ['main', 'w2'] : ['main']);
+      if (method === 'GET' && path.endsWith('/window')) return Promise.resolve(current);
+      if (method === 'POST' && path.endsWith('/window')) current = (body as { handle: string }).handle;
+      if (method === 'GET' && path.endsWith('/url'))
+        return Promise.resolve(current === 'w2' ? (settles ? (addresses.shift() ?? opened) : 'about:blank') : `${BASE}/sign-in/`);
+      return Promise.resolve(null);
+    };
+    return { call, calls };
+  }
+  const google = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=web.apps';
+
+  it('taps the control, switches to the window it opened, answers its address once on the given host, closes it and comes back', async () => {
+    const fake = windows(google);
+    const page = safariPage(
+      fake.call,
+      's1',
+      BASE,
+      undefined,
+      () => 'v1',
+      () => Promise.resolve(),
+    );
+    await expect(page.openedWindow('#google-sign-in', 'accounts.google.com')).resolves.toBe(google);
+    const windowCalls = fake.calls.filter(([, path]) => path.includes('/window'));
+    expect(windowCalls.at(-2)).toEqual(['DELETE', '/session/s1/window', undefined]);
+    expect(windowCalls.at(-1)).toEqual(['POST', '/session/s1/window', { handle: 'main' }]);
+    expect(windowCalls).toContainEqual(['POST', '/session/s1/window', { handle: 'w2' }]);
+    expect(fake.calls.some(([, path]) => path.endsWith('/actions'))).toBe(true);
+  });
+
+  it('fails naming the control when no window opens within 15 s', async () => {
+    const fake = windows(google);
+    const noWindow: WebDriverCall = (method, path, body) =>
+      method === 'GET' && path.endsWith('/window/handles') ? Promise.resolve(['main']) : fake.call(method, path, body);
+    const page = safariPage(
+      noWindow,
+      's1',
+      BASE,
+      undefined,
+      () => 'v1',
+      () => Promise.resolve(),
+    );
+    await expect(page.openedWindow('#google-sign-in', 'accounts.google.com')).rejects.toThrow(
+      'a tap on #google-sign-in opened no window within 15000 ms',
+    );
+  });
+
+  it('fails naming the host when the opened window never reaches it, and still closes it and comes back', async () => {
+    const fake = windows(google, false);
+    const page = safariPage(
+      fake.call,
+      's1',
+      BASE,
+      undefined,
+      () => 'v1',
+      () => Promise.resolve(),
+    );
+    await expect(page.openedWindow('#google-sign-in', 'accounts.google.com')).rejects.toThrow(
+      'the window #google-sign-in opened stayed at about:blank, never reaching accounts.google.com, after 15000 ms',
+    );
+    expect(fake.calls.at(-1)).toEqual(['POST', '/session/s1/window', { handle: 'main' }]);
+  });
+});

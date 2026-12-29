@@ -14,6 +14,7 @@ import { HELLOS } from '../../apps/web/src/brand.ts';
 import { wantedFacts } from '../support/holding-facts.ts';
 import { legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
+import { siteProviderIds } from '../../apps/web/src/provider-ids.ts';
 import { PAGE_FILES, wantedPreview } from '../support/link-preview.ts';
 import { MILESTONES, boardDelivery, type RoadmapFacts } from '../support/roadmap-page.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
@@ -133,6 +134,8 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
   const visited: string[] = [];
   const appearances: string[] = [];
   let onLegalPage = false;
+  // The sign-in page's answer line shows only once a code is asked for (shyden-labs/ShyTalk#712: a vendor window closed leaves none).
+  let signInSent = false;
   // The language menu (shyden-labs/ShyTalk#332): a tap on its button opens or shuts it, a tap on a language opens the
   // same page in that language, which the address and `<html lang>` then show.
   let menuOpen = false;
@@ -161,6 +164,15 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     },
     freshStart: () => Promise.resolve(),
     url: () => Promise.resolve(`${DEV}${picked?.path ?? visited.at(-1) ?? '/'}`),
+    // Each vendor's window as it opens for DEV's ids (shyden-labs/ShyTalk#712), Apple's returning to the page's origin.
+    openedWindow: (_selector, host) => {
+      const ids = siteProviderIds();
+      return Promise.resolve(
+        host === 'accounts.google.com'
+          ? `https://accounts.google.com/o/oauth2/v2/auth?client_id=${ids.google ?? ''}`
+          : `https://appleid.apple.com/auth/authorize?client_id=${ids.apple ?? ''}&redirect_uri=${encodeURIComponent(`${new URL(DEV).origin}/sign-in/`)}`,
+      );
+    },
     cspRefusals: () => Promise.resolve([]),
     attribute: (selector, name) =>
       Promise.resolve(
@@ -207,12 +219,14 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       // The sign-in page as it should be (shyden-labs/ShyTalk#677): the second step stays hidden until the first is done.
       if ((visited.at(-1) ?? '').includes('/sign-in') && SECOND_STEP_ONLY.includes(selector)) return Promise.resolve(false);
       if (onSignUp() && (selector === '#email-answer' || selector === '#code-form')) return Promise.resolve(false);
+      if ((visited.at(-1) ?? '').includes('/sign-in') && selector === '#signin-answer') return Promise.resolve(signInSent);
       return Promise.resolve(selector === ROADMAP_PANEL ? panelOpen : selector !== '[data-english-only]:not([hidden])');
     },
     text: (selector) => {
       const at = visited.at(-1) ?? '';
       if (selector === 'footer a[data-support]') return Promise.resolve(t(locale, 'footer.contact'));
       if (selector === '[data-testid="sign-up-notice"]') return Promise.resolve(t(locale, 'account.signUpNotice'));
+      if (selector === '[data-testid="provider-sign-in"]') return Promise.resolve(t(locale, 'account.orWithProvider'));
       if (onRoadmap()) {
         const roadmapText = ROADMAP_TEXT[selector];
         if (roadmapText !== undefined) return Promise.resolve(roadmapText(locale));
@@ -240,6 +254,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
     menuLive: () => Promise.resolve(wantedLive(locale, 420, menuOpen)),
     tap: (selector) => {
       if (selector === '#terms-accept' && onSignUp()) termsTicked = !termsTicked;
+      if (selector === '#signin-send') signInSent = true;
       if (selector === 'a.roadmap-link') {
         picked = { path: localePath(locale, '/roadmap'), lang: langTag(locale) };
       } else if (selector === ROADMAP_BUTTON) {
@@ -353,8 +368,12 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
   'the roadmap page shows the board at once': { en: 37, id: 37, th: 37, vi: 37, 'zh-Hans': 37 },
   // The sign-in page's first step (shyden-labs/ShyTalk#677 AC5): its Playwright twin's 5 checks, its look and axe in
-  // light and dark (4) and no CSP refusal (1); counted, to be confirmed on CI's e2e-totals.
-  'the sign-in page asks for the address and a mailed code first': { en: 10, id: 10, th: 10, vi: 10, 'zh-Hans': 10 },
+  // light and dark (4), Google's and Apple's buttons drawn in both modes (8, #712) and no CSP refusal (1); counted, to
+  // be confirmed on CI's e2e-totals.
+  'the sign-in page asks for the address and a mailed code first': { en: 18, id: 18, th: 18, vi: 18, 'zh-Hans': 18 },
+  // Each vendor's window from the sign-in page (shyden-labs/ShyTalk#712): the two ids and Apple's return address (3), no
+  // answer left after closing (1), the code field after sending (1) and no CSP refusal (1).
+  'on the sign-in page': { en: 6, id: 6, th: 6, vi: 6, 'zh-Hans': 6 },
   // The sign-up page's notice and terms box (shyden-labs/ShyTalk#142): its Playwright twin's 15 checks, its look and axe in
   // both modes included; to be confirmed on CI's e2e-totals.
   'the sign-up page says what an account keeps and asks for the terms': { en: 15, id: 15, th: 15, vi: 15, 'zh-Hans': 15 },

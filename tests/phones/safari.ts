@@ -334,6 +334,33 @@ export function safariPage(
     async type(selector, text) {
       await call('POST', `${at}/element/${await find(selector)}/value`, { text });
     },
+    // A press that opens a vendor's own window (shyden-labs/ShyTalk#712), as Playwright's `waitForEvent('popup')`:
+    // Safari lists it among WebDriver's window handles; its address is read there, then it is closed and the page's
+    // own window taken back, whether or not the address arrived.
+    async openedWindow(selector, host) {
+      const home = (await call('GET', `${at}/window`)) as string;
+      const before = new Set((await call('GET', `${at}/window/handles`)) as string[]);
+      await this.tap(selector);
+      let opened: string | undefined;
+      for (let waited = 0; opened === undefined; waited += TEXT_LOOK_MS) {
+        if (waited > TEXT_CEILING_MS) throw new Error(`a tap on ${selector} opened no window within ${String(TEXT_CEILING_MS)} ms`);
+        opened = ((await call('GET', `${at}/window/handles`)) as string[]).find((handle) => !before.has(handle));
+        if (opened === undefined) await wait(TEXT_LOOK_MS);
+      }
+      await call('POST', `${at}/window`, { handle: opened });
+      try {
+        let seen = '';
+        for (let waited = 0; waited <= TEXT_CEILING_MS; waited += TEXT_LOOK_MS) {
+          seen = (await call('GET', `${at}/url`)) as string;
+          if (URL.canParse(seen) && new URL(seen).host === host) return seen;
+          await wait(TEXT_LOOK_MS);
+        }
+        throw new Error(`the window ${selector} opened stayed at ${seen}, never reaching ${host}, after ${String(TEXT_CEILING_MS)} ms`);
+      } finally {
+        await call('DELETE', `${at}/window`);
+        await call('POST', `${at}/window`, { handle: home });
+      }
+    },
     async waitForText(selector, text) {
       let seen: unknown = null;
       for (let waited = 0; waited <= TEXT_CEILING_MS; waited += TEXT_LOOK_MS) {

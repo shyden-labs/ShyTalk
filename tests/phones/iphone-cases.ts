@@ -20,6 +20,7 @@ import { base32, totpAt } from '../support/totp.ts';
 import { SPEC_PATHS } from '../support/api-spec-paths.ts';
 import { countingCheck, type Check } from './check.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
+import { siteProviderIds } from '../../apps/web/src/provider-ids.ts';
 import { PAGE_FILES, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { PHONE_WIDTH, wantedFacts, type HoldingFacts } from '../support/holding-facts.ts';
 import { FULL_NAME_WIDTH, nextLocale, wantedLive, type MenuLive } from '../support/language-menu.ts';
@@ -59,6 +60,8 @@ export interface SafariPage {
   axeViolations(): Promise<string[]>;
   /** A real tap on the element, through WebDriverAgent. */
   tap(selector: string): Promise<void>;
+  /** Taps `selector` and answers the address of the window it opened once on `host`, then closes that window (shyden-labs/ShyTalk#712). */
+  openedWindow(selector: string, host: string): Promise<string>;
   /** Real typing into the element, key by key on the iPhone's keyboard, through WebDriverAgent. */
   type(selector: string, text: string): Promise<void>;
   /** Waits for `selector` to hold exactly `text`, failing at a ceiling and naming what it found. */
@@ -436,9 +439,38 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         check.equal(await page.isVisible(SECOND_STEP), false, 'the second step shows before the first');
         check.equal(await page.isVisible('#signin-code'), false, 'the authenticator field shows before the first step');
         check.equal(await page.isVisible('#passkey-sign-in'), false, 'the passkey button shows before the first step');
+        // Google's and Apple's buttons beside the email code, drawn by the vendors' own scripts (shyden-labs/ShyTalk#712).
+        await providerButtonsDrawn(page, check, locale, `${prefix}/sign-in light`);
         await brandLook(page, check, `${prefix}/sign-in light`);
         check.deepEqual(await page.cspRefusals(), []);
-        await brandLookInDark(page, check, `${prefix}/sign-in/`);
+        // The page's look in dark, the buttons drawn there too (as brandLookInDark, with the provider check between).
+        await page.appearance('dark');
+        try {
+          await page.goto(`${prefix}/sign-in/`);
+          await providerButtonsDrawn(page, check, locale, `${prefix}/sign-in dark`);
+          await brandLook(page, check, `${prefix}/sign-in/ dark`);
+        } finally {
+          await page.appearance('light');
+        }
+      },
+    ),
+    // A real tap on each provider's button opens that vendor's own window naming this environment's id, and closing it
+    // leaves the page quiet and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2).
+    counted(
+      `${lang}: on the sign-in page in ${lang}, pressing Sign in with Google opens Google's window and Sign in with Apple opens Apple's, each naming this site's id, and closing either leaves no error and the email form usable, with no CSP refusal`,
+      async (page, check) => {
+        const ids = siteProviderIds();
+        await page.goto(`${prefix}/sign-in/`);
+        const google = new URL(await page.openedWindow(GOOGLE_BUTTON, 'accounts.google.com'));
+        check.equal(google.searchParams.get('client_id'), ids.google, 'Google: client_id');
+        const apple = new URL(await page.openedWindow(APPLE_BUTTON, 'appleid.apple.com'));
+        check.equal(apple.searchParams.get('client_id'), ids.apple, 'Apple: client_id');
+        check.equal(apple.searchParams.get('redirect_uri'), `${new URL(await page.url()).origin}/sign-in/`, 'Apple: redirect_uri');
+        check.equal(await page.isVisible('#signin-answer'), false, 'an answer shows after a vendor window closed');
+        await page.type('#signin-email', 'nobody@example.test');
+        await page.tap('#signin-send');
+        check.ok(await visibleWithin(page, '#signin-email-code'), 'no visible code field after sending');
+        check.deepEqual(await page.cspRefusals(), []);
       },
     ),
     // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5). A phone
@@ -1044,6 +1076,21 @@ function doorPass(): Record<string, string> {
 const NOTICE = '#recovery-pending';
 const SIGNED_IN = '[data-testid="signed-in"]';
 const SECOND_STEP = '[data-testid="second-step"]';
+
+/** The sign-in page's provider section (shyden-labs/ShyTalk#712), as tests/end-to-end/site.spec.ts names it. */
+const PROVIDER_SECTION = '[data-testid="provider-sign-in"]';
+/** Google's drawn button: its iframe from accounts.google.com inside our container (Google Identity Services). */
+const GOOGLE_BUTTON = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
+/** Apple's drawn button inside our container (Sign in with Apple JS). */
+const APPLE_BUTTON = '#appleid-signin [role="button"]';
+
+/** The provider section as the page draws it, as the end-to-end suite's providerButtonsDrawn: four checks. */
+async function providerButtonsDrawn(page: SafariPage, check: Check, locale: Locale, label: string): Promise<void> {
+  check.ok(await page.isVisible(PROVIDER_SECTION), `${label}: the provider section`);
+  check.ok((await page.text(PROVIDER_SECTION)).includes(t(locale, 'account.orWithProvider')), `${label}: its line`);
+  check.ok(await page.isVisible(GOOGLE_BUTTON), `${label}: Google's button`);
+  check.ok(await page.isVisible(APPLE_BUTTON), `${label}: Apple's button`);
+}
 /** Playwright's `getByTestId(…).getByRole('listitem')`, as CSS. */
 const CODES = '[data-testid="recovery-codes"] li, [data-testid="recovery-codes"] [role="listitem"]';
 const DEVICES = '[data-testid="devices"] li, [data-testid="devices"] [role="listitem"]';

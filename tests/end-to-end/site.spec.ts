@@ -195,8 +195,6 @@ async function cspRefusals(page: Page): Promise<string[]> {
 const GOOGLE_BUTTON_FRAME = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
 /** Apple's drawn button inside our container (developer.apple.com, Sign in with Apple JS). */
 const APPLE_BUTTON = '#appleid-signin [role="button"]';
-/** Where Apple sends its answer for DEV's Services ID, the environment the pre-merge site is built for (shyden-labs/ShyTalk#712). */
-const APPLE_RETURN_URL = 'https://dev.shytalk.app/sign-in/';
 /** The hosts the two vendors' sign-in scripts come from. */
 const VENDOR_SCRIPT_HOSTS = ['accounts.google.com', 'appleid.cdn-apple.com'] as const;
 
@@ -450,7 +448,8 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await apple.waitForURL((url) => url.host === 'appleid.apple.com');
     const appleAsked = new URL(apple.url()).searchParams;
     expect.soft(appleAsked.get('client_id'), 'Apple: client_id').toBe(ids.apple);
-    expect.soft(appleAsked.get('redirect_uri'), 'Apple: redirect_uri').toBe(APPLE_RETURN_URL);
+    // The page names its own origin's sign-in page as Apple's return address (shyden-labs/ShyTalk#712, plan Task 5 Step 4).
+    expect.soft(appleAsked.get('redirect_uri'), 'Apple: redirect_uri').toBe(`${new URL(page.url()).origin}/sign-in/`);
     await apple.close();
     await expect.soft(page.locator('#signin-answer')).toBeHidden();
     await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
@@ -461,18 +460,26 @@ for (const { lang, locale, prefix } of LANGUAGES) {
 
   // A browser that blocks the vendors' scripts still signs in by email, and no empty button space is left
   // (shyden-labs/ShyTalk#712; Review Focus 5).
-  test(`${lang}: on the sign-in page in ${lang} with Google's and Apple's scripts blocked, the provider section is hidden and the email code still sends, with no CSP refusal`, async ({
-    page,
-  }) => {
-    const refusals = await cspRefusals(page);
-    for (const host of VENDOR_SCRIPT_HOSTS) await page.route(`https://${host}/**`, (route) => route.abort());
-    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
-    await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
-    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
-    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
-    await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
-    expect(refusals).toEqual([]);
-  });
+  test(
+    `${lang}: on the sign-in page in ${lang} with Google's and Apple's scripts blocked, the provider section is hidden and the email code still sends, with no CSP refusal`,
+    {
+      tag: '@desktop',
+      annotation: {
+        type: 'group-only',
+        description: "a phone's browser offers no way to block chosen hosts, so it cannot be shown a blocked vendor script",
+      },
+    },
+    async ({ page }) => {
+      const refusals = await cspRefusals(page);
+      for (const host of VENDOR_SCRIPT_HOSTS) await page.route(`https://${host}/**`, (route) => route.abort());
+      await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+      await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
+      await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+      await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+      await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
+      expect(refusals).toEqual([]);
+    },
+  );
 
   // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5): the notice
   // and the legal links in this language, one unticked box and no other (no consent is asked), and no code sent until
