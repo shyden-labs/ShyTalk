@@ -3,6 +3,7 @@ import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { END_SESSION_SQL, handleSignIn, handleSignOut, type SignInEnv } from '../../workers/web/src/app/sign-in.ts';
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
+import { appSession } from '../../workers/web/src/app/session.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
@@ -122,6 +123,22 @@ describe('app sign-in on D1', () => {
     expect.soft(chains.results.map((row) => row.action)).toEqual(['session.end.attempt', 'session.end.success']);
     expect.soft(new Set(chains.results.map((row) => row.chain)).size).toBe(1);
     expect.soft((await handleSignOut(post('sign-out', {}, token), env, auth)).status).toBe(401);
+  });
+
+  it("a Google sign-in's cookie, sent back on the account page's next request, is that member's session (shyden-labs/ShyTalk#712)", async () => {
+    const response = await handleSignIn(
+      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email: 'web-cookie@example.test', sub: 'g-web' }) }),
+      env,
+      auth,
+      'google',
+    );
+    expect(response.status).toBe(200);
+    const { userId } = (await response.json()) as { userId: string };
+    const setCookie = response.headers.get('set-cookie');
+    expect(setCookie).not.toBeNull();
+    const cookie = (setCookie ?? '').split(';')[0] ?? '';
+    const session = await appSession(new Request('https://site.example.test/api/app/recovery', { headers: { cookie } }), auth);
+    expect(session?.userId).toBe(userId);
   });
 
   it('an Apple sign-in signs in and keeps no provider token on its account row', async () => {
