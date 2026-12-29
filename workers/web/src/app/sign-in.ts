@@ -153,15 +153,18 @@ async function signInSocial(
     if (!('token' in answer)) throw new Error('Better Auth answered an ID-token sign-in without a session');
     return answer;
   } catch (error) {
-    if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
-    if (error instanceof APIError && isSignUpRefused(error)) {
-      // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
-      if (given.terms === null) return json(401, { error: 'no_account' });
-      return paused ? busyAnswer(new Date()) : json(403, SIGN_UPS_CLOSED);
-    }
-    if (error instanceof APIError) return json(401, { error: 'sign_in_refused' });
-    throw error;
+    return refusalOf(error, given, paused);
   }
+}
+
+/** The answer to send for Better Auth's refusal of a sign-in; anything that is not a refusal is thrown on. */
+function refusalOf(error: unknown, given: Credentials, paused: boolean): Response {
+  if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
+  if (!(error instanceof APIError)) throw error;
+  if (!isSignUpRefused(error)) return json(401, { error: 'sign_in_refused' });
+  // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
+  if (given.terms === null) return json(401, { error: 'no_account' });
+  return paused ? busyAnswer(new Date()) : json(403, SIGN_UPS_CLOSED);
 }
 
 /**
