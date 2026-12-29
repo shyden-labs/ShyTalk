@@ -6,6 +6,7 @@
  * its `safariConsole` log. The session needs `appium:showSafariNetworkLog` and
  * `appium:showSafariConsoleLog`.
  */
+import { APPLE_BUTTON_LOOK, type AppleButtonLook } from '../support/apple-button-look.ts';
 import { SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import { FIELD_COLOURS, type FieldSample } from '../support/control-contrast.ts';
 import { readFileSync } from 'node:fs';
@@ -277,6 +278,9 @@ export function safariPage(
     },
     async fieldColours() {
       return (await run(`return (${FIELD_COLOURS})();`)) as FieldSample[];
+    },
+    async appleButtonLook() {
+      return (await run(`return (${APPLE_BUTTON_LOOK})();`)) as AppleButtonLook | null;
     },
     async siteLook() {
       return (await run(`return (${SITE_LOOK})();`)) as SiteLook;

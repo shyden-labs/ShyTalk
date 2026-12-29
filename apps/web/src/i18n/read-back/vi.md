@@ -234,4 +234,5 @@
 | staff.floor.setAnyway | Set it anyway | Áp dụng phiên bản này dù thấp hơn | Apply this version, even if it's lower. |
 | staff.floor.failed | Something went wrong. Please try again later. | Đã xảy ra lỗi. Vui lòng thử lại sau. | An error occurred. Please try again later. |
 | account.orWithProvider | Or sign in with your Google or Apple account. | Hoặc đăng nhập bằng tài khoản Google hoặc Apple của bạn. | Or sign in using your Google or Apple account. |
+| account.signInWithApple | Sign in with Apple | Đăng nhập bằng Apple | Sign in with Apple |
 | account.providerNoAccount | No ShyTalk account uses this Google or Apple account yet. To join, accept the terms below, then press the same button again. | Chưa có tài khoản ShyTalk nào dùng tài khoản Google hoặc Apple này. Để tham gia, hãy chấp nhận điều khoản bên dưới, rồi nhấn lại chính nút đó. | No ShyTalk account is currently using this Google or Apple account. To join, accept the terms below, then click the same button again. |

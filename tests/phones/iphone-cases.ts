@@ -6,6 +6,7 @@
  * Playwright suite's exactly (tests/unit/phone-e2e-names.test.ts), and each
  * case checks what its Playwright twin checks.
  */
+import { APPLE_BUTTON, appleButtonLook, type AppleButtonLook } from '../support/apple-button-look.ts';
 import { BRAND_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import { FIELD_SELECTOR, fieldFindings, type FieldSample } from '../support/control-contrast.ts';
 import assert from 'node:assert/strict';
@@ -82,6 +83,8 @@ export interface SafariPage {
   fieldColours(): Promise<FieldSample[]>;
   /** The page's background and brand font, read by the shared in-page reader (shyden-labs/ShyTalk#410). */
   siteLook(): Promise<SiteLook>;
+  /** The sign-in page's Apple button, by the end-to-end suite's own in-page check (shyden-labs/ShyTalk#712). */
+  appleButtonLook(): Promise<AppleButtonLook | null>;
 }
 
 export interface IphoneCase {
@@ -1088,15 +1091,18 @@ function freshAddress(locale: Locale): string {
 const PROVIDER_SECTION = '[data-testid="provider-sign-in"]';
 /** Our container for Google's button, shown once Google's script has loaded (Google's drawn button is checked on DEV after each deploy, shyden-labs/ShyTalk#712). */
 const GOOGLE_CONTAINER = '#google-sign-in';
-/** Apple's drawn button inside our container (Sign in with Apple JS). */
-const APPLE_BUTTON = '#appleid-signin [role="button"]';
 
-/** The provider section as the page draws it, as the end-to-end suite's providerButtonsDrawn: four checks. */
+/** The provider section as the page draws it, as the end-to-end suite's providerButtonsDrawn: five checks. */
 async function providerButtonsDrawn(page: SafariPage, check: Check, locale: Locale, label: string): Promise<void> {
   check.ok(await page.isVisible(PROVIDER_SECTION), `${label}: the provider section`);
   check.ok((await page.text(PROVIDER_SECTION)).includes(t(locale, 'account.orWithProvider')), `${label}: its line`);
   check.equal(await page.attribute(GOOGLE_CONTAINER, 'hidden'), null, `${label}: Google's script loaded, its container shown`);
   check.ok(await page.isVisible(APPLE_BUTTON), `${label}: Apple's button`);
+  check.deepEqual(
+    await page.appleButtonLook(),
+    appleButtonLook(t(locale, 'account.signInWithApple')),
+    `${label}: Apple's button by Apple's rules`,
+  );
 }
 /** Playwright's `getByTestId(…).getByRole('listitem')`, as CSS. */
 const CODES = '[data-testid="recovery-codes"] li, [data-testid="recovery-codes"] [role="listitem"]';

@@ -96,6 +96,7 @@
     "emailLabel": "Email address",
     "sendCode": "Send code",
     "orWithProvider": "Or sign in with your Google or Apple account.",
+    "signInWithApple": "Sign in with Apple",
     "providerNoAccount": "No ShyTalk account uses this Google or Apple account yet. To join, accept the terms below, then press the same button again.",
     "codeLabel": "6-digit code",
     "confirmCode": "Confirm",

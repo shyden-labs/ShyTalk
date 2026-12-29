@@ -96,6 +96,7 @@
     "emailLabel": "电子邮件地址",
     "sendCode": "发送验证码",
     "orWithProvider": "或使用您的 Google 或 Apple 账户登录。",
+    "signInWithApple": "通过 Apple 登录",
     "providerNoAccount": "还没有 ShyTalk 账户使用这个 Google 或 Apple 账户。如需加入，请接受下方的条款，然后再按一次同一个按钮。",
     "codeLabel": "6 位数验证码",
     "confirmCode": "确认",

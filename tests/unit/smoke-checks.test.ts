@@ -30,7 +30,7 @@ const READY = 'shydesk-support[data-state="ready"]';
 /** Google's drawn button, its iframe inside our container (Google Identity Services). */
 const GOOGLE_BUTTON = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
 /** Apple's drawn button inside our container (Sign in with Apple JS). */
-const APPLE_BUTTON = '#appleid-signin [role="button"]';
+const APPLE_BUTTON = '#apple-sign-in';
 
 describe("ShyTalk's after-deploy checks", () => {
   // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246); its

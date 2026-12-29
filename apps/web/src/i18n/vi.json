@@ -96,6 +96,7 @@
     "emailLabel": "Địa chỉ email",
     "sendCode": "Gửi mã",
     "orWithProvider": "Hoặc đăng nhập bằng tài khoản Google hoặc Apple của bạn.",
+    "signInWithApple": "Đăng nhập bằng Apple",
     "providerNoAccount": "Chưa có tài khoản ShyTalk nào dùng tài khoản Google hoặc Apple này. Để tham gia, hãy chấp nhận điều khoản bên dưới, rồi nhấn lại chính nút đó.",
     "codeLabel": "Mã 6 chữ số",
     "confirmCode": "Xác nhận",

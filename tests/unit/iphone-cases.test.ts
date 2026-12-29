@@ -1,3 +1,4 @@
+import { appleButtonLook } from '../support/apple-button-look.ts';
 import { BRAND_LOOK, lookedInItsJourney } from '../support/site-look.ts';
 import { FIELD_SELECTOR, type FieldSample } from '../support/control-contrast.ts';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -307,6 +308,7 @@ function safari(lang: string, broken: Partial<SafariPage> = {}): SafariPage & { 
       ),
     axeViolations: () => Promise.resolve([]),
     siteLook: () => Promise.resolve(BRAND_LOOK),
+    appleButtonLook: () => Promise.resolve(appleButtonLook(t(locale, 'account.signInWithApple'))),
     fieldColours: () => Promise.resolve([]),
     previewFacts: (path) => Promise.resolve(wantedPreview(DEV, locale, lang, path, `${path} · ShyTalk`)),
     ...broken,
@@ -368,9 +370,9 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // Four more (shyden-labs/ShyTalk#586): its look and axe as it first opens, in light and in dark.
   'the roadmap page shows the board at once': { en: 37, id: 37, th: 37, vi: 37, 'zh-Hans': 37 },
   // The sign-in page's first step (shyden-labs/ShyTalk#677 AC5): its Playwright twin's 5 checks, its look and axe in
-  // light and dark (4), Google's and Apple's buttons drawn in both modes (8, #712) and no CSP refusal (1); counted, to
-  // be confirmed on CI's e2e-totals.
-  'the sign-in page asks for the address and a mailed code first': { en: 18, id: 18, th: 18, vi: 18, 'zh-Hans': 18 },
+  // light and dark (4), Google's and Apple's buttons drawn in both modes (8, #712), Apple's button by Apple's rules in
+  // both modes (2, #712) and no CSP refusal (1); counted, to be confirmed on CI's e2e-totals.
+  'the sign-in page asks for the address and a mailed code first': { en: 20, id: 20, th: 20, vi: 20, 'zh-Hans': 20 },
   // Apple's window from the sign-in page (shyden-labs/ShyTalk#712): its id and return address (2), no answer left after
   // closing (1), the code field after sending (1) and no CSP refusal (1).
   'on the sign-in page': { en: 5, id: 5, th: 5, vi: 5, 'zh-Hans': 5 },

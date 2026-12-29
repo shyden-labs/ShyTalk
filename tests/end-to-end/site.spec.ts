@@ -6,6 +6,7 @@
  * (shyden-labs/ShyTalk#53 AC4). One test per page and language, each page
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
+import { APPLE_BUTTON, APPLE_BUTTON_LOOK, appleButtonLook, type AppleButtonLook } from '../support/apple-button-look.ts';
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, standInMail, type Mailbox } from './fixture.ts';
@@ -202,8 +203,6 @@ async function cspRefusals(page: Page): Promise<string[]> {
  * 52434156503), so the drawn button and its window are checked on DEV, after each deploy (plan Task 5 Step 2a, Task 7).
  */
 const GOOGLE_CONTAINER = '#google-sign-in';
-/** Apple's drawn button inside our container (developer.apple.com, Sign in with Apple JS). */
-const APPLE_BUTTON = '#appleid-signin [role="button"]';
 /** The hosts the two vendors' sign-in scripts come from. */
 const VENDOR_SCRIPT_HOSTS = ['accounts.google.com', 'appleid.cdn-apple.com'] as const;
 
@@ -213,7 +212,16 @@ async function providerButtonsDrawn(page: Page, locale: Locale, label: string): 
   await expect.soft(section, `${label}: the provider section`).toBeVisible();
   await expect.soft(section.getByText(t(locale, 'account.orWithProvider')), `${label}: its line`).toBeVisible();
   await expect.soft(page.locator(GOOGLE_CONTAINER), `${label}: Google's script loaded, its container shown`).not.toHaveAttribute('hidden');
-  await expect.soft(page.locator(APPLE_BUTTON), `${label}: Apple's button`).toBeVisible();
+  await appleButtonLooks(page, locale, label);
+}
+
+/** Apple's button as its rules ask, named by Apple's title in the page's language (see tests/support/apple-button-look.ts). */
+async function appleButtonLooks(page: Page, locale: Locale, label: string): Promise<void> {
+  const title = t(locale, 'account.signInWithApple');
+  await expect.soft(page.getByRole('button', { name: title, exact: true }), `${label}: Apple's button, named by its title`).toBeVisible();
+  expect
+    .soft(await page.evaluate<AppleButtonLook | null>(`(${APPLE_BUTTON_LOOK})()`), `${label}: Apple's button by Apple's rules`)
+    .toEqual(appleButtonLook(title));
 }
 
 for (const { lang, locale, prefix } of LANGUAGES) {

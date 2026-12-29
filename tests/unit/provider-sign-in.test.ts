@@ -7,6 +7,7 @@ import {
   nextStep,
   providerBody,
 } from '../../apps/web/src/account/provider-sign-in.ts';
+import { t, type Locale } from '../../apps/web/src/i18n/t.ts';
 
 /**
  * What the sign-in page does with each answer to a Google or Apple sign-in (shyden-labs/ShyTalk#712): the account
@@ -135,5 +136,24 @@ describe('appleCancelled', () => {
 
   it.each([[{ error: 'popup_blocked_by_browser' }], [new Error('x')], [null], ['user_cancelled_authorize']])('is false for %o', (error) => {
     expect(appleCancelled(error)).toBe(false);
+  });
+});
+
+/**
+ * Apple's own title for its sign-in button in each language, as Apple's script draws it
+ * (appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/<locale>/appleid.auth.js, read 29 Dec 2026): a custom button
+ * uses only Apple's titles (Human Interface Guidelines, Sign in with Apple).
+ */
+const APPLE_TITLES: Readonly<Record<Locale, string>> = {
+  en: 'Sign in with Apple',
+  id: 'Masuk dengan Apple',
+  th: 'ลงชื่อเข้าด้วย Apple',
+  vi: 'Đăng nhập bằng Apple',
+  zh: '通过 Apple 登录',
+};
+
+describe("the Sign in with Apple button's title", () => {
+  it.each(Object.entries(APPLE_TITLES))("in %s is Apple's own", (locale, title) => {
+    expect(t(locale as Locale, 'account.signInWithApple')).toBe(title);
   });
 });
