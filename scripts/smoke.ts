@@ -77,7 +77,18 @@ export interface DrawnResult {
   problems: string[];
 }
 
-export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck;
+/**
+ * The address answers what the live site answers there: the same status, title and main heading, whatever else the
+ * page holds, so DEV is never behind live (shyden-labs/ShyTalk#741). `live` is the live site's https origin.
+ */
+export interface LiveCheck {
+  kind: 'live';
+  name: string;
+  path: string;
+  live: string;
+}
+
+export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck | LiveCheck;
 
 export interface Plan {
   ceilingSeconds: number;
@@ -103,6 +114,7 @@ const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
   signin: ['marker'],
   ready: ['role', 'label', 'text'],
   drawn: ['selector'],
+  live: [],
 };
 
 /** A ready check takes one form: a selector, or role, label and text (shyden-labs/repo-template#246). */
@@ -246,6 +258,7 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
   const browserTime = () => Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS);
   const run = async (check: Check): Promise<string[]> => {
     const url = new URL(check.path, target.address);
+    if (check.kind === 'live') return [`${check.name}: not checked yet`];
     if (check.kind === 'drawn') return drawnCheck(check, url, browser as Promise<Browser>, browserTime());
     const outcome =
       check.kind === 'ready'
