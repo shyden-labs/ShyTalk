@@ -134,7 +134,7 @@ describe('smoke.yml', () => {
   });
 
   it('downloads Node and the packages fresh, each under its own time limit', () => {
-    expect(steps().filter((step) => step.includes('timeout-minutes: 5') || step.includes('timeout-minutes: 10')).length).toBe(3);
+    expect(steps().filter((step) => step.includes('timeout-minutes: 5') || step.includes('timeout-minutes: 10'))).toHaveLength(3);
     expect(stepNamed('Install')).toBe(
       ['      - name: Install', '        timeout-minutes: 10', '        run: node scripts/npm-ci.ts'].join('\n'),
     );

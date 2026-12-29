@@ -54,7 +54,8 @@ export function serveStatic(root: string): RequestListener {
     }
     let path: string;
     try {
-      path = decodeURIComponent((request.url ?? '').replace(/\?.*$/su, ''));
+      // The part before any query: split with a limit of 1 always gives exactly that one piece.
+      path = decodeURIComponent((request.url ?? '').split('?', 1).join(''));
     } catch {
       path = '';
     }
@@ -62,7 +63,8 @@ export function serveStatic(root: string): RequestListener {
       answer(response, 400, 'Bad request');
       return;
     }
-    const file = resolve(base, `.${path.endsWith('/') ? `${path}index.html` : path}`);
+    const asked = path.endsWith('/') ? `${path}index.html` : path;
+    const file = resolve(base, `.${asked}`);
     if (!file.startsWith(`${base}${sep}`) || !isFile(file)) {
       answer(response, 404, 'Not found');
       return;
@@ -83,8 +85,16 @@ export interface Deps {
   log: (line: string) => void;
 }
 
+/** The real server and log, for a run from the command line. */
+const REAL_DEPS: Deps = {
+  createServer: httpCreateServer,
+  log: (line) => {
+    console.log(line);
+  },
+};
+
 /** Serves the folder at the port until the server closes, then ends 0; ends 2 on a wrong folder or port. */
-export function main(args: string[], deps: Deps = { createServer: httpCreateServer, log: console.log }): Promise<number> {
+export function main(args: string[], deps: Deps = REAL_DEPS): Promise<number> {
   const root = String(args[0]);
   const port = String(args[1]);
   if (args.length !== 2 || !isFolder(root) || !/^\d{1,5}$/.test(port)) {

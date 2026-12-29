@@ -50,6 +50,14 @@ describe('serveStatic', () => {
     });
   });
 
+  it('serves the page a query string follows, the query left out of the path', () => {
+    expect(send(listener, 'GET', '/sign-in/?from=smoke&next=/?x')).toEqual({
+      status: 200,
+      type: 'text/html; charset=utf-8',
+      body: readFileSync(`${ROOT}/sign-in/index.html`, 'utf8'),
+    });
+  });
+
   it('serves a script as JavaScript and a plan as JSON', () => {
     expect(send(listener, 'GET', '/drawn/piece.js')).toEqual({
       status: 200,
