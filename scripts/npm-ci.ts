@@ -26,6 +26,11 @@ export function warnings(output: string): string[] {
   return output.split('\n').filter((line) => WARNING.some((w) => w.test(line)));
 }
 
+/** Stub until the retry lands (red first, shyden-labs/ShyTalk#739). */
+export function install(pause: (ms: number) => Promise<unknown>): Promise<number> {
+  return Promise.reject(new Error(`not yet: ${typeof pause}`));
+}
+
 export function main(): number {
   const run = spawnSync(commandPath('npm'), ['ci'], {
     encoding: 'utf8',
