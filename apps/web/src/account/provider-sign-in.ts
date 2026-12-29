@@ -94,7 +94,10 @@ export function appleLocale(locale: Locale): (typeof APPLE_LOCALES)[Locale] {
   return APPLE_LOCALES[locale];
 }
 
-/** Whether Apple's sign-in was refused because the member closed its window. */
+/** Apple's answers when the member pressed Cancel in its window or closed the window. */
+const APPLE_CANCELLED: ReadonlySet<unknown> = new Set(['user_cancelled_authorize', 'popup_closed_by_user']);
+
+/** Whether Apple's sign-in was refused because the member cancelled or closed its window. */
 export function appleCancelled(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { error?: unknown }).error === 'user_cancelled_authorize';
+  return typeof error === 'object' && error !== null && APPLE_CANCELLED.has((error as { error?: unknown }).error);
 }

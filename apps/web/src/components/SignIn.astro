@@ -2,12 +2,14 @@
 import Base from '../layouts/Base.astro';
 import { localePath, t, type Locale } from '../i18n/t.ts';
 import { APPEAL_PATH } from '../support.ts';
+import ProviderSignIn from './ProviderSignIn.astro';
 
 /**
  * Signing in on the website (plan 7 Task 7, shyden-labs/ShyTalk#134; shyden-labs/ShyTalk#677): the address and a mailed
  * code first, then, for a member who holds one, the second step: a passkey, an authenticator app's code or a recovery
  * code, each answering the first step's challenge. Every refusal reads the same, except a blocked member's, which links
- * the appeal page (#343); a success's answer sets the session cookie and the page goes on to the account.
+ * the appeal page (#343); a success's answer sets the session cookie and the page goes on to the account. Google's and
+ * Apple's buttons (#712) share the same second step and lines.
  */
 interface Props {
   locale: Locale;
@@ -31,6 +33,8 @@ const line = (key: string): string => t(locale, `account.${key}`);
     data-sent={line('sent')}
     data-invalid={line('invalid')}
     data-send-failed={line('sendFailed')}
+    data-sign-ups-closed={line('signUpsClosed')}
+    data-terms-changed={line('termsChanged')}
   >
     <form id="first-step-form">
       <p>
@@ -46,6 +50,7 @@ const line = (key: string): string => t(locale, `account.${key}`);
       </p>
       <p><button id="signin-code-submit" type="submit">{line('signInWithCode')}</button></p>
     </form>
+    <ProviderSignIn locale={locale} />
     <section id="second-step" data-testid="second-step" hidden>
       <h2>{line('secondStepTitle')}</h2>
       <p>{line('secondStepIntro')}</p>
@@ -75,6 +80,7 @@ const line = (key: string): string => t(locale, `account.${key}`);
   import { signInMessage } from '../account/answers.ts';
   import { call, type Answer } from '../account/api.ts';
   import { applyMessage } from '../closed-testing/answers.ts';
+  import type { Next } from '../account/provider-sign-in.ts';
 
   const root = document.querySelector<HTMLElement>('#sign-in');
   const firstStep = document.querySelector<HTMLFormElement>('#first-step-form');
@@ -93,12 +99,18 @@ const line = (key: string): string => t(locale, `account.${key}`);
     document.querySelector<HTMLElement>(selector)?.toggleAttribute('hidden', !shown);
   };
 
+  /** Says one of the page's lines; a blocked member's links the appeal page. */
+  const sayLine = (message: string): void => {
+    show('#signin-appeal', message === 'memberBlocked');
+    say(root?.dataset[message] ?? '');
+  };
+
   /** Goes on to the account, or says why not; a recovery code's sign-in first says how many are left. */
   function settle({ status, body }: Answer): void {
     if (!root) return;
     const message = signInMessage(status);
-    show('#signin-appeal', message === 'memberBlocked');
-    if (message !== null) return say(root.dataset[message] ?? '');
+    if (message !== null) return sayLine(message);
+    show('#signin-appeal', false);
     const left = (body as { left?: unknown } | null)?.left;
     if (typeof left !== 'number') return location.assign(root.dataset['account'] ?? '/');
     say((root.dataset['codesLeft'] ?? '').replace('{count}', String(left)));
@@ -110,6 +122,15 @@ const line = (key: string): string => t(locale, `account.${key}`);
     let email = '';
     // The first step's challenge, which every second step answers (#677).
     let challenge = '';
+
+    /** Offers only the second steps this member holds, answering the first step's challenge. */
+    const askSecondStep = (asked: string, methods: unknown[]): void => {
+      challenge = asked;
+      for (const each of secondStep.querySelectorAll<HTMLElement>('[data-method]')) each.hidden = !methods.includes(each.dataset['method']);
+      for (const each of [firstStep, codeForm, answer]) each.hidden = true;
+      show('#provider-sign-in', false);
+      secondStep.hidden = false;
+    };
 
     firstStep.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -126,15 +147,16 @@ const line = (key: string): string => t(locale, `account.${key}`);
         const asked = (verified.body as { secondStep?: { challenge?: unknown; methods?: unknown } } | null)?.secondStep;
         if (verified.status !== 200 || asked === undefined || typeof asked.challenge !== 'string' || !Array.isArray(asked.methods))
           return settle(verified);
-        // Only the second steps this member holds are offered.
-        challenge = asked.challenge;
-        const methods = asked.methods as unknown[];
-        for (const each of secondStep.querySelectorAll<HTMLElement>('[data-method]')) each.hidden = !methods.includes(each.dataset['method']);
-        firstStep.hidden = true;
-        codeForm.hidden = true;
-        answer.hidden = true;
-        secondStep.hidden = false;
+        askSecondStep(asked.challenge, asked.methods as unknown[]);
       });
+    });
+
+    // Google's and Apple's answers, from ProviderSignIn.astro (shyden-labs/ShyTalk#712).
+    document.addEventListener('provider-next', (event) => {
+      const next = (event as CustomEvent<Next>).detail;
+      if (next.kind === 'account') location.assign(root.dataset['account'] ?? '/');
+      else if (next.kind === 'secondStep') askSecondStep(next.challenge, next.methods);
+      else if (next.kind === 'say') sayLine(next.line);
     });
 
     let withRecoveryCode = false;

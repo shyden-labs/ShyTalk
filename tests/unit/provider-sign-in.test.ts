@@ -125,11 +125,15 @@ describe('the vendors name each language their own way', () => {
 });
 
 describe('appleCancelled', () => {
-  it('is true for the member closing Apple’s window', () => {
+  it('is true for the member pressing Cancel in Apple’s window', () => {
     expect(appleCancelled({ error: 'user_cancelled_authorize' })).toBe(true);
   });
 
-  it.each([[{ error: 'popup_closed_by_user' }], [new Error('x')], [null], ['user_cancelled_authorize']])('is false for %o', (error) => {
+  it('is true for the member closing Apple’s window', () => {
+    expect(appleCancelled({ error: 'popup_closed_by_user' })).toBe(true);
+  });
+
+  it.each([[{ error: 'popup_blocked_by_browser' }], [new Error('x')], [null], ['user_cancelled_authorize']])('is false for %o', (error) => {
     expect(appleCancelled(error)).toBe(false);
   });
 });
