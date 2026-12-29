@@ -1,7 +1,7 @@
 # Plan #85: LiveKit on the two Oracle servers
 
-Refs shyden-labs/ShyTalk#85. Status: **draft, not approved**. One decision is Shyden's (Decision A below); nothing
-that settles it is built until he answers.
+Refs shyden-labs/ShyTalk#85. Status: **draft, not approved**. Decision A is answered (option 1, 29 Dec 2026); Task 0
+is measured (30 Dec 2026). The plan is reviewed again before approval, now that London is known to run LiveKit already.
 
 ## Goal
 
@@ -13,10 +13,18 @@ straight to the server. Nothing in DEV or TEST can reach live.
 
 - AC1 is half built: compartment `shytalk-dev` (London) is the DEV/TEST compartment; agent user `shytalk-dev-agent`
   may manage only that compartment (#85 comment of 28 Dec: root and `shytalk-prod` both answer 404 to it).
-- London `shytalk-api` (VM.Standard.E2.1.Micro, 1 GB memory, Always Free) sits in the **root** compartment, so the agent
-  cannot reach it through OCI.
-- This Mac holds an SSH key pair `~/.ssh/shytalk-oci`, with no `~/.ssh/config` entry; which server accepts it is not
-  measured yet (Task 0).
+- London `shytalk-api` is **145.241.224.13** (private 10.0.0.211), the DEV server (#85 comment of 29 Dec). Shyden moved
+  the instance, its boot volume and `shytalk-vcn` into `shytalk-dev` on 29 Dec; read back as the agent. The VCN's
+  subnet, security list, route table and internet gateway are still in root (the agent gets 404 on the subnet, 30 Dec):
+  his step, parked on #85. Task 1 needs them.
+- Task 0, measured 30 Dec 2026 over SSH as `ubuntu` with `~/.ssh/shytalk-oci` (nothing changed):
+  - Ubuntu 24.04.4 LTS, 2 CPUs, 954 MB memory (400 used, 553 available, idle), 4 GB swap (199 MB used); up 298 days.
+  - Already running as systemd services, no Docker: **`livekit-server` 1.10.1** (`/etc/livekit.yaml`: port 7880,
+    `rtc.tcp_port` 7881, UDP range 50000-50100, `use_external_ip`, TURN on with domain
+    `livekit-eu.shytalk.shyden.co.uk`, TLS 5349, UDP 3478), **Caddy** 2.11.2 (sites `dev-api.shytalk.shyden.co.uk` and
+    `livekit-eu.shytalk.shyden.co.uk`, ports 80 and 443), **LibreTranslate** on 127.0.0.1:5000. Memory held: LiveKit
+    28 MB, Caddy 23 MB.
+  - From outside (this Mac, TCP): 22, 80, 443, 5349 and 7881 open; 111 (rpcbind) and 7880 closed.
 
 ## Sources (LiveKit's docs, read 28 Dec 2026)
 
@@ -52,8 +60,10 @@ for compartments"); option 1 follows it.
 
 Each task ends with its read-back written on #85.
 
-0. **Measure the starting point.** Which server accepts `~/.ssh/shytalk-oci`; OS, CPU and free memory on London
-   (`free -m`, `nproc`, `cat /etc/os-release`); what already listens (`ss -tulpn`). Nothing is changed.
+0. **Measure the starting point.** Done 30 Dec 2026 (above, "What is already true"). What it changes for the tasks
+   below: LiveKit, Caddy and a systemd unit already exist on London, so Task 2 upgrades and reconfigures them rather
+   than installing from nothing; the old hostnames under `shytalk.shyden.co.uk` are replaced by Task 3's `shytalk.app`
+   ones; LibreTranslate's place is decided in the next review pass (it is not LiveKit, and #85 does not name it).
 1. **(After Decision A.)** London's network: security list opens 443/TCP only from Cloudflare's published ranges
    (https://www.cloudflare.com/ips/), 7881/TCP and one UDP mux port to the world, 22/TCP from nowhere but the Cloud
    Shell or a named address; host firewall the same. Read back every rule.
@@ -82,4 +92,6 @@ The app and website joining calls (later plans); TURN (added only if Task 4 meas
 
 ## Review log
 
+- 30 Dec 2026: Task 0 measured (London's OS, memory, services and open ports); the next pass reworks Tasks 1-3
+  around what already runs there.
 - Pass 1, 28 Dec 2026: written from #85's ACs and LiveKit's docs. Not yet run: Task 0 needs to know which address is London (known_hosts holds two Oracle-looking addresses, unlabelled; SSH on a guess could reach live).
