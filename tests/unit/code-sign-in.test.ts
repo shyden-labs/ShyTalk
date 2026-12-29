@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { handleCodeSignIn, sessionCookie, type CodeVerifier } from '../../workers/web/src/app/code-sign-in.ts';
+import { secondStepCookie, spentChallengeCookie, SECOND_STEP_COOKIE } from '../../workers/web/src/app/second-step.ts';
+import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { appSession } from '../../workers/web/src/app/session.ts';
 import type { SignInEnv } from '../../workers/web/src/app/sign-in.ts';
 
@@ -36,7 +38,13 @@ function world(
 ) {
   const keys = { account: [] as string[], address: [] as string[] };
   const audits: Bound[] = [];
-  const challenge = { live: options.challenge === undefined ? { user_id: 'u-1', email: 'm@example.test' } : options.challenge, spent: 0 };
+  const challenge = {
+    live: options.challenge === undefined ? { user_id: 'u-1', email: 'm@example.test' } : options.challenge,
+    spent: 0,
+    /** The hash each lookup and each spend asked for. */
+    looked: [] as unknown[],
+    spends: [] as unknown[],
+  };
   const store: Record<string, Record<string, unknown>[]> = {
     user: [{ id: 'u-1', name: 'Member', email: 'm@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }],
     session: [],
@@ -56,10 +64,12 @@ function world(
         const [first] = statements;
         if (first?.sql.includes("purpose = 'second-step'")) {
           if (first.sql.startsWith('SELECT')) {
+            challenge.looked.push(first.values[0]);
             const row = challenge.live === null || challenge.spent > 0 ? [] : [{ ...challenge.live, expires_at: Number.MAX_SAFE_INTEGER }];
             return Promise.resolve([{ results: row, meta: { changes: 0 } }]);
           }
           challenge.spent += 1;
+          challenge.spends.push(first.values[1]);
           return Promise.resolve([{ results: [], meta: { changes: challenge.spent === 1 && options.spentMeanwhile !== true ? 1 : 0 } }]);
         }
         if (options.auditFails === true) return Promise.reject(new Error('D1 is down'));
@@ -86,10 +96,14 @@ function world(
   return { env, auth, store, audits, keys, challenge };
 }
 
-const post = (path: string, body: unknown): Request =>
+const post = (path: string, body: unknown, cookie?: string): Request =>
   new Request(`https://site.example.test/api/app/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
+    headers: {
+      'content-type': 'application/json',
+      'cf-connecting-ip': '203.0.113.7',
+      ...(cookie === undefined ? {} : { cookie }),
+    },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 
@@ -380,5 +394,63 @@ describe('sessionCookie (the website keeps a cookie session, shyden-labs/ShyTalk
       accepts({ userId: 'u-1' }),
     );
     expect(response.headers.getSetCookie().some((cookie) => cookie.includes('session_token='))).toBe(true);
+  });
+});
+
+// The website's second step (shyden-labs/ShyTalk#712 Task 2b): the challenge rides a cookie, never the address bar.
+describe('a code second step from the challenge cookie', () => {
+  it.each(['totp', 'recovery-code'] as const)('signs in from the challenge cookie alone on %s, and spends that cookie', async (kind) => {
+    const w = world();
+    const response = await handleCodeSignIn(
+      post(`sign-in/${kind}`, { code: '123456' }, `${SECOND_STEP_COOKIE}=${CHALLENGE}`),
+      w.env,
+      w.auth,
+      kind,
+      accepts({ userId: 'u-1', left: 9 }),
+    );
+    expect(response.status).toBe(200);
+    expect(w.challenge.looked).toEqual([await tokenHash(CHALLENGE)]);
+    expect(w.challenge.spends).toEqual([await tokenHash(CHALLENGE)]);
+    expect(response.headers.getSetCookie()).toContain(spentChallengeCookie);
+    expect(w.store['session']).toHaveLength(1);
+  });
+
+  it('takes the cookie when the body sends an empty challenge, among other cookies', async () => {
+    const w = world();
+    const response = await handleCodeSignIn(
+      post('sign-in/totp', { challenge: '', code: '123456' }, `other=1 ;  ${SECOND_STEP_COOKIE}=${CHALLENGE} ; last=2`),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-1' }),
+    );
+    expect(response.status).toBe(200);
+    expect(w.challenge.spends).toEqual([await tokenHash(CHALLENGE)]);
+  });
+
+  it("takes the body's challenge over the cookie's, as the app sends it", async () => {
+    const w = world();
+    await handleCodeSignIn(
+      post('sign-in/totp', { challenge: CHALLENGE, code: '123456' }, `${SECOND_STEP_COOKIE}=other`),
+      w.env,
+      w.auth,
+      'totp',
+      accepts({ userId: 'u-1' }),
+    );
+    expect(w.challenge.looked).toEqual([await tokenHash(CHALLENGE)]);
+  });
+
+  it('leaves the cookie on a refused code, so it can be tried again within the 600 s', async () => {
+    const w = world();
+    const response = await handleCodeSignIn(
+      post('sign-in/totp', { code: '000000' }, secondStepCookie(CHALLENGE).split(';')[0]),
+      w.env,
+      w.auth,
+      'totp',
+      accepts(null),
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(w.challenge.spent).toBe(0);
   });
 });

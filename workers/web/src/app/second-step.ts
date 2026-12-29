@@ -5,6 +5,7 @@
  * or an email code, never a session, and answers it with one of them or a
  * recovery code.
  */
+import { parseCookies } from 'better-call';
 import type { ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { startSession, withSession } from './code-sign-in.ts';
@@ -15,6 +16,35 @@ import type { SignInEnv } from './sign-in.ts';
 export const SECOND_STEP_TTL_MS = 600_000;
 
 export type SecondStepMethod = 'passkey' | 'totp' | 'recovery-code';
+
+/**
+ * The cookie that carries the website's challenge (shyden-labs/ShyTalk#712), so
+ * it never rides the address bar (RFC 9700). `__Secure-`, not `__Host-`, which
+ * needs `Path=/`: this one goes only to the `/api/app` routes that answer a
+ * second step, the passkey's `/api/app/passkey/sign-in/*` among them.
+ */
+export const SECOND_STEP_COOKIE = '__Secure-shytalk-second-step';
+
+const SECOND_STEP_COOKIE_ATTRIBUTES = 'HttpOnly; Secure; Path=/api/app; SameSite=Strict';
+
+/** Sets `challenge` for as long as it lives. */
+export function secondStepCookie(challenge: string): string {
+  return `${SECOND_STEP_COOKIE}=${challenge}; ${SECOND_STEP_COOKIE_ATTRIBUTES}; Max-Age=${SECOND_STEP_TTL_MS / 1000}`;
+}
+
+/** Removes the challenge cookie once its challenge is spent. */
+export const spentChallengeCookie = `${SECOND_STEP_COOKIE}=; ${SECOND_STEP_COOKIE_ATTRIBUTES}; Max-Age=0`;
+
+/**
+ * The challenge an answer sends: the body's, as the app sends it, when it is a
+ * non-empty string; else the website's cookie; else undefined.
+ */
+export function challengeOf(request: Request, body: Record<string, unknown> | null): unknown {
+  const sent = body?.['challenge'];
+  if (typeof sent === 'string' && sent !== '') return sent;
+  const carried = parseCookies(request.headers.get('cookie') ?? '').get(SECOND_STEP_COOKIE);
+  return carried === undefined || carried === '' ? undefined : carried;
+}
 
 interface D1Answer {
   results?: unknown[];

@@ -3,11 +3,15 @@ import { memoryAdapter } from 'better-auth/adapters/memory';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import {
+  SECOND_STEP_COOKIE,
   SECOND_STEP_TTL_MS,
+  challengeOf,
   firstStepDone,
   issueChallenge,
+  secondStepCookie,
   secondStepsOf,
   spendChallenge,
+  spentChallengeCookie,
   takeChallenge,
 } from '../../workers/web/src/app/second-step.ts';
 import type { SignInEnv } from '../../workers/web/src/app/sign-in.ts';
@@ -194,5 +198,66 @@ describe('firstStepDone', () => {
     expect(body.userId).toBe('u-1');
     expect(store['session']).toHaveLength(1);
     expect(store['session']?.[0]?.['token']).toBe(body.token);
+  });
+});
+
+// The website's second step (shyden-labs/ShyTalk#712 Task 2b, RFC 9700): the challenge rides a cookie the page cannot read.
+describe('secondStepCookie and spentChallengeCookie', () => {
+  it('sets the challenge for 600 s, HttpOnly, Secure, Strict, on the /api/app routes only', () => {
+    expect(SECOND_STEP_COOKIE).toBe('__Secure-shytalk-second-step');
+    expect(secondStepCookie('c')).toBe('__Secure-shytalk-second-step=c; HttpOnly; Secure; Path=/api/app; SameSite=Strict; Max-Age=600');
+  });
+
+  it('lives exactly as long as the challenge it carries', () => {
+    expect(secondStepCookie('c')).toContain(`Max-Age=${SECOND_STEP_TTL_MS / 1000}`);
+  });
+
+  it('spends it with the same name, path and attributes, and no value', () => {
+    expect(spentChallengeCookie).toBe('__Secure-shytalk-second-step=; HttpOnly; Secure; Path=/api/app; SameSite=Strict; Max-Age=0');
+  });
+});
+
+describe('challengeOf', () => {
+  const sent = (cookie?: string): Request =>
+    new Request('https://site.example.test/api/app/sign-in/totp', { method: 'POST', headers: cookie === undefined ? {} : { cookie } });
+
+  it("answers the body's challenge when it is a non-empty string, as the app sends it", () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=from-cookie`), { challenge: 'from-body' })).toBe('from-body');
+  });
+
+  it("answers the cookie's when the body has none", () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=from-cookie`), {})).toBe('from-cookie');
+  });
+
+  it("answers the cookie's when the body's is empty", () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=from-cookie`), { challenge: '' })).toBe('from-cookie');
+  });
+
+  it("answers the cookie's when there is no body", () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=from-cookie`), null)).toBe('from-cookie');
+  });
+
+  it("answers the cookie's when the body's is not a string", () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=from-cookie`), { challenge: 7 })).toBe('from-cookie');
+  });
+
+  it('answers undefined for a body challenge that is not a string, with no cookie', () => {
+    expect(challengeOf(sent(), { challenge: 7 })).toBeUndefined();
+  });
+
+  it('answers undefined with neither', () => {
+    expect(challengeOf(sent(), {})).toBeUndefined();
+  });
+
+  it('answers undefined for an empty cookie', () => {
+    expect(challengeOf(sent(`${SECOND_STEP_COOKIE}=`), {})).toBeUndefined();
+  });
+
+  it('finds its cookie among several, with spaces round the semicolons', () => {
+    expect(challengeOf(sent(`a=1 ;  ${SECOND_STEP_COOKIE}=mine ;b=2`), {})).toBe('mine');
+  });
+
+  it('never takes a cookie whose name only ends with its name', () => {
+    expect(challengeOf(sent(`x${SECOND_STEP_COOKIE}=theirs`), {})).toBeUndefined();
   });
 });

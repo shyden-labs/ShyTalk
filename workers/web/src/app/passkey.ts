@@ -17,6 +17,7 @@ import { json } from '../http.ts';
 import { tokenHash } from './email-code.ts';
 import { objectBody } from './email-routes.ts';
 import { preparedKey, type PreparedPasskeys } from './passkey-hooks.ts';
+import { challengeOf, spentChallengeCookie } from './second-step.ts';
 import type { AppSession } from './session.ts';
 import { signedInRefusal, type SetupIdentity } from './setup-identity.ts';
 import type { SignInEnv } from './sign-in.ts';
@@ -95,7 +96,8 @@ async function signIn(
   body: Record<string, unknown>,
   deps: PasskeyRouteDeps,
 ): Promise<Response> {
-  const secondStep = await deps.secondStep.take(body['challenge']);
+  const given = challengeOf(request, body);
+  const secondStep = await deps.secondStep.take(given);
   if (secondStep === null) return refused();
   const { api } = deps.auth;
   const headers = request.headers;
@@ -112,13 +114,15 @@ async function signIn(
   });
   const { session } = verified.response as { session: { token: string; userId: string } };
   // Another member's passkey, or a challenge another answer spent first: the plugin's session goes.
-  if (session.userId !== secondStep.userId || !(await deps.secondStep.spend(body['challenge'] as string))) {
+  if (session.userId !== secondStep.userId || !(await deps.secondStep.spend(given as string))) {
     await deps.endSession(session.token);
     return refused();
   }
   const failed = await deps.signedIn(session.userId, session.token);
   if (failed !== null) return failed;
-  return withCookies({ token: session.token, userId: session.userId }, verified.headers);
+  const answer = withCookies({ token: session.token, userId: session.userId }, verified.headers);
+  answer.headers.append('set-cookie', spentChallengeCookie);
+  return answer;
 }
 
 async function registerVerify(
