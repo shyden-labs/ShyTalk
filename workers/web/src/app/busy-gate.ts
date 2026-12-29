@@ -91,8 +91,8 @@ async function todaysUsage(env: BusyEnv, deps: BusyDeps, now: Date, day: string)
 
 /** The limit closest to running out, and how much of it is spent, in whole percent. */
 function tightest(usage: Usage, limits: Usage): { name: string; percent: number } {
-  const measures = Object.keys(LIMIT_NAMES) as (keyof Usage)[];
-  const measure = measures.reduce((best, next) => (usage[next] / limits[next] > usage[best] / limits[best] ? next : best));
+  const [first, ...rest] = Object.keys(LIMIT_NAMES) as [keyof Usage, ...(keyof Usage)[]];
+  const measure = rest.reduce((best, next) => (usage[next] / limits[next] > usage[best] / limits[best] ? next : best), first);
   return { name: LIMIT_NAMES[measure], percent: Math.floor((usage[measure] * 100) / limits[measure]) };
 }
 

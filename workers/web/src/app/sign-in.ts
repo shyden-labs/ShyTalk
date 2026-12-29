@@ -126,7 +126,22 @@ export async function handleSignIn(
   const paused = given.terms !== null && signUpsOpen(env) && (await busy());
   const requestSignUp = given.terms !== null && signUpsOpen(env) && !paused;
   const started = Date.now();
-  let signedIn: { token: string; user: { id: string; email: string; createdAt: Date | string } };
+  const signedIn = await signInSocial(auth, provider, given, requestSignUp, paused);
+  if (signedIn instanceof Response) return signedIn;
+  const signUp = given.terms !== null && requestSignUp ? { terms: given.terms, locale: given.locale, started } : null;
+  return finishSignIn(env, auth, provider, signedIn, signUp);
+}
+
+type SignedIn = { token: string; user: { id: string; email: string; createdAt: Date | string } };
+
+/** Asks Better Auth to sign the member in; a refusal comes back as the answer to send. */
+async function signInSocial(
+  auth: ShyTalkAuth,
+  provider: Provider,
+  given: Credentials,
+  requestSignUp: boolean,
+  paused: boolean,
+): Promise<SignedIn | Response> {
   try {
     const answer = await auth.api.signInSocial({
       body: {
@@ -136,7 +151,7 @@ export async function handleSignIn(
       },
     });
     if (!('token' in answer)) throw new Error('Better Auth answered an ID-token sign-in without a session');
-    signedIn = answer;
+    return answer;
   } catch (error) {
     if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
     if (error instanceof APIError && isSignUpRefused(error)) {
@@ -147,15 +162,26 @@ export async function handleSignIn(
     if (error instanceof APIError) return json(401, { error: 'sign_in_refused' });
     throw error;
   }
+}
 
-  // A member holding a second step gets a challenge, and the session Better Auth made goes first (shyden-labs/ShyTalk#677).
-  // Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
+/**
+ * After Better Auth signed the member in: keeps the terms a new member accepted (`signUp`, when the request could make
+ * one), then a member holding a second step gets a challenge, and the session Better Auth made goes first
+ * (shyden-labs/ShyTalk#677). Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
+ */
+async function finishSignIn(
+  env: SignInEnv,
+  auth: ShyTalkAuth,
+  provider: Provider,
+  signedIn: SignedIn,
+  signUp: { terms: string; locale: Locale; started: number } | null,
+): Promise<Response> {
   const context = await auth.$context;
   const actor = `user:${signedIn.user.id}`;
   // A member this call made keeps the terms they accepted; if that cannot be written, the member and session go.
-  if (given.terms !== null && requestSignUp && new Date(signedIn.user.createdAt).getTime() >= started) {
+  if (signUp !== null && new Date(signedIn.user.createdAt).getTime() >= signUp.started) {
     try {
-      await env.DB.batch(termsStatements(env, signedIn.user.id, { version: given.terms, locale: given.locale, at: started }));
+      await env.DB.batch(termsStatements(env, signedIn.user.id, { version: signUp.terms, locale: signUp.locale, at: signUp.started }));
     } catch {
       await context.internalAdapter.deleteSession(signedIn.token);
       await context.internalAdapter.deleteUser(signedIn.user.id);
