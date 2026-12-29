@@ -251,17 +251,20 @@ for (const { lang, locale, prefix } of LANGUAGES) {
           .soft(page.locator('main').getByText(words.common.version.replace('{date}', '2026-12-29'), { exact: true }))
           .toBeVisible();
         // A line can honestly appear twice (sign-in and a support request both keep "the email address entered;"), so
-        // each text is expected as many times as the policy's keys use it, and every copy must be visible.
+        // each checked text is expected as many times as the whole policy's keys use it (every privacy key is one element
+        // of the page), and every copy must be visible.
         const privacy = words.privacy as Record<string, string | undefined>;
-        const keysByText = new Map<string, string[]>();
+        const policyTexts = Object.values(privacy);
+        const checked = new Map<string, string[]>();
         for (const key of [...ACCOUNT_PRIVACY_KEYS, ...SUPPORT_PRIVACY_KEYS]) {
           const text = privacy[key] ?? `(no privacy.${key})`;
-          keysByText.set(text, [...(keysByText.get(text) ?? []), key]);
+          checked.set(text, [...(checked.get(text) ?? []), key]);
         }
-        for (const [text, keys] of keysByText) {
+        for (const [text, keys] of checked) {
+          const uses = Math.max(1, policyTexts.filter((policyText) => policyText === text).length);
           const found = page.locator('main').getByText(text, { exact: true });
-          await expect.soft(found, keys.join(', ')).toHaveCount(keys.length);
-          for (const [index, key] of keys.entries()) await expect.soft(found.nth(index), key).toBeVisible();
+          await expect.soft(found, keys.join(', ')).toHaveCount(uses);
+          for (let index = 0; index < uses; index += 1) await expect.soft(found.nth(index), keys.join(', ')).toBeVisible();
         }
       }
       const { violations } = await new AxeBuilder({ page }).analyze();
