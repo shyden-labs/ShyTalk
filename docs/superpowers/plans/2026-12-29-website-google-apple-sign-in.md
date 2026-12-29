@@ -17,7 +17,7 @@
 - No client secret or key anywhere.
 - Vendor values (read 29 Dec from developers.google.com/identity/gsi/web and developer.apple.com's JSON docs):
   - Google CSP: `script-src https://accounts.google.com/gsi/client`, `frame-src https://accounts.google.com/gsi/`, `connect-src https://accounts.google.com/gsi/`, `style-src https://accounts.google.com/gsi/style`.
-  - Google script `https://accounts.google.com/gsi/client?hl=<code>`; `google.accounts.id.initialize({client_id, callback, nonce})`, the callback's `credential` is the ID token; `renderButton(parent, {type: 'standard', theme, text: 'signin_with', locale})`, theme `outline` (light) / `filled_black` (dark).
+  - Google script `https://accounts.google.com/gsi/client?hl=<code>`; `google.accounts.id.initialize({client_id, callback})`, the callback's `credential` is the ID token; `renderButton(parent, {type: 'standard', theme, text: 'signin_with', locale})`, theme `outline` (light) / `filled_black` (dark).
   - Apple script `https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/<code>/appleid.auth.js`; `AppleID.auth.init({clientId, scope, redirectURI, state, nonce, usePopup: true})`; `await AppleID.auth.signIn()` resolves `{authorization: {code, id_token, state}, user?}`, rejects `{error}` (`user_cancelled_authorize` on cancel); button `<div id="appleid-signin" data-type="sign in" data-color data-border="true">`, `data-color` `black` (light) / `white` (dark).
   - Language codes (each measured answering 200 with a different size on 29 Dec): Google `hl` en, id, th, vi, zh-CN; Apple en_US, id_ID, th_TH, vi_VN, zh_CN.
   - Better Auth compares the Apple nonce `exact-or-sha256` (`@better-auth/core` apple provider), so the raw nonce is sent.
@@ -50,7 +50,7 @@ Each has its test in the owning task below.
 - Produces: `providerIds(wrangler: WranglerVars, environment: string): { google: string | null; apple: string | null }` (empty string → null), and `siteProviderIds(): {google, apple}` reading `SITE_ENVIRONMENT` as `apps/web/src/support.ts` does.
 
 - [ ] **Step 1: Write the failing tests.** In `web-config.test.ts`, per environment (one test each, dev, test, prod): `WEB_GOOGLE_CLIENT_ID` and `WEB_APPLE_SERVICES_ID` are defined strings; a non-empty `WEB_GOOGLE_CLIENT_ID` is in that environment's `GOOGLE_CLIENT_IDS` list and a non-empty `WEB_APPLE_SERVICES_ID` in `APPLE_AUDIENCES`; dev's equal the two DEV ids above; test's and prod's are `''`. In `provider-ids.test.ts`: `providerIds(fixture, 'dev')` gives both ids, `providerIds(fixture, 'prod')` with empty vars gives `{google: null, apple: null}`, an unknown environment throws naming it.
-- [ ] **Step 2: Run** `npx vitest run tests/unit/web-config.test.ts tests/unit/provider-ids.test.ts`: FAIL (vars undefined; module missing).
+- [ ] **Step 2: Run** `npx vitest run --config vitest.unit.config.ts tests/unit/web-config.test.ts tests/unit/provider-ids.test.ts`: FAIL (vars undefined; module missing).
 - [ ] **Step 3: Add the vars** (dev: both ids, and append them to dev's `GOOGLE_CLIENT_IDS` / `APPLE_AUDIENCES`; test and prod: `""`) **and write `providerIds`/`siteProviderIds`.**
 - [ ] **Step 4: Run** the same command: PASS.
 - [ ] **Step 5: Commit** `feat(web): each environment names its website Google and Apple ids (Refs #712)`.
@@ -58,7 +58,7 @@ Each has its test in the owning task below.
 ### Task 2: Provider sign-in sets the website's cookie session
 
 **Files:**
-- Modify: `workers/web/src/app/sign-in.ts` (`handleSignIn`), `workers/web/src/app/router.ts` if its call needs `auth` passed through
+- Modify: `workers/web/src/app/sign-in.ts` (`handleSignIn`; the router already passes `auth`, `router.ts:219`)
 - Test: `tests/unit/app-sign-in.test.ts`, `tests/integration/app-sign-in.test.ts`
 
 **Interfaces:**
@@ -66,7 +66,7 @@ Each has its test in the owning task below.
 - Produces: a plain `200` from `handleSignIn` carries `set-cookie` with Better Auth's session cookie; a challenge answer carries none.
 
 - [ ] **Step 1: Write the failing tests.** Unit: `it('a plain provider sign-in sets the session cookie beside the token')` asserts `response.headers.get('set-cookie')` contains `context.authCookies.sessionToken.name`, and the body is still `{token, userId}`; `it('a sign-in answered with a second-step challenge sets no cookie')` asserts `set-cookie` is null. Integration (real D1, local JWKS): a Google sign-in's cookie, sent back on the request the account page makes after the email code (read it from `apps/web/src/account/`), answers 200 for that member.
-- [ ] **Step 2: Run** `npx vitest run tests/unit/app-sign-in.test.ts`: FAIL (no set-cookie). (Integration runs in CI: push the red commit and read it failing by name.)
+- [ ] **Step 2: Run** `npx vitest run --config vitest.unit.config.ts tests/unit/app-sign-in.test.ts`: FAIL (no set-cookie). (Integration runs in CI: push the red commit and read it failing by name.)
 - [ ] **Step 3: Answer the plain sign-in with `withSession(auth, signedIn.token, {token, userId})`.**
 - [ ] **Step 4: Run** the unit file: PASS. Push; read the integration test green.
 - [ ] **Step 5: Commit** `feat(web): a Google or Apple sign-in keeps the website signed in (Refs #712)`.
@@ -81,7 +81,7 @@ Each has its test in the owning task below.
 - Produces: `SIGN_IN_PATH = /^\/(?:(?:id|th|vi|zh)\/)?sign-in\/?$/u`; `signInPolicy(ids: {google: string | null; apple: string | null}): string`.
 
 - [ ] **Step 1: Write the failing tests** (one per case): both ids → the site policy plus exactly the four Google entries and `script-src` with `https://appleid.cdn-apple.com`; only Google → no Apple host; neither → exactly `CONTENT_SECURITY_POLICY`; every language's sign-in path gets it and `/sign-up/`, `/support/` and `/` do not; no `'unsafe-inline'` appears.
-- [ ] **Step 2: Run** `npx vitest run tests/unit/web-sign-in-csp.test.ts`: FAIL.
+- [ ] **Step 2: Run** `npx vitest run --config vitest.unit.config.ts tests/unit/web-sign-in-csp.test.ts`: FAIL.
 - [ ] **Step 3: Write `signInPolicy` and route it from `policyFor` with the env's two vars.** Build `script-src` once with both hosts, so no directive repeats.
 - [ ] **Step 4: Run**: PASS.
 - [ ] **Step 5: Commit** `feat(web): the sign-in page lets in Google's and Apple's sign-in scripts only where they are used (Refs #712)`.
@@ -102,9 +102,9 @@ Each has its test in the owning task below.
   - `googleLocale(locale): 'en' | 'id' | 'th' | 'vi' | 'zh-CN'`, `appleLocale(locale): 'en_US' | 'id_ID' | 'th_TH' | 'vi_VN' | 'zh_CN'`.
   - `appleCancelled(error: unknown): boolean` (`error.error === 'user_cancelled_authorize'`).
 
-- [ ] **Step 1: Write the failing tests** (one per case): 200 `{token}` → account; 200 `{secondStep: {challenge, methods}}` → secondStep with both; 401 `no_account` with `sentTerms` false → join; 401 `no_account` with `sentTerms` true → say `failed`; 401 other → `signInRefused`; 403 `member_blocked` → `memberBlocked`; 403 sign-ups closed (the body `SIGN_UPS_CLOSED` from `sign-in.ts`) → `signUpsClosed`; 409 → `termsChanged`; 429 → `tooMany`; 500 and 503 → `failed`; `providerBody` shapes for both providers with and without terms; `newNonce()` twice differs and matches `/^[A-Za-z0-9_-]{43}$/`; each language code pair; `appleCancelled` true only for the cancel error.
-- [ ] **Step 2: Run** `npx vitest run tests/unit/provider-sign-in.test.ts`: FAIL.
-- [ ] **Step 3: Write the module.** Read the 403 bodies' exact `error` values from `sign-in.ts` (`member_blocked`, `SIGN_UPS_CLOSED`).
+- [ ] **Step 1: Write the failing tests** (one per case): 200 `{token}` → account; 200 `{secondStep: {challenge, methods}}` → secondStep with both; 401 `no_account` with `sentTerms` false → join; 401 `no_account` with `sentTerms` true → say `failed`; 401 other → `signInRefused`; 403 `member_blocked` → `memberBlocked`; 403 `sign_ups_closed` (the body `SIGN_UPS_CLOSED` from `workers/web/src/app/signups.ts`) → `signUpsClosed`; 409 → `termsChanged`; 429 → `tooMany`; 400, 500 and 503 → `failed`; `providerBody` shapes for both providers with and without terms; `newNonce()` twice differs and matches `/^[A-Za-z0-9_-]{43}$/`; each language code pair; `appleCancelled` true only for the cancel error.
+- [ ] **Step 2: Run** `npx vitest run --config vitest.unit.config.ts tests/unit/provider-sign-in.test.ts`: FAIL.
+- [ ] **Step 3: Write the module.** The 403 bodies' `error` values are `member_blocked` (`sign-in.ts`) and `sign_ups_closed` (`signups.ts`); 401 `no_account` or `sign_in_refused`; 400 `bad_request`; 429 `slow_down`; 503 `sign_in_unavailable`.
 - [ ] **Step 4: Run**: PASS.
 - [ ] **Step 5: Commit** `feat(web): the sign-in page's next step after a Google or Apple answer (Refs #712)`.
 
@@ -123,7 +123,7 @@ Each has its test in the owning task below.
 - [ ] **Step 2: Commit the tests alone, push to the branch's draft PR, and read each new test failing by name** in all four browsers. Each must fail for the right reason: our section missing, not a vendor refusal.
 - [ ] **Step 2a: Measure Google on the test origin.** The pre-merge site is `https://127.0.0.1:<PORT>`, which the DEV Google client does not list (it names `https://dev.shytalk.app` only; Apple's popup URL names our id and return address whatever the origin). With the Task 5 code in place, read the first green-or-red run: if Google draws its button and opens its popup on that origin, keep the tests as written. If it refuses the origin (its console error "The given origin is not allowed for the given client ID"), the Google draw and popup assertions move to the DEV smoke (Task 7), and the pre-merge test asserts our container, the Google script loaded with no CSP refusal, and nothing more. Record which on #712. Adding a local origin to the Google client is not done: that client is DEV's, and Google does not take IP addresses as origins.
 - [ ] **Step 3: Write the lines** (5 languages), run the Google read-back, record the writer/reader table in `apps/web/src/i18n/read-back/`.
-- [ ] **Step 4: Write `ProviderSignIn.astro` and its script.** Load each vendor script with the page's language code; Google: `initialize` once with `client_id`, `callback`, `nonce` (from `newNonce()`), `renderButton` with the theme from `matchMedia('(prefers-color-scheme: dark)')`, re-rendered on its `change` event; Apple: `init` with `clientId`, `scope: 'openid'`, `redirectURI: '<origin>/sign-in/'`, a fresh `nonce` per press, `usePopup: true`, `data-color` by scheme. Each answer goes through `providerBody` → `call('sign-in/<provider>', ...)` → `nextStep`; `join` shows `#provider-join`; with the box ticked the next token is sent with `terms: LEGAL_VERSION`; the buttons are inert while a call is in flight (Review Focus 1); `secondStep` uses the same display function the email code uses (move it into one function in `SignIn.astro`). A vendor script's `error` event hides the section (Review Focus 5).
+- [ ] **Step 4: Write `ProviderSignIn.astro` and its script.** Load each vendor script with the page's language code; Google: `initialize` once with `client_id` and `callback` (no nonce: the server's Google path takes none, as the app's does, `sign-in.ts` `credentials`), `renderButton` with the theme from `matchMedia('(prefers-color-scheme: dark)')`, re-rendered on its `change` event; Apple: `init` with `clientId`, `scope: 'openid'`, `redirectURI: '<origin>/sign-in/'`, a fresh `nonce` per press, `usePopup: true`, `data-color` by scheme. Each answer goes through `providerBody` → `call('sign-in/<provider>', ...)` → `nextStep`; `join` shows `#provider-join`; with the box ticked the next token is sent with `terms: LEGAL_VERSION`; the buttons are inert while a call is in flight (Review Focus 1); `secondStep` uses the same display function the email code uses (move it into one function in `SignIn.astro`). A vendor script's `error` event hides the section (Review Focus 5).
 - [ ] **Step 5: Push and read the end-to-end tests green by name** in all four browsers.
 - [ ] **Step 6: Commit** `feat(web): Sign in with Google and Sign in with Apple on the sign-in page (Refs #712)`.
 
