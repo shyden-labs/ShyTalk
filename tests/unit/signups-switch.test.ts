@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
-import { signUpsOpen } from '../../workers/web/src/app/signups.ts';
+import { busyAnswer, SIGN_UPS_BUSY, signUpsOpen } from '../../workers/web/src/app/signups.ts';
+import { secondsToReset } from '../../workers/web/src/app/busy.ts';
 import { handleEmailStart, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
 import { setupIdentityByHash, type SetupEnv } from '../../workers/web/src/app/setup-identity.ts';
 import { startMessage } from '../../apps/web/src/account/answers.ts';
@@ -58,7 +59,24 @@ function database(userId?: string) {
   return { DB, statements };
 }
 
-function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined, userId?: string) {
+/** The busy gate stood in (shyden-labs/ShyTalk#428): answers `busy` and counts its calls. */
+function gateSays(busy: boolean) {
+  let asked = 0;
+  return {
+    busy: () => {
+      asked += 1;
+      return Promise.resolve(busy);
+    },
+    asked: () => asked,
+  };
+}
+
+function start(
+  purpose: 'sign-up' | 'recovery',
+  SIGNUPS_OPEN: string | undefined,
+  userId?: string,
+  gate: ReturnType<typeof gateSays> = gateSays(false),
+) {
   const { DB, statements } = database(userId);
   const mails: unknown[] = [];
   const env = {
@@ -80,6 +98,7 @@ function start(purpose: 'sign-up' | 'recovery', SIGNUPS_OPEN: string | undefined
     code: () => '402913',
     signIn: () => Promise.reject(new Error('the switch signs no one in')),
     token: () => 'unused-token',
+    busy: gate.busy,
   };
   const request = new Request('https://site.example.test/api/app/email/start', {
     method: 'POST',
@@ -125,10 +144,77 @@ describe('starting a sign-up', () => {
   });
 });
 
+describe('the busy answer (shyden-labs/ShyTalk#428)', () => {
+  it('is 503 busy, retried at 00:00 UTC (RFC 9110 section 10.2.3)', async () => {
+    const now = new Date(NOW);
+    const answer = busyAnswer(now);
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get('retry-after')).toBe(String(secondsToReset(now)));
+    expect(await answer.json()).toEqual(SIGN_UPS_BUSY);
+    expect(SIGN_UPS_BUSY).toEqual({ error: 'busy' });
+  });
+});
+
+describe('starting a sign-up while ShyTalk is busy (shyden-labs/ShyTalk#428)', () => {
+  it('answers 503 busy with Retry-After, sending no mail and touching no table', async () => {
+    const gate = gateSays(true);
+    const { answer, mails, statements } = start('sign-up', 'true', undefined, gate);
+    const response = await answer;
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe(String(secondsToReset(new Date(NOW))));
+    expect(await response.json()).toEqual({ error: 'busy' });
+    expect(mails).toEqual([]);
+    expect(statements).toEqual([]);
+    expect(gate.asked()).toBe(1);
+  });
+
+  it('sends a code when the gate says not busy', async () => {
+    const gate = gateSays(false);
+    const { answer, mails } = start('sign-up', 'true', undefined, gate);
+    expect((await answer).status).toBe(202);
+    expect(mails).toHaveLength(1);
+    expect(gate.asked()).toBe(1);
+  });
+
+  it('sends a recovery code without asking the gate', async () => {
+    const gate = gateSays(true);
+    const { answer, mails } = start('recovery', 'true', 'u-member', gate);
+    expect((await answer).status).toBe(202);
+    expect(mails).toHaveLength(1);
+    expect(gate.asked()).toBe(0);
+  });
+
+  it('does not ask the gate while sign-ups are closed', async () => {
+    const gate = gateSays(true);
+    const response = await start('sign-up', 'false', undefined, gate).answer;
+    expect(response.status).toBe(403);
+    expect(gate.asked()).toBe(0);
+  });
+});
+
+describe('finishing a sign-up while ShyTalk is busy (shyden-labs/ShyTalk#428)', () => {
+  const setupEnv = { ENVIRONMENT_NAME: 'dev', DB: database().DB, SIGNUPS_OPEN: 'true' } as unknown as SetupEnv;
+
+  it('answers 503 busy with Retry-After', async () => {
+    const gate = gateSays(true);
+    const answer = await setupIdentityByHash(setupEnv, 'a-hash', { now: () => NOW, newId: () => 'u-new', busy: gate.busy });
+    if (!(answer instanceof Response)) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get('retry-after')).toBe(String(secondsToReset(new Date(NOW))));
+    expect(await answer.json()).toEqual({ error: 'busy' });
+    expect(gate.asked()).toBe(1);
+  });
+
+  it('finishes when the gate says not busy', async () => {
+    const answer = await setupIdentityByHash(setupEnv, 'a-hash', { now: () => NOW, newId: () => 'u-new', busy: gateSays(false).busy });
+    expect(answer).toMatchObject({ kind: 'sign-up', userId: 'u-new' });
+  });
+});
+
 describe('finishing a sign-up', () => {
   const setupEnv = (SIGNUPS_OPEN: string | undefined) =>
     ({ ENVIRONMENT_NAME: 'dev', DB: database().DB, SIGNUPS_OPEN }) as unknown as SetupEnv;
-  const deps = { now: () => NOW, newId: () => 'u-new' };
+  const deps = { now: () => NOW, newId: () => 'u-new', busy: () => Promise.resolve(false) };
 
   it('refuses to finish a sign-up while sign-ups are closed', async () => {
     const answer = await setupIdentityByHash(setupEnv('false'), 'a-hash', deps);
@@ -157,8 +243,24 @@ describe('startMessage', () => {
     [409, 'termsChanged'],
     [429, 'tooMany'],
     [500, 'sendFailed'],
+    // ShyTalk is busy (shyden-labs/ShyTalk#428): new sign-ups pause until 00:00 UTC.
+    [503, 'busy'],
   ] as const)('answers %i with %s', (status, message) => {
     expect(startMessage(status)).toBe(message);
+  });
+});
+
+describe('the busy line (shyden-labs/ShyTalk#428)', () => {
+  it('says ShyTalk is busy, in English, with no "we"', () => {
+    expect(t('en', 'account.busy')).toBe(
+      'ShyTalk is busy right now. Please try again later. If you already have an account, you can still sign in.',
+    );
+  });
+
+  it.each(LOCALES.filter((locale) => locale !== 'en'))('has its own %s line', (locale) => {
+    const line = t(locale, 'account.busy');
+    expect(line).not.toBe('');
+    expect(line).not.toBe(t('en', 'account.busy'));
   });
 });
 

@@ -6,7 +6,7 @@
  * sooner than `START_ANSWER_FLOOR_MS`, as the closed-testing form does. No
  * address or code is stored plain.
  */
-import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
+import { busyAnswer, SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
 import { LOCALES, localePath, t, type Locale } from '../../../../apps/web/src/i18n/t.ts';
 import { LEGAL_VERSION } from '../../../../apps/web/src/legal/legal.ts';
 import type { MailMessage, MailResult } from '../../../../packages/mail/index.ts';
@@ -56,11 +56,13 @@ export interface EmailDeps {
   token: () => string;
   /** The first step's end for a member an email code signed in: a second step's challenge, or a session (#677). */
   signIn: (user: { id: string; email: string }) => Promise<Response>;
+  /** The busy gate (shyden-labs/ShyTalk#428): whether new sign-ups pause now. */
+  busy: () => Promise<boolean>;
 }
 
 /** What the routes use in production. */
-export function emailDeps(env: EmailEnv, signIn: EmailDeps['signIn']): EmailDeps {
-  return { now: Date.now, pause, send: sendMail.bind(null, env), code: newCode, token: newToken, signIn };
+export function emailDeps(env: EmailEnv, signIn: EmailDeps['signIn'], busy: EmailDeps['busy']): EmailDeps {
+  return { now: Date.now, pause, send: sendMail.bind(null, env), code: newCode, token: newToken, signIn, busy };
 }
 
 /** A sign-in code (shyden-labs/ShyTalk#677) is the first step, as Google and Apple are. */
@@ -175,6 +177,8 @@ export async function handleEmailStart(request: Request, env: EmailEnv, deps: Em
   if (body === null || start === null) return badRequest();
   // A closed sign-up is refused before anything is read or sent (shyden-labs/ShyTalk#314).
   if (start.purpose === 'sign-up' && !signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
+  // While ShyTalk is busy, a sign-up is paused before anything is read or sent (shyden-labs/ShyTalk#428).
+  if (start.purpose === 'sign-up' && (await deps.busy())) return busyAnswer(new Date(deps.now()));
   const terms = termsOf(body, start.purpose);
   if (terms instanceof Response) return terms;
 

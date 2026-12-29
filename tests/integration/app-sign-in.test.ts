@@ -5,6 +5,9 @@ import { END_SESSION_SQL, handleSignIn, handleSignOut, type SignInEnv } from '..
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * App sign-in on a real D1 (plan 4 Task 3, shyden-labs/ShyTalk#76): Better
  * Auth's tables from migrations/0003_auth.sql, the audit table from 0002, and
@@ -77,6 +80,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect.soft(unaccepted.status, 'a first sign-in without terms').toBe(401);
     expect.soft(await unaccepted.json()).toEqual({ error: 'no_account' });
@@ -86,6 +90,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect(first.status).toBe(200);
     const { token, userId } = (await first.json()) as { token: string; userId: string };
@@ -101,6 +106,7 @@ describe('app sign-in on D1', () => {
         env,
         auth,
         'google',
+        NOT_BUSY,
       )
     ).json()) as {
       userId: string;
@@ -131,6 +137,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'apple',
+      NOT_BUSY,
     );
     expect.soft(response.status).toBe(200);
     expect.soft(await count("account WHERE providerId = 'apple' AND accountId = 'a-1'")).toBe(1);
@@ -144,6 +151,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'apple',
+      NOT_BUSY,
     );
     expect(response.status).toBe(401);
     expect(await count('user WHERE email = ?', email)).toBe(0);
@@ -174,6 +182,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect(((await linked.json()) as { userId: string }).userId).toBe('verified-1');
     const refused = await handleSignIn(
@@ -181,6 +190,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect(refused.status).toBe(401);
     expect(await count("account WHERE userId = 'unverified-1'")).toBe(0);
@@ -197,6 +207,7 @@ describe('app sign-in on D1', () => {
       failing,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect(response.status).toBe(500);
     expect(await count('session WHERE userId IN (SELECT id FROM user WHERE email = ?)', email)).toBe(0);
@@ -208,6 +219,7 @@ describe('app sign-in on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     const { token, userId } = (await signedIn.json()) as { token: string; userId: string };
     // The end batch gets one more statement that D1 refuses (audit.actor is NOT NULL),

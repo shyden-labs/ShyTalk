@@ -14,7 +14,7 @@
  * row share one D1 batch, so a chain with no outcome always means the person
  * is still signed in.
  */
-import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
+import { busyAnswer, SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
 import { termsStatements } from './terms.ts';
 import { LOCALES, type Locale } from '../../../../apps/web/src/i18n/t.ts';
 import { LEGAL_VERSION } from '../../../../apps/web/src/legal/legal.ts';
@@ -102,7 +102,17 @@ const isSignUpRefused = (error: APIError): boolean =>
 const configured = (env: AuthEnv, provider: Provider): boolean =>
   listOf(provider === 'google' ? env.GOOGLE_CLIENT_IDS : env.APPLE_AUDIENCES).length > 0;
 
-export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTalkAuth, provider: Provider): Promise<Response> {
+/**
+ * `busy` is the busy gate (shyden-labs/ShyTalk#428), asked only when the request could make a member: while it says busy,
+ * no member is made, but an existing member still signs in.
+ */
+export async function handleSignIn(
+  request: Request,
+  env: SignInEnv,
+  auth: ShyTalkAuth,
+  provider: Provider,
+  busy: () => Promise<boolean>,
+): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
   // A Google or Apple token cannot be guessed, so the try counts against the address alone.
   if (!(await signInAllowed(env, request, null))) return json(429, { error: 'slow_down' });
@@ -112,7 +122,9 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
   if (given === 'terms_changed') return json(409, { error: 'terms_changed' });
 
   // A member is made only by a request naming the current terms while sign-ups are open (shyden-labs/ShyTalk#142, #314).
-  const requestSignUp = given.terms !== null && signUpsOpen(env);
+  // While ShyTalk is busy no member is made (shyden-labs/ShyTalk#428); an existing member still signs in.
+  const paused = given.terms !== null && signUpsOpen(env) && (await busy());
+  const requestSignUp = given.terms !== null && signUpsOpen(env) && !paused;
   const started = Date.now();
   let signedIn: { token: string; user: { id: string; email: string; createdAt: Date | string } };
   try {
@@ -129,7 +141,8 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
     if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
     if (error instanceof APIError && isSignUpRefused(error)) {
       // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
-      return given.terms === null ? json(401, { error: 'no_account' }) : json(403, SIGN_UPS_CLOSED);
+      if (given.terms === null) return json(401, { error: 'no_account' });
+      return paused ? busyAnswer(new Date()) : json(403, SIGN_UPS_CLOSED);
     }
     if (error instanceof APIError) return json(401, { error: 'sign_in_refused' });
     throw error;

@@ -92,6 +92,13 @@ export interface WebEnv extends HookEnv {
   SIGN_IN_ADDRESS_LIMIT?: RateLimit;
   /** 30 code mails a minute per address, whatever they are sent to (shyden-labs/ShyTalk#718). */
   CODE_MAIL_LIMIT?: RateLimit;
+  /** The busy gate's Cloudflare account and analytics-read token (shyden-labs/ShyTalk#428), a var and a secret. */
+  CF_ACCOUNT_ID?: string;
+  CF_ANALYTICS_TOKEN?: string;
+  /** Scales the free limits the busy gate judges by; DEV only, to prove the pause cheaply (#428). */
+  BUSY_LIMITS_SCALE?: string;
+  /** Where the busy gate's warn and pause emails go (#428), a secret. */
+  OPERATOR_ALERT_EMAIL?: string;
   /** Seals authenticator-app secrets (a Wrangler secret, shyden-labs/ShyTalk#134). */
   TOTP_KEY?: string;
   /** Closed-testing applications per IP (wrangler.json `ratelimits`); absent, the form answers 503. */

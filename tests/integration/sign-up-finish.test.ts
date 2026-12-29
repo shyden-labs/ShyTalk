@@ -4,7 +4,7 @@ import { createAuth, type ShyTalkAuth } from '../../workers/web/src/auth/better-
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { handleSignUpFinish } from '../../workers/web/src/app/sign-up-finish.ts';
 import { handleMethods } from '../../workers/web/src/app/methods.ts';
-import { SETUP_DEPS, sessionReader, type ReadyEnv } from '../../workers/web/src/app/wiring.ts';
+import { setupDeps, sessionReader, type ReadyEnv } from '../../workers/web/src/app/wiring.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
 /**
@@ -70,7 +70,7 @@ describe('skipping the second step at sign-up, on D1', () => {
       .bind(await tokenHash('d1-skip-token'), email, Date.now() + 600_000, LEGAL_VERSION, acceptedAt)
       .run();
 
-    const finished = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
+    const finished = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, setupDeps(env));
     expect.soft(finished.status, 'the first finish').toBe(200);
     const { userId, token } = (await finished.json()) as { userId?: string; token?: string };
     expect.soft(await count('user WHERE email = ?', email), 'one member').toBe(1);
@@ -93,7 +93,7 @@ describe('skipping the second step at sign-up, on D1', () => {
       acceptances: [{ acceptedAt: new Date(acceptedAt).toISOString(), version: LEGAL_VERSION, locale: 'id' }],
     });
 
-    const again = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, SETUP_DEPS);
+    const again = await handleSignUpFinish(finish({ signUpToken: 'd1-skip-token' }), env, auth, setupDeps(env));
     expect.soft(again.status, 'the spent token').toBe(401);
     expect(await count('session WHERE userId = ?', userId ?? ''), 'still one session').toBe(1);
   });
