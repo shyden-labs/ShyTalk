@@ -167,6 +167,8 @@ describe('parsePlan', () => {
     ['page', 'f.json check 1: kind must be page, signin, ready, drawn or live'],
     [{ ...PAGE, name: '' }, 'f.json check 1: name must be a non-empty string'],
     [{ ...LIVE_CHECK, live: '' }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: 7 }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: undefined }, 'f.json check 1: live must be an https origin'],
     [{ ...LIVE_CHECK, live: 'http://site.example' }, 'f.json check 1: live must be an https origin'],
     [{ ...LIVE_CHECK, live: 'https://site.example/privacy' }, 'f.json check 1: live must be an https origin'],
     [{ ...PAGE, path: 'about' }, 'f.json check 1: path must start with one /'],
