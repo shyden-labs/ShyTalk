@@ -62,6 +62,10 @@ describe('the busy alert email', () => {
     expect(run.mails).toHaveLength(1);
     expect(run.mails[0]?.to).toBe('operator@example.test');
     expect(run.mails[0]?.subject).toBe('ShyTalk: pause at 93% of D1 rows written');
+    expect(run.ran.find((statement) => statement.sql.startsWith('UPDATE busy_alert SET sent = 1'))?.values).toEqual([
+      '2026-12-29',
+      'pause',
+    ]);
   });
 
   it('names the warn level below 90%', async () => {
@@ -85,11 +89,11 @@ describe('the busy alert email', () => {
     expect(run.ran.some((statement) => statement.sql.startsWith('INSERT INTO busy_alert'))).toBe(false);
   });
 
-  it('that fails gives up its day row, so the next sign-up sends it, and is logged by name', async () => {
+  it('that fails keeps its day row, so it is tried again only after 5 minutes, and is logged by name', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const run = gate({ ...none, workersRequests: FREE_DAILY_LIMITS.workersRequests * 0.9 }, FAILED);
     expect(await run.ask()).toBe(true);
-    expect(run.ran.find((statement) => statement.sql.startsWith('DELETE FROM busy_alert'))?.values).toEqual(['2026-12-29', 'pause']);
+    expect(run.ran.some((statement) => statement.sql.includes('busy_alert') && !statement.sql.startsWith('INSERT'))).toBe(false);
     expect(error).toHaveBeenCalledWith('busy: alert not sent', 'pause', 'unavailable');
   });
 

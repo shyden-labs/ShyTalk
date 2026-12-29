@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { MailMessage, MailResult } from '../../packages/mail/index.ts';
 import { FREE_DAILY_LIMITS, type Usage } from '../../workers/web/src/app/busy.ts';
 import { signUpsBusy, type BusyDeps, type BusyEnv } from '../../workers/web/src/app/busy-gate.ts';
@@ -19,6 +19,7 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await local.DB.prepare('DELETE FROM usage_reading').run();
   await local.DB.prepare('DELETE FROM busy_alert').run();
 });
@@ -137,5 +138,36 @@ describe('the busy gate on D1', () => {
     expect.soft(await count('usage_reading')).toBe(0);
     expect.soft(await count('busy_alert')).toBe(0);
     expect.soft(gate.mails).toHaveLength(0);
+  });
+
+  it('falls back to a stale reading from today when the analytics cannot be read, and keeps it for another 5 minutes', async () => {
+    await store('2026-12-29', NOW.getTime() - 6 * MINUTE, at(0.95));
+    const gate = counted(NOW, null);
+    expect.soft(await signUpsBusy(env, gate.deps)).toBe(true);
+    expect.soft(gate.reads()).toBe(1);
+    expect.soft(await reading('2026-12-29')).toEqual({ read_at: NOW.getTime(), workers_requests: 95_000 });
+  });
+
+  it('tries a failed alert email again only after 5 minutes', async () => {
+    let now = NOW;
+    let sends = 0;
+    const deps: BusyDeps = {
+      now: () => now,
+      read: () => Promise.resolve(at(0.9)),
+      send: (): Promise<MailResult> => {
+        sends += 1;
+        return Promise.resolve({ ok: false, reason: 'unavailable' });
+      },
+    };
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect.soft(await signUpsBusy(env, deps)).toBe(true);
+    now = new Date(NOW.getTime() + MINUTE);
+    expect.soft(await signUpsBusy(env, deps)).toBe(true);
+    expect.soft(sends).toBe(1);
+    now = new Date(NOW.getTime() + 5 * MINUTE);
+    expect.soft(await signUpsBusy(env, deps)).toBe(true);
+    expect.soft(sends).toBe(2);
+    expect.soft(await count('busy_alert', 'level = ?', 'pause')).toBe(1);
+    expect.soft(error).toHaveBeenCalledWith('busy: alert not sent', 'pause', 'unavailable');
   });
 });
