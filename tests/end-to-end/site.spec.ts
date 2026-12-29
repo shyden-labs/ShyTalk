@@ -250,9 +250,18 @@ for (const { lang, locale, prefix } of LANGUAGES) {
         await expect
           .soft(page.locator('main').getByText(words.common.version.replace('{date}', '2026-12-29'), { exact: true }))
           .toBeVisible();
+        // A line can honestly appear twice (sign-in and a support request both keep "the email address entered;"), so
+        // each text is expected as many times as the policy's keys use it, and every copy must be visible.
         const privacy = words.privacy as Record<string, string | undefined>;
+        const keysByText = new Map<string, string[]>();
         for (const key of [...ACCOUNT_PRIVACY_KEYS, ...SUPPORT_PRIVACY_KEYS]) {
-          await expect.soft(page.locator('main').getByText(privacy[key] ?? `(no privacy.${key})`, { exact: true }), key).toBeVisible();
+          const text = privacy[key] ?? `(no privacy.${key})`;
+          keysByText.set(text, [...(keysByText.get(text) ?? []), key]);
+        }
+        for (const [text, keys] of keysByText) {
+          const found = page.locator('main').getByText(text, { exact: true });
+          await expect.soft(found, keys.join(', ')).toHaveCount(keys.length);
+          for (const [index, key] of keys.entries()) await expect.soft(found.nth(index), key).toBeVisible();
         }
       }
       const { violations } = await new AxeBuilder({ page }).analyze();
