@@ -110,6 +110,11 @@ const DRAWN = {
   selector: 'shydesk-support form',
   filled: '[name="cf-turnstile-response"]',
 } as const;
+// DEV answers each address live answers with the same page (shyden-labs/ShyTalk#741).
+const LIVE_CHECK = { kind: 'live', name: 'home as live', path: '/', live: 'https://live.example' } as const;
+const LIVE_HOME = 'https://live.example/';
+const HOLDING_PAGE =
+  '<html><head><title>Example</title></head><body><main><h1 class="wordmark">Ex<span>ample</span></h1></main></body></html>';
 const PLAN: Plan = { ceilingSeconds: 30, checks: [PAGE, SIGNIN, READY, PIECE, DRAWN] };
 
 const HOME = `https://${HOST}/`;
@@ -158,9 +163,14 @@ describe('parsePlan', () => {
   });
 
   it.each([
-    [{ ...PAGE, kind: 'ping' }, 'f.json check 1: kind must be page, signin, ready or drawn'],
-    ['page', 'f.json check 1: kind must be page, signin, ready or drawn'],
+    [{ ...PAGE, kind: 'ping' }, 'f.json check 1: kind must be page, signin, ready, drawn or live'],
+    ['page', 'f.json check 1: kind must be page, signin, ready, drawn or live'],
     [{ ...PAGE, name: '' }, 'f.json check 1: name must be a non-empty string'],
+    [{ ...LIVE_CHECK, live: '' }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: 7 }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: undefined }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: 'http://site.example' }, 'f.json check 1: live must be an https origin'],
+    [{ ...LIVE_CHECK, live: 'https://site.example/privacy' }, 'f.json check 1: live must be an https origin'],
     [{ ...PAGE, path: 'about' }, 'f.json check 1: path must start with one /'],
     [{ ...PAGE, path: '//evil.example/' }, 'f.json check 1: path must start with one /'],
     [{ ...PAGE, marker: '' }, 'f.json check 1: marker must be a non-empty string'],
@@ -370,6 +380,64 @@ describe('runChecks', () => {
     const { fetchFn, calls } = fakeFetch(healthy);
     await runChecks({ ceilingSeconds: 30, checks: [PAGE] }, { address: ADDRESS }, deps(fetchFn).d);
     expect(new Headers(calls[0]?.init.headers).has('x-dev-pass')).toBe(false);
+  });
+});
+
+describe('runChecks, a live check (shyden-labs/ShyTalk#741)', () => {
+  const plan: Plan = { ceilingSeconds: 30, checks: [LIVE_CHECK] };
+
+  it('accepts a live check', () => {
+    expect(parsePlan(JSON.stringify(plan), 'f.json')).toEqual(plan);
+  });
+
+  it('passes when DEV answers the status, title and heading live answers, whatever else the page holds', async () => {
+    const { fetchFn, calls } = fakeFetch({
+      [LIVE_HOME]: html(HOLDING_PAGE),
+      [HOME]: html(HOLDING_PAGE.replace('<main>', '<main><p>new on DEV</p>')),
+    });
+    expect(await runChecks(plan, { address: ADDRESS, pass: PASS }, deps(fetchFn).d)).toEqual([]);
+    expect(calls.map(({ url, init }) => [url, new Headers(init.headers).get('X-Dev-Pass'), init.redirect])).toEqual([
+      [LIVE_HOME, null, 'manual'],
+      [HOME, PASS, 'manual'],
+    ]);
+  });
+
+  it('names the address where DEV answers another status', async () => {
+    const { fetchFn } = fakeFetch({ [LIVE_HOME]: html(HOLDING_PAGE), [HOME]: html('gone', 404) });
+    expect(await runChecks(plan, { address: ADDRESS }, deps(fetchFn).d)).toEqual([
+      `home as live: ${HOME} answered 404, live ${LIVE_HOME} answered 200`,
+    ]);
+  });
+
+  it('names the address where DEV answers another page', async () => {
+    const { fetchFn } = fakeFetch({
+      [LIVE_HOME]: html(HOLDING_PAGE),
+      [HOME]: html('<html><title>Example</title><h1>Learn   languages</h1></html>'),
+    });
+    expect(await runChecks(plan, { address: ADDRESS }, deps(fetchFn).d)).toEqual([
+      `home as live: ${HOME} is the page "Example" / "Learn languages", live ${LIVE_HOME} is "Example" / "Example"`,
+    ]);
+  });
+
+  it('tells a page with no title or heading from one with them', async () => {
+    const { fetchFn } = fakeFetch({ [LIVE_HOME]: html(HOLDING_PAGE), [HOME]: html('<p>plain</p>') });
+    expect(await runChecks(plan, { address: ADDRESS }, deps(fetchFn).d)).toEqual([
+      `home as live: ${HOME} is the page "" / "", live ${LIVE_HOME} is "Example" / "Example"`,
+    ]);
+  });
+
+  it('names a live address that does not answer', async () => {
+    const { fetchFn } = fakeFetch({ [HOME]: html(HOLDING_PAGE) });
+    expect(await runChecks(plan, { address: ADDRESS }, deps(fetchFn).d)).toEqual([
+      `home as live: no answer from ${LIVE_HOME} (fetch failed: no stand-in for ${LIVE_HOME})`,
+    ]);
+  });
+
+  it('names a DEV address that does not answer', async () => {
+    const { fetchFn } = fakeFetch({ [LIVE_HOME]: html(HOLDING_PAGE) });
+    expect(await runChecks(plan, { address: ADDRESS }, deps(fetchFn).d)).toEqual([
+      `home as live: no answer from ${HOME} (fetch failed: no stand-in for ${HOME})`,
+    ]);
   });
 });
 

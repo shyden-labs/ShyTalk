@@ -169,7 +169,7 @@ export default defineConfig({
         `npx wrangler d1 migrations apply DB ${LOCAL_D1}`,
         `npx wrangler d1 execute DB ${LOCAL_D1} --command "${MARKER_SQL}"`,
         `npx wrangler d1 execute DB ${LOCAL_D1} --command "${SEED_SQL}"`,
-        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/e2e-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS} ${STAFF_VARS}`,
+        `npx wrangler dev --config workers/web/wrangler.json --env dev --persist-to .wrangler/e2e-state --ip 127.0.0.1 --port ${String(PORT)} --local-protocol https --var DOOR_SECRET:${secret} --var LIVE_HOLDS:false ${MAIL_VARS} ${ROADMAP_VARS} ${PASS_VARS} ${STAFF_VARS}`,
       ].join(' && '),
       // Playwright counts a 403 as up: the door answers before the secret is sent (and a 401 for the password after it).
       url: `${SITE}/`,

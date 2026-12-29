@@ -154,6 +154,7 @@
         "ENVIRONMENT_NAME": "dev",
         "CF_ACCOUNT_ID": "6a27c9ff4b4eefef2c46535449ea4f49",
         "SITE_ORIGIN": "https://dev.shytalk.app",
+        "LIVE_HOLDS": "true",
         "GOOGLE_CLIENT_IDS": "415977447751-nu1hom2nn6dlg15gdh02de1kl3rm3onj.apps.googleusercontent.com,415977447751-s5v065q1pv58mjqp12bmosknv2g96ak1.apps.googleusercontent.com",
         "APPLE_AUDIENCES": "com.shyden.shytalk",
         "MAIL_REGION": "uk-london-1",
