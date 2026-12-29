@@ -178,7 +178,6 @@ jobs:
           SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}
           CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
           OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}
-          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
           SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
@@ -193,12 +192,8 @@ jobs:
           # The sign-up switch (shyden-labs/ShyTalk#314): this environment's SIGNUPS_OPEN variable becomes the
           # Worker's var; nothing is changed without exactly true or false.
           case "$SIGNUPS_OPEN" in true|false) ;; *) echo "::error title=SIGNUPS_OPEN missing::Set SIGNUPS_OPEN to true or false in the $TARGET environment variables (shyden-labs/ShyTalk#314)."; exit 1 ;; esac
-          # The busy gate (shyden-labs/ShyTalk#428) reads this account's usage, so the Worker needs its id; the
-          # limit scale, which only a proof on DEV sets, goes in only when the variable is set.
-          if [ -z "$CF_ACCOUNT_ID" ]; then
-            echo "::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the $TARGET environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage."
-            exit 1
-          fi
+          # The busy gate (shyden-labs/ShyTalk#428) reads this account's usage; its id is in workers/web/wrangler.json
+          # (shyden-labs/ShyTalk#736). The limit scale, which only a proof on DEV sets, goes in only when the variable is set.
           busy_scale=(); if [ -n "$BUSY_LIMITS_SCALE" ]; then busy_scale=(--var BUSY_LIMITS_SCALE:"$BUSY_LIMITS_SCALE"); fi
           info=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info "shytalk-$TARGET" --env "$TARGET" 2>&1) || {
             printf '%s\n' "$info"
@@ -224,7 +219,7 @@ jobs:
           # nothing when the target already serves that document.
           ui_db=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info "shytalk-$TARGET" --env "$TARGET" --json | jq -er '.uuid') || { echo "::error title=deploy-$TARGET failed::the shytalk-$TARGET id could not be read"; exit 1; }
           (cd "$GITHUB_WORKSPACE" && UI_ENVIRONMENT="$TARGET" UI_DATABASE_NAME="shytalk-$TARGET" UI_DATABASE_ID="$ui_db" UI_PUBLISHED_BY="ci:deploy-$TARGET" node scripts/publish-ui.ts) || { echo "::error title=deploy-$TARGET failed::the UI document was not published to $TARGET"; exit 1; }
-          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env "$TARGET" --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" --var CF_ACCOUNT_ID:"$CF_ACCOUNT_ID" "${busy_scale[@]}" || { echo "::error title=deploy-$TARGET failed::workers/web did not deploy to $TARGET"; exit 1; }
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env "$TARGET" --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" "${busy_scale[@]}" || { echo "::error title=deploy-$TARGET failed::workers/web did not deploy to $TARGET"; exit 1; }
           # App sign-in answers 503 until the Worker holds Better Auth's
           # secret (shyden-labs/ShyTalk#110); test and production each hold
           # their own value.
@@ -334,7 +329,7 @@ jobs:
         env:
           NODE_VERSION: ${{ steps.node.outputs.version }}
           SMOKE_ADDRESS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}
-          SMOKE_CHECKS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json' }}
+          SMOKE_CHECKS: ${{ (github.event_name == 'pull_request' || inputs.rehearsal) && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.holding.json' }}
         run: |
           docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \
             sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'

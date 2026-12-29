@@ -77,7 +77,18 @@ export interface DrawnResult {
   problems: string[];
 }
 
-export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck;
+/**
+ * The address answers what the live site answers there: the same status, title and main heading, whatever else the
+ * page holds, so DEV is never behind live (shyden-labs/ShyTalk#741). `live` is the live site's https origin.
+ */
+export interface LiveCheck {
+  kind: 'live';
+  name: string;
+  path: string;
+  live: string;
+}
+
+export type Check = PageCheck | SigninCheck | ReadyCheck | DrawnCheck | LiveCheck;
 
 export interface Plan {
   ceilingSeconds: number;
@@ -103,6 +114,7 @@ const KIND_FIELDS: Readonly<Record<Check['kind'], readonly string[]>> = {
   signin: ['marker'],
   ready: ['role', 'label', 'text'],
   drawn: ['selector'],
+  live: [],
 };
 
 /** A ready check takes one form: a selector, or role, label and text (shyden-labs/repo-template#246). */
@@ -114,11 +126,22 @@ function readyFormErrors(check: Record<string, unknown>, where: string): string[
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** An https origin and nothing after it: the live site a live check reads. */
+function isOrigin(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value;
+  } catch {
+    return false;
+  }
+}
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function checkErrors(check: unknown, where: string, names: Set<string>): string[] {
   if (!isRecord(check) || !(typeof check.kind === 'string' && check.kind in KIND_FIELDS)) {
-    return [`${where}: kind must be page, signin, ready or drawn`];
+    return [`${where}: kind must be page, signin, ready, drawn or live`];
   }
   const errors: string[] = [];
   if (!isText(check.name)) errors.push(`${where}: name must be a non-empty string`);
@@ -130,6 +153,7 @@ function checkErrors(check: unknown, where: string, names: Set<string>): string[
   for (const field of KIND_FIELDS[check.kind as Check['kind']]) {
     if (!isText(check[field])) errors.push(`${where}: ${field} must be a non-empty string`);
   }
+  if (check.kind === 'live' && !isOrigin(check.live)) errors.push(`${where}: live must be an https origin`);
   if (check.kind === 'drawn' && 'filled' in check && !isText(check.filled)) {
     errors.push(`${where}: filled, when given, must be a non-empty string`);
   }
@@ -182,6 +206,46 @@ async function httpCheck(
   const body = await answer.text();
   if (!body.includes(check.marker)) return `${check.name}: ${url.href} did not hold "${check.marker}"; it began "${opening(body)}"`;
   if (check.kind === 'signin' && !/<form[\s>]/i.test(body)) return `${check.name}: ${url.href} held no sign-in form`;
+  return undefined;
+}
+
+/** Which page a body is, by its title and first main heading, tags dropped and spaces closed up. */
+function pageOf(body: string): string {
+  const text = (pattern: RegExp) =>
+    (pattern.exec(body)?.[1] ?? '')
+      .replaceAll(/<[^>]*>/g, '')
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+  return `"${text(/<title[^>]*>([\s\S]*?)<\/title>/i)}" / "${text(/<h1[^>]*>([\s\S]*?)<\/h1>/i)}"`;
+}
+
+/** One answer, with no redirect followed, or why there was none. */
+async function answerOf(url: URL, headers: Headers, signal: AbortSignal, deps: Deps): Promise<{ status: number; page: string } | string> {
+  try {
+    const answer = await deps.fetch(url, { headers, redirect: 'manual', signal });
+    return { status: answer.status, page: pageOf(await answer.text()) };
+  } catch (error) {
+    return `no answer from ${url.href} (${reason(error)})`;
+  }
+}
+
+/** The deployed address answers the status and page the live site answers at the same path; the pass goes to DEV alone. */
+async function liveCheck(
+  check: LiveCheck,
+  url: URL,
+  pass: string | undefined,
+  signal: AbortSignal,
+  deps: Deps,
+): Promise<string | undefined> {
+  const liveUrl = new URL(check.path, check.live);
+  const live = await answerOf(liveUrl, new Headers(), signal, deps);
+  const deployed = await answerOf(url, new Headers(pass === undefined ? {} : { 'X-Dev-Pass': pass }), signal, deps);
+  if (typeof live === 'string') return `${check.name}: ${live}`;
+  if (typeof deployed === 'string') return `${check.name}: ${deployed}`;
+  if (deployed.status !== live.status) {
+    return `${check.name}: ${url.href} answered ${deployed.status}, live ${liveUrl.href} answered ${live.status}`;
+  }
+  if (deployed.page !== live.page) return `${check.name}: ${url.href} is the page ${deployed.page}, live ${liveUrl.href} is ${live.page}`;
   return undefined;
 }
 
@@ -246,6 +310,10 @@ export async function runChecks(plan: Plan, target: { address: URL; pass?: strin
   const browserTime = () => Math.max(1_000, deadline - deps.now() - BROWSER_MARGIN_MS);
   const run = async (check: Check): Promise<string[]> => {
     const url = new URL(check.path, target.address);
+    if (check.kind === 'live') {
+      const outcome = await liveCheck(check, url, target.pass, controller.signal, deps);
+      return outcome === undefined ? [] : [outcome];
+    }
     if (check.kind === 'drawn') return drawnCheck(check, url, browser as Promise<Browser>, browserTime());
     const outcome =
       check.kind === 'ready'

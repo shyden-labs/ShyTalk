@@ -55,8 +55,16 @@ jobs:
     # (an Access service token, docs/dev-pass.md) and the variable DEV_PASS_SIGNIN;
     # `dev-rehearsal` holds nothing.
     environment: ${{ inputs.environment }}
+    # The end-to-end browsers' image, pinned by the same digest: Chromium and its system libraries come with it, so no
+    # run waits on the runner's apt mirror (shyden-labs/ShyTalk#734, as shyden-labs/ShyTalk#281 did for the end-to-end
+    # jobs). The smoke holds secrets, so it may not restore a cache; a digest-pinned image is no cache.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-resolute@sha256:07fc423d482c7c7f6d901f2f0ed3b1c8d091210f10d413a4ea03d8d3a24ec8d7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The checkout belongs to the runner's user, so git, running as root here, refuses it until it is marked
+      # safe, as in the end-to-end jobs (shyden-labs/ShyTalk#734, shyden-labs/ShyTalk#239).
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
       - id: node
         run: |
@@ -82,16 +90,12 @@ jobs:
       - name: Install
         timeout-minutes: 10
         run: node scripts/npm-ci.ts
-      # Headless Chromium for the ready checks, at the version package.json pins.
-      - name: Install the browser
-        timeout-minutes: 5
-        run: node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Serve the rehearsal site
         if: ${{ inputs.rehearsal }}
         run: |
-          python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
+          node scripts/serve-static.ts tests/fixtures/smoke-site 8080 > "$RUNNER_TEMP/rehearsal-site.log" 2>&1 &
           if ! timeout 10 bash -c 'until curl -fsS -o /dev/null http://127.0.0.1:8080/; do sleep 0.2; done'; then
-            echo "::error title=Rehearsal site did not start::python3 http.server gave no answer on 127.0.0.1:8080 within 10 s; its log:"
+            echo "::error title=Rehearsal site did not start::scripts/serve-static.ts gave no answer on 127.0.0.1:8080 within 10 s; its log:"
             cat "$RUNNER_TEMP/rehearsal-site.log"
             exit 1
           fi
@@ -100,7 +104,7 @@ jobs:
         env:
           SMOKE_ADDRESS: ${{ inputs.rehearsal && 'http://127.0.0.1:8080' || inputs.address }}
           # DEV adds its own checks: ShyDesk's fixture exists there alone (shyden-labs/ShyTalk#700).
-          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || inputs.environment == 'dev' && 'smoke-checks.json,smoke-checks.dev.json' || 'smoke-checks.json' }}
+          SMOKE_CHECKS: ${{ inputs.rehearsal && 'tests/fixtures/smoke-site/smoke-checks.json' || inputs.environment == 'dev' && 'smoke-checks.json,smoke-checks.dev.json,smoke-checks.live.json' || 'smoke-checks.json,smoke-checks.home.json' }}
           SMOKE_DEV_DOOR: ${{ inputs.dev-door }}
           DEV_PASS: ${{ steps.pass.outputs.pass }}
           SMOKE_SHYDESK_TICKET: ${{ secrets.SHYDESK_SMOKE_TICKET_TOKEN }}

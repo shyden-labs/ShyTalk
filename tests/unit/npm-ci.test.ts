@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { main, warnings } from '../../scripts/npm-ci.ts';
+import { install, main, warnings } from '../../scripts/npm-ci.ts';
 import { withoutYamlComments } from './source-text.ts';
 
 // npm is stood in: a unit test starts no process.
@@ -46,12 +46,15 @@ describe('warnings', () => {
   });
 });
 
-describe('main', () => {
+describe('install', () => {
   const out = vi.spyOn(process.stdout, 'write');
   const err = vi.spyOn(process.stderr, 'write');
+  // The pause between tries is stood in, so no test waits 15 s.
+  const pause = vi.fn<(ms: number) => Promise<unknown>>();
 
   beforeEach(() => {
     spawn.mockReset();
+    pause.mockReset().mockResolvedValue(undefined);
     out.mockReset().mockReturnValue(true);
     err.mockReset().mockReturnValue(true);
   });
@@ -61,62 +64,107 @@ describe('main', () => {
     err.mockRestore();
   });
 
-  it('runs npm ci with its output captured, and passes a clean install', () => {
+  const reset = result({ status: 1, stderr: 'npm error code ECONNRESET\nnpm error network aborted\n' });
+  const timedOut = Object.assign(new Error('spawnSync npm ETIMEDOUT'), { code: 'ETIMEDOUT' });
+  const stalled = result({
+    status: null,
+    signal: 'SIGKILL',
+    error: timedOut,
+    stderr: 'npm http fetch GET 200 https://registry.npmjs.org/a\nnpm http fetch GET https://registry.npmjs.org/stuck\n',
+  });
+  const warned = (): string[] => out.mock.calls.map(([text]) => String(text)).filter((t) => t.startsWith('::warning::'));
+
+  it('runs npm ci with its output captured, passes a clean install, and tries it only once', async () => {
     spawn.mockReturnValue(result({ stdout: 'added 212 packages\n' }));
-    expect(main()).toBe(0);
+    await expect(install(pause)).resolves.toBe(0);
     // Killed after 120 s (shyden-labs/ShyTalk#375): 53 CI installs measured 2026-11-26 took 4-33 s, median 7.
-    expect(spawn).toHaveBeenCalledWith('/resolved/npm', ['ci'], {
+    expect(spawn).toHaveBeenCalledExactlyOnceWith('/resolved/npm', ['ci'], {
       encoding: 'utf8',
       stdio: ['inherit', 'pipe', 'pipe'],
       timeout: 120_000,
       killSignal: 'SIGKILL',
     });
     expect(out).toHaveBeenCalledWith('added 212 packages\n');
+    expect(pause).not.toHaveBeenCalled();
+    expect(warned()).toEqual([]);
   });
 
-  it('fails a warning on stderr, naming each line', () => {
+  it('tries a failed download again after 15 s, naming the failed try and its last line', async () => {
+    spawn.mockReturnValueOnce(reset).mockReturnValueOnce(result({ stdout: 'added 212 packages\n' }));
+    await expect(install(pause)).resolves.toBe(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(pause).toHaveBeenCalledExactlyOnceWith(15_000);
+    expect(warned()).toEqual(['::warning::npm ci try 1 of 3 failed: npm ci exited 1; its last line was: npm error network aborted\n']);
+    expect(err).toHaveBeenCalledWith('npm error code ECONNRESET\nnpm error network aborted\n');
+  });
+
+  it('tries a stalled install again, naming the stall', async () => {
+    spawn.mockReturnValueOnce(stalled).mockReturnValueOnce(result({}));
+    await expect(install(pause)).resolves.toBe(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(warned()).toEqual([
+      '::warning::npm ci try 1 of 3 failed: npm ci stalled at 120 s; its last line was: npm http fetch GET https://registry.npmjs.org/stuck\n',
+    ]);
+  });
+
+  it('tries a killed install again', async () => {
+    spawn.mockReturnValueOnce(result({ status: null, signal: 'SIGKILL' })).mockReturnValueOnce(result({}));
+    await expect(install(pause)).resolves.toBe(0);
+    expect(warned()).toEqual(['::warning::npm ci try 1 of 3 failed: npm ci exited on SIGKILL; its last line was: (nothing printed)\n']);
+  });
+
+  it('fails after 3 tries, naming the last cause, with two pauses between them', async () => {
+    spawn.mockReturnValueOnce(reset).mockReturnValueOnce(stalled).mockReturnValueOnce(reset);
+    await expect(install(pause)).rejects.toThrow('npm ci failed in 3 tries: npm ci exited 1; its last line was: npm error network aborted');
+    expect(spawn).toHaveBeenCalledTimes(3);
+    expect(pause.mock.calls).toEqual([[15_000], [15_000]]);
+    expect(warned()).toHaveLength(3);
+  });
+
+  it('fails a warning on stderr at once, naming each line, and never tries again', async () => {
     spawn.mockReturnValue(result({ stderr: 'npm warn deprecated a@1: gone\nnpm WARN b\n' }));
-    expect(() => main()).toThrow('npm ci printed 2 warning(s):\nnpm warn deprecated a@1: gone\nnpm WARN b');
+    await expect(install(pause)).rejects.toThrow('npm ci printed 2 warning(s):\nnpm warn deprecated a@1: gone\nnpm WARN b');
     expect(err).toHaveBeenCalledWith('npm warn deprecated a@1: gone\nnpm WARN b\n');
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(pause).not.toHaveBeenCalled();
   });
 
-  it('fails a warning on stdout', () => {
+  it('fails a warning on stdout at once', async () => {
     spawn.mockReturnValue(result({ stdout: 'npm warn x\n' }));
-    expect(() => main()).toThrow('npm ci printed 1 warning(s):\nnpm warn x');
+    await expect(install(pause)).rejects.toThrow('npm ci printed 1 warning(s):\nnpm warn x');
+    expect(spawn).toHaveBeenCalledTimes(1);
   });
 
-  it('fails closed on a failing install, naming the exit', () => {
-    spawn.mockReturnValue(result({ status: 1, stderr: 'npm error code EUSAGE\n' }));
-    expect(() => main()).toThrow('npm ci exited 1');
-  });
-
-  it('fails closed when npm is killed', () => {
-    spawn.mockReturnValue(result({ status: null, signal: 'SIGKILL' }));
-    expect(() => main()).toThrow('npm ci exited on SIGKILL');
-  });
-
-  it('names a stall: the limit, and the last thing npm printed before it was stopped', () => {
-    const timedOut = Object.assign(new Error('spawnSync npm ETIMEDOUT'), { code: 'ETIMEDOUT' });
-    spawn.mockReturnValue(
-      result({
-        status: null,
-        signal: 'SIGKILL',
-        error: timedOut,
-        stderr: 'npm http fetch GET 200 https://registry.npmjs.org/a\nnpm http fetch GET https://registry.npmjs.org/stuck\n',
-      }),
-    );
-    expect(() => main()).toThrow('npm ci stalled at 120 s; its last line was: npm http fetch GET https://registry.npmjs.org/stuck');
-  });
-
-  it('names a stall with no output at all', () => {
-    const timedOut = Object.assign(new Error('spawnSync npm ETIMEDOUT'), { code: 'ETIMEDOUT' });
-    spawn.mockReturnValue(result({ status: null, signal: 'SIGKILL', error: timedOut }));
-    expect(() => main()).toThrow('npm ci stalled at 120 s; its last line was: (nothing printed)');
-  });
-
-  it('fails closed when npm cannot start', () => {
+  it('fails at once when npm cannot start, which is no failed download', async () => {
     spawn.mockReturnValue(result({ status: null, error: new Error('spawn npm ENOENT') }));
-    expect(() => main()).toThrow('npm ci did not run: spawn npm ENOENT');
+    await expect(install(pause)).rejects.toThrow('npm ci did not run: spawn npm ENOENT');
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it('names a stall with no output at all', async () => {
+    spawn.mockReturnValue(result({ status: null, signal: 'SIGKILL', error: timedOut }));
+    await expect(install(pause)).rejects.toThrow('npm ci failed in 3 tries: npm ci stalled at 120 s; its last line was: (nothing printed)');
+  });
+});
+
+describe('main', () => {
+  it('installs with the real 15 s pause', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    spawn
+      .mockReset()
+      .mockReturnValueOnce(result({ status: 1 }))
+      .mockReturnValueOnce(result({}));
+    const done = main();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(done).resolves.toBe(0);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 });
 
