@@ -26,6 +26,7 @@ import { isMemberBlocked, listOf, type AuthEnv, type ShyTalkAuth } from '../auth
 import { appSession, signedOut } from './session.ts';
 import { newToken } from './email-code.ts';
 import { challengeAnswer, secondStepsOf } from './second-step.ts';
+import { withSession } from './code-sign-in.ts';
 
 /** The Workers rate-limiting binding (wrangler.json `ratelimits`). */
 export interface RateLimit {
@@ -160,7 +161,8 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
     await context.internalAdapter.deleteSession(signedIn.token);
     return json(500, { error: 'sign_in_failed' });
   }
-  return json(200, { token: signedIn.token, userId: signedIn.user.id });
+  // The website keeps the session as its cookie; the app reads the token from the body (shyden-labs/ShyTalk#712).
+  return withSession(auth, signedIn.token, { token: signedIn.token, userId: signedIn.user.id });
 }
 
 /**

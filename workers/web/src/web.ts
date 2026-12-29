@@ -49,13 +49,42 @@ export function supportPolicy(shydeskOrigin: string): string {
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
 
+/** The sign-in page in every language (shyden-labs/ShyTalk#712). */
+export const SIGN_IN_PATH = /^\/(?:(?:id|th|vi|zh)\/)?sign-in\/?$/u;
+
+/** Google Identity Services' published policy entries (developers.google.com/identity/gsi/web, read 29 Dec 2026). */
+const GOOGLE_SIGN_IN = 'https://accounts.google.com/gsi/';
+/** Where Apple's sign-in script is served from (developer.apple.com, Sign in with Apple JS). */
+const APPLE_SCRIPT_ORIGIN = 'https://appleid.cdn-apple.com';
+
+/**
+ * The sign-in page's policy: the site's own plus only what each vendor named by an id needs, Google's script, frame,
+ * calls and style sheet and Apple's script, in one `script-src` so no directive repeats; with no id, the site's.
+ */
+export function signInPolicy(ids: { google: string | null; apple: string | null }): string {
+  const scripts = [...(ids.google === null ? [] : [`${GOOGLE_SIGN_IN}client`]), ...(ids.apple === null ? [] : [APPLE_SCRIPT_ORIGIN])];
+  if (scripts.length === 0) return CONTENT_SECURITY_POLICY;
+  const extra = [`script-src 'self' ${scripts.join(' ')}`];
+  if (ids.google !== null) {
+    extra.push(`frame-src 'self' ${GOOGLE_SIGN_IN}`, `connect-src 'self' ${GOOGLE_SIGN_IN}`, `style-src 'self' ${GOOGLE_SIGN_IN}style`);
+  }
+  return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
+}
+
+/** An environment's id, or null where it names none (an empty var). */
+const named = (id: string | undefined): string | null => (id === undefined || id === '' ? null : id);
+
 /**
  * The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk; on the private
  * API docs (shyden-labs/ShyTalk#100), the site's plus `data:` pictures, which Swagger UI draws two of its icons as;
- * else the site's.
+ * on the sign-in page, the sign-in policy for the environment's web ids (shyden-labs/ShyTalk#712); else the site's.
  */
-function policyFor(pathname: string, shydeskOrigin: string | undefined): string {
+function policyFor(pathname: string, env: WebEnv): string {
   if (isStaffDocs(pathname)) return `${CONTENT_SECURITY_POLICY}; img-src 'self' data:`;
+  if (SIGN_IN_PATH.test(pathname)) {
+    return signInPolicy({ google: named(env.WEB_GOOGLE_CLIENT_ID), apple: named(env.WEB_APPLE_SERVICES_ID) });
+  }
+  const shydeskOrigin = env.SHYDESK_ORIGIN;
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
@@ -70,6 +99,9 @@ export interface WebEnv extends HookEnv {
   SHYDESK_CALLBACK_SECRET?: string;
   /** The ShyDesk whose support piece this environment's support pages embed (a var; shyden-labs/ShyTalk#37). */
   SHYDESK_ORIGIN?: string;
+  /** The website's Google web client and Apple Services ID (shyden-labs/ShyTalk#712); empty where the environment has none. */
+  WEB_GOOGLE_CLIENT_ID?: string;
+  WEB_APPLE_SERVICES_ID?: string;
   /** The environment's own D1 database, `shytalk-<env>`, marked with its name; absent only in a Worker deployed without it, which serves nothing. */
   DB?: D1Like;
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -244,7 +276,7 @@ export async function handle(request: Request, env: WebEnv): Promise<Response> {
   // A WebSocket upgrade's 101 carries the socket, which a copied Response would lose; it carries no page to protect.
   if (answer.status === 101) return answer;
   const response = new Response(answer.body, answer);
-  response.headers.set('content-security-policy', policyFor(new URL(request.url).pathname, env.SHYDESK_ORIGIN));
+  response.headers.set('content-security-policy', policyFor(new URL(request.url).pathname, env));
   response.headers.set('x-content-type-options', 'nosniff');
   response.headers.set('referrer-policy', 'strict-origin-when-cross-origin');
   return response;

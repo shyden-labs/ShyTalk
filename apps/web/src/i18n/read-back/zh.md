@@ -233,3 +233,6 @@
 | staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | 此版本低于当前最低版本（{current}），旧版应用将可以再次使用。 | This version is lower than the current minimum version ( {current} ), and older versions of the application can be used again. |
 | staff.floor.setAnyway | Set it anyway | 仍然设置 | Still set |
 | staff.floor.failed | Something went wrong. Please try again later. | 出现问题。请稍后再试。 | There was a problem. Please try again later. |
+| account.orWithProvider | Or sign in with your Google or Apple account. | 或使用您的 Google 或 Apple 账户登录。 | Or sign in using your Google or Apple account. |
+| account.signInWithApple | Sign in with Apple | 通过 Apple 登录 | Sign in via Apple |
+| account.providerNoAccount | No ShyTalk account uses this Google or Apple account yet. To join, accept the terms below, then press the same button again. | 还没有 ShyTalk 账户使用这个 Google 或 Apple 账户。如需加入，请接受下方的条款，然后再按一次同一个按钮。 | No ShyTalk account is currently using this Google or Apple account. To join, please accept the terms below and then click the same button again. |

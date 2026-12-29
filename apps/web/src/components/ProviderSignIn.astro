@@ -1,0 +1,202 @@
+---
+import { t, type Locale } from '../i18n/t.ts';
+import { LEGAL_VERSION } from '../legal/legal.ts';
+import { siteProviderIds } from '../provider-ids.ts';
+import TermsAgree from './TermsAgree.astro';
+
+/**
+ * Sign in with Google and Sign in with Apple beside the email code (shyden-labs/ShyTalk#712), only where this build's
+ * environment names an id for each. Google's script draws its own button in its own frame. Apple's script draws with
+ * inline styles, which the page's style policy refuses, so the page draws Apple's button itself by Apple's rules (Human
+ * Interface Guidelines, Sign in with Apple, "Creating a custom Sign in with Apple button": Apple's title and logo, the
+ * white style on a dark background, at least 140 by 30 px). The section stays hidden until one of the scripts loads,
+ * so a browser that blocks them keeps only the email code. A newcomer is asked to accept the terms, then
+ * press the same button again; every other answer goes to the sign-in page's own display (`SignIn.astro`).
+ */
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const line = (key: string): string => t(locale, `account.${key}`);
+const ids = siteProviderIds();
+---
+
+{
+  (ids.google !== null || ids.apple !== null) && (
+    <section
+      id="provider-sign-in"
+      data-testid="provider-sign-in"
+      data-locale={locale}
+      data-google={ids.google ?? undefined}
+      data-apple={ids.apple ?? undefined}
+      data-terms={LEGAL_VERSION}
+      hidden
+    >
+      <p>{line('orWithProvider')}</p>
+      {ids.google !== null && <div id="google-sign-in" hidden />}
+      {
+        ids.apple !== null && (
+          <button type="button" id="apple-sign-in" hidden>
+            <svg viewBox="6 6 44 44" width="24" height="24" aria-hidden="true" focusable="false">
+              <path d="M28.2226562,20.3846154 C29.0546875,20.3846154 30.0976562,19.8048315 30.71875,19.0317864 C31.28125,18.3312142 31.6914062,17.352829 31.6914062,16.3744437 C31.6914062,16.2415766 31.6796875,16.1087095 31.65625,16 C30.7304687,16.0362365 29.6171875,16.640178 28.9492187,17.4494596 C28.421875,18.06548 27.9414062,19.0317864 27.9414062,20.0222505 C27.9414062,20.1671964 27.9648438,20.3121424 27.9765625,20.3604577 C28.0351562,20.3725366 28.1289062,20.3846154 28.2226562,20.3846154 Z M25.2929688,35 C26.4296875,35 26.9335938,34.214876 28.3515625,34.214876 C29.7929688,34.214876 30.109375,34.9758423 31.375,34.9758423 C32.6171875,34.9758423 33.4492188,33.792117 34.234375,32.6325493 C35.1132812,31.3038779 35.4765625,29.9993643 35.5,29.9389701 C35.4179688,29.9148125 33.0390625,28.9122695 33.0390625,26.0979021 C33.0390625,23.6579784 34.9140625,22.5588048 35.0195312,22.474253 C33.7773438,20.6382708 31.890625,20.5899555 31.375,20.5899555 C29.9804688,20.5899555 28.84375,21.4596313 28.1289062,21.4596313 C27.3554688,21.4596313 26.3359375,20.6382708 25.1289062,20.6382708 C22.8320312,20.6382708 20.5,22.5950413 20.5,26.2911634 C20.5,28.5861411 21.3671875,31.013986 22.4335938,32.5842339 C23.3476562,33.9129053 24.1445312,35 25.2929688,35 Z" />
+            </svg>
+            <span>{line('signInWithApple')}</span>
+          </button>
+        )
+      }
+      <div id="provider-join" hidden>
+        <p>{line('providerNoAccount')}</p>
+        <p data-testid="provider-sign-up-notice">{line('signUpNotice')}</p>
+        <TermsAgree locale={locale} id="provider-terms-accept" />
+      </div>
+    </section>
+  )
+}
+
+<script>
+  import { call } from '../account/api.ts';
+  import { appleCancelled, appleLocale, googleLocale, newNonce, nextStep, providerBody, type Next, type Provider } from '../account/provider-sign-in.ts';
+  import { LOCALES, type Locale } from '../i18n/t.ts';
+
+  /** The parts of Google Identity Services used here (developers.google.com/identity/gsi/web/reference/js-reference). */
+  interface GoogleIdentity {
+    accounts: {
+      id: {
+        initialize(config: { client_id: string; callback: (response: { credential?: string }) => void }): void;
+        renderButton(parent: HTMLElement, options: Record<string, string>): void;
+      };
+    };
+  }
+  /** The parts of Sign in with Apple JS used here (developer.apple.com/documentation/signinwithapplejs). */
+  interface AppleIdentity {
+    auth: {
+      init(config: { clientId: string; scope: string; redirectURI: string; nonce: string; usePopup: boolean }): void;
+      signIn(): Promise<unknown>;
+    };
+  }
+  type Vendors = Window & { google?: GoogleIdentity; AppleID?: AppleIdentity };
+
+  const section = document.querySelector<HTMLElement>('#provider-sign-in');
+  const join = document.querySelector<HTMLElement>('#provider-join');
+  const terms = document.querySelector<HTMLInputElement>('#provider-terms-accept');
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const vendors = window as Vendors;
+
+  /** Loads a vendor's script; its container and the section show once it has, and a refused script shows neither. */
+  function load(source: string, container: HTMLElement, ready: () => void): void {
+    const script = document.createElement('script');
+    script.src = source;
+    script.async = true;
+    script.addEventListener('load', () => {
+      container.hidden = false;
+      if (section) section.hidden = false;
+      ready();
+    });
+    script.addEventListener('error', () => script.remove());
+    document.head.append(script);
+  }
+
+  if (section && join && terms) {
+    const rawLocale = section.dataset['locale'];
+    const locale: Locale = LOCALES.find((each) => each === rawLocale) ?? 'en';
+    let busy = false;
+    // The nonce Apple's button was last given; set by `prepare` before each press.
+    let nonce = '';
+
+    /** Sends a vendor's token; the buttons are inert until the answer is in (Review Focus 1). */
+    async function signIn(provider: Provider, idToken: string, sentNonce: string | null): Promise<void> {
+      if (busy || !section || !join || !terms) return;
+      busy = true;
+      section.inert = true;
+      const accepted = !join.hidden && terms.checked ? (section.dataset['terms'] ?? null) : null;
+      const answer = await call(`sign-in/${provider}`, providerBody(provider, idToken, sentNonce, accepted, locale));
+      busy = false;
+      section.inert = false;
+      const next: Next = nextStep(answer, accepted !== null);
+      if (next.kind === 'join') {
+        join.hidden = false;
+        return;
+      }
+      if (next.kind !== 'quiet') document.dispatchEvent(new CustomEvent<Next>('provider-next', { detail: next }));
+    }
+
+    const googleId = section.dataset['google'];
+    const googleButton = document.querySelector<HTMLElement>('#google-sign-in');
+    if (googleId !== undefined && googleButton) {
+      const draw = (): void => {
+        googleButton.replaceChildren();
+        vendors.google?.accounts.id.renderButton(googleButton, {
+          type: 'standard',
+          theme: dark.matches ? 'filled_black' : 'outline',
+          text: 'signin_with',
+          locale: googleLocale(locale),
+        });
+      };
+      load(`https://accounts.google.com/gsi/client?hl=${googleLocale(locale)}`, googleButton, () => {
+        vendors.google?.accounts.id.initialize({
+          client_id: googleId,
+          // Closing Google's window calls nothing back, so the page stays quiet (Review Focus 2).
+          callback: ({ credential }) => {
+            if (typeof credential === 'string') void signIn('google', credential, null);
+          },
+        });
+        draw();
+        dark.addEventListener('change', draw);
+      });
+    }
+
+    const appleId = section.dataset['apple'];
+    const appleButton = document.querySelector<HTMLButtonElement>('#apple-sign-in');
+    if (appleId !== undefined && appleButton) {
+      /** A fresh nonce for each press: Apple's button signs in with the last one given to `init`. */
+      const prepare = (): void => {
+        nonce = newNonce();
+        vendors.AppleID?.auth.init({ clientId: appleId, scope: 'openid', redirectURI: `${location.origin}/sign-in/`, nonce, usePopup: true });
+      };
+      document.addEventListener('AppleIDSignInOnSuccess', (event) => {
+        const token = (event as CustomEvent<{ authorization?: { id_token?: unknown } }>).detail?.authorization?.id_token;
+        const sent = nonce;
+        prepare();
+        if (typeof token === 'string') void signIn('apple', token, sent);
+      });
+      document.addEventListener('AppleIDSignInOnFailure', (event) => {
+        prepare();
+        const error = (event as CustomEvent<unknown>).detail;
+        if (!appleCancelled(error)) document.dispatchEvent(new CustomEvent<Next>('provider-next', { detail: { kind: 'say', line: 'failed' } }));
+      });
+      // Apple's window answers through the two events above; a closed window rejects, which they already report.
+      appleButton.addEventListener('click', () => {
+        vendors.AppleID?.auth.signIn().catch(() => undefined);
+      });
+      load(`https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/${appleLocale(locale)}/appleid.auth.js`, appleButton, prepare);
+    }
+  }
+</script>
+
+<style>
+  /* Apple's white style, on the page's navy in light and dark mode alike (shyden-labs/ShyTalk#712). */
+  #apple-sign-in {
+    display: inline-flex;
+    gap: 0.25rem;
+    align-items: center;
+    justify-content: center;
+    min-width: 200px;
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1px solid #000;
+    border-radius: 6px;
+    background: #fff;
+    color: #000;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  #apple-sign-in[hidden] {
+    display: none;
+  }
+
+  #apple-sign-in path {
+    fill: #000;
+  }
+</style>

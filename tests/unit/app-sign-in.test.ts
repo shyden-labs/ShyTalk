@@ -228,6 +228,17 @@ describe('POST /api/app/sign-in/google', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
+  it('a plain provider sign-in sets the session cookie beside the token (shyden-labs/ShyTalk#712)', async () => {
+    const response = await google(w, await idToken());
+    expect(response.status).toBe(200);
+    const { name } = (await w.auth.$context).authCookies.sessionToken;
+    const cookie = response.headers.get('set-cookie');
+    expect(cookie).toContain(`${name}=`);
+    const body = (await response.json()) as { token: string; userId: string };
+    expect(Object.keys(body).sort()).toEqual(['token', 'userId']);
+    expect(cookie).toContain(encodeURIComponent(body.token).slice(0, 16));
+  });
+
   it('the same person signing in again reuses the user', async () => {
     const first = (await (await google(w, await idToken())).json()) as { userId: string };
     const second = (await (await google(w, await idToken())).json()) as { userId: string };
@@ -386,6 +397,14 @@ describe('POST /api/app/sign-in/google', () => {
     expect(w.store['session']).toHaveLength(0);
     expect(w.audits.filter((row) => row.values.includes('session.start'))).toHaveLength(1);
     expect(w.challenges.map((statement) => statement.values.slice(1, 4))).toEqual([['second-step', userId, 'ana@example.test']]);
+  });
+
+  it('a sign-in answered with a second-step challenge sets no cookie (shyden-labs/ShyTalk#712)', async () => {
+    await google(w, await idToken());
+    w.setHeld({ passkeys: 0, totps: 1, codes: 10 });
+    const asked = await google(w, await idToken());
+    expect(asked.status).toBe(200);
+    expect(asked.headers.get('set-cookie')).toBeNull();
   });
 
   it('a member holding a second step whom a ShyDesk punishment blocks still gets 403 member_blocked and no challenge', async () => {

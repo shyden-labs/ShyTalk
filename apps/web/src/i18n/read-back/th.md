@@ -233,3 +233,6 @@
 | staff.floor.lower | This is lower than the current floor ({current}), so older apps could be used again. | เวอร์ชันนี้ต่ำกว่าเวอร์ชันขั้นต่ำปัจจุบัน ({current}) แอปเวอร์ชันเก่าจึงจะกลับมาใช้ได้อีก | This version is below the current minimum version ( {current} ). Older app versions will become usable again. |
 | staff.floor.setAnyway | Set it anyway | กำหนดเวอร์ชันนี้แม้จะต่ำกว่า | Set this version even if it's lower. |
 | staff.floor.failed | Something went wrong. Please try again later. | เกิดข้อผิดพลาด กรุณาลองอีกครั้งในภายหลัง | An error occurred. Please try again later. |
+| account.orWithProvider | Or sign in with your Google or Apple account. | หรือเข้าสู่ระบบด้วยบัญชี Google หรือ Apple ของคุณ | Or log in with your Google or Apple account. |
+| account.signInWithApple | Sign in with Apple | ลงชื่อเข้าด้วย Apple | Sign in with Apple |
+| account.providerNoAccount | No ShyTalk account uses this Google or Apple account yet. To join, accept the terms below, then press the same button again. | ยังไม่มีบัญชี ShyTalk ที่ใช้บัญชี Google หรือ Apple นี้ หากต้องการเข้าร่วม ให้ยอมรับข้อกำหนดด้านล่าง แล้วกดปุ่มเดิมอีกครั้ง | There is no ShyTalk account using this Google or Apple account. To join, accept the terms below and press the same button again. |

@@ -6,6 +6,7 @@
  * (shyden-labs/ShyTalk#53 AC4). One test per page and language, each page
  * opened once with all its checks (shyden-labs/ShyTalk#151).
  */
+import { APPLE_BUTTON, APPLE_BUTTON_LOOK, appleButtonLook, type AppleButtonLook } from '../support/apple-button-look.ts';
 import { BRAND_LOOK, SITE_LOOK, lookedInItsJourney, type SiteLook } from '../support/site-look.ts';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, standInMail, type Mailbox } from './fixture.ts';
@@ -30,6 +31,13 @@ import { suspensionDelivery } from '../support/shydesk-delivery.ts';
 import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
+import { siteProviderIds } from '../../apps/web/src/provider-ids.ts';
+import { VENDOR_CONTENT } from '../support/vendor-content.ts';
+
+/** axe over the page as it stands, leaving out only what the vendors draw (`VENDOR_CONTENT`). */
+function axeScan(page: Page): AxeBuilder {
+  return VENDOR_CONTENT.reduce((builder, selector) => builder.exclude(selector), new AxeBuilder({ page }));
+}
 
 /**
  * The run's DEV pass (shyden-labs/ShyTalk#314), for the one check that fetches with no cookie: DEV's door lets in only a
@@ -68,7 +76,7 @@ async function menuOpensAndShuts(page: Page, locale: Locale): Promise<void> {
   await page.locator(MENU_BUTTON).click();
   now = await menuLive(page);
   expect.soft(now, 'the menu, opened by a click').toEqual(wantedLive(locale, now.width, true));
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  const { violations } = await axeScan(page).analyze();
   expect
     .soft(
       violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
@@ -128,12 +136,16 @@ async function menuKeepsToken(page: Page, locale: Locale, path: string, hash: st
  */
 async function brandLook(page: Page, label: string): Promise<void> {
   expect.soft(await page.evaluate<SiteLook>(`(${SITE_LOOK})()`), `${label}: the brand look`).toEqual(BRAND_LOOK);
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  const { violations } = await axeScan(page).analyze();
   // Each form field's edge at 3:1 beside axe's text contrast (WCAG 2.2 1.4.11; shyden-labs/ShyTalk#557).
   const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
   expect
     .soft(
-      [...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`), ...fields],
+      [
+        // Each rule names the elements it found, so a failure on CI says which element to fix.
+        ...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)} (${nodes.map(({ target }) => target.join(' ')).join(', ')})`),
+        ...fields,
+      ],
       `${label}: axe, and each field's edge at 3:1`,
     )
     .toEqual([]);
@@ -188,6 +200,34 @@ async function cspRefusals(page: Page): Promise<string[]> {
   window.${VIOLATION_BINDING}(event.effectiveDirective + ' ' + (event.blockedURI || 'inline'));
 });`);
   return refusals;
+}
+
+/**
+ * Our container for Google's button, shown once Google's script has loaded. Google draws its button only on an origin its
+ * client lists; CI's `https://127.0.0.1` was not listed at first ("The given origin is not allowed for the given client
+ * ID", run 52434156503), so the drawn button and its window are checked on DEV, after each deploy (plan Task 5 Step 2a,
+ * Task 7).
+ */
+const GOOGLE_CONTAINER = '#google-sign-in';
+/** The hosts the two vendors' sign-in scripts come from. */
+const VENDOR_SCRIPT_HOSTS = ['accounts.google.com', 'appleid.cdn-apple.com'] as const;
+
+/** The provider section as the page draws it: its line, and each vendor's own button inside our container (shyden-labs/ShyTalk#712). */
+async function providerButtonsDrawn(page: Page, locale: Locale, label: string): Promise<void> {
+  const section = page.getByTestId('provider-sign-in');
+  await expect.soft(section, `${label}: the provider section`).toBeVisible();
+  await expect.soft(section.getByText(t(locale, 'account.orWithProvider')), `${label}: its line`).toBeVisible();
+  await expect.soft(page.locator(GOOGLE_CONTAINER), `${label}: Google's script loaded, its container shown`).not.toHaveAttribute('hidden');
+  await appleButtonLooks(page, locale, label);
+}
+
+/** Apple's button as its rules ask, named by Apple's title in the page's language (see tests/support/apple-button-look.ts). */
+async function appleButtonLooks(page: Page, locale: Locale, label: string): Promise<void> {
+  const title = t(locale, 'account.signInWithApple');
+  await expect.soft(page.getByRole('button', { name: title, exact: true }), `${label}: Apple's button, named by its title`).toBeVisible();
+  expect
+    .soft(await page.evaluate<AppleButtonLook | null>(`(${APPLE_BUTTON_LOOK})()`), `${label}: Apple's button by Apple's rules`)
+    .toEqual(appleButtonLook(title));
 }
 
 for (const { lang, locale, prefix } of LANGUAGES) {
@@ -251,7 +291,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
           await expect.soft(page.locator('main').getByText(privacy[key] ?? `(no privacy.${key})`, { exact: true }), key).toBeVisible();
         }
       }
-      const { violations } = await new AxeBuilder({ page }).analyze();
+      const { violations } = await axeScan(page).analyze();
       expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
       if (doc !== LEGAL_DOCS.at(-1)) await page.goto(`${prefix}/`, { waitUntil: 'load' });
     }
@@ -399,11 +439,66 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(page.getByTestId('second-step')).toBeHidden();
     await expect.soft(page.getByLabel(t(locale, 'account.authenticatorCodeLabel'))).toBeHidden();
     await expect.soft(page.getByRole('button', { name: t(locale, 'account.signInWithPasskey') })).toBeHidden();
-    // The page's look in both modes (shyden-labs/ShyTalk#410, #586).
+    // Google's and Apple's buttons beside the email code, drawn by the vendors' own scripts (shyden-labs/ShyTalk#712).
+    await providerButtonsDrawn(page, locale, `${prefix}/sign-in light`);
+    // The page's look in both modes (shyden-labs/ShyTalk#410, #586), the buttons drawn in dark too.
     await brandLook(page, `${prefix}/sign-in light`);
-    await brandLookInDark(page, `${prefix}/sign-in/`);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    await providerButtonsDrawn(page, locale, `${prefix}/sign-in dark`);
+    await brandLook(page, `${prefix}/sign-in dark`);
+    await page.emulateMedia({ colorScheme: 'light' });
     expect(refusals).toEqual([]);
   });
+
+  // A real press on Apple's button opens Apple's own window naming this environment's id, and closing it leaves the page
+  // quiet (Google's window is checked on DEV after each deploy: see GOOGLE_CONTAINER) and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2; Review Focus 2).
+  test(`${lang}: on the sign-in page in ${lang}, pressing Sign in with Apple opens Apple's window naming this site's id and return address, and closing it leaves no error and the email form usable, with no CSP refusal`, async ({
+    page,
+  }) => {
+    const ids = siteProviderIds();
+    const refusals = await cspRefusals(page);
+    await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+    const appleWindow = page.waitForEvent('popup');
+    await page.locator(APPLE_BUTTON).click();
+    const apple = await appleWindow;
+    await apple.waitForURL((url) => url.host === 'appleid.apple.com');
+    const appleAsked = new URL(apple.url()).searchParams;
+    expect.soft(appleAsked.get('client_id'), 'Apple: client_id').toBe(ids.apple);
+    // The page names its own origin's sign-in page as Apple's return address (shyden-labs/ShyTalk#712, plan Task 5 Step 4).
+    expect.soft(appleAsked.get('redirect_uri'), 'Apple: redirect_uri').toBe(`${new URL(page.url()).origin}/sign-in/`);
+    await apple.close();
+    await expect.soft(page.locator('#signin-answer')).toBeHidden();
+    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially(freshAddress(locale));
+    await mailSlot();
+    await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+    await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
+    expect(refusals).toEqual([]);
+  });
+
+  // A browser that blocks the vendors' scripts still signs in by email, and no empty button space is left
+  // (shyden-labs/ShyTalk#712; Review Focus 5).
+  test(
+    `${lang}: on the sign-in page in ${lang} with Google's and Apple's scripts blocked, the provider section is hidden and the email code still sends, with no CSP refusal`,
+    {
+      tag: '@desktop',
+      annotation: {
+        type: 'group-only',
+        description: "a phone's browser offers no way to block chosen hosts, so it cannot be shown a blocked vendor script",
+      },
+    },
+    async ({ page }) => {
+      const refusals = await cspRefusals(page);
+      for (const host of VENDOR_SCRIPT_HOSTS) await page.route(`https://${host}/**`, (route) => route.abort());
+      await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
+      await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
+      await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially(freshAddress(locale));
+      await mailSlot();
+      await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
+      await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
+      expect(refusals).toEqual([]);
+    },
+  );
 
   // Joining says what an account keeps and asks for the terms first (shyden-labs/ShyTalk#142 AC1, AC4, AC5): the notice
   // and the legal links in this language, one unticked box and no other (no consent is asked), and no code sent until
@@ -430,7 +525,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect
       .soft(flow.getByRole('link', { name: t(locale, 'account.privacyLink'), exact: true }))
       .toHaveAttribute('href', legalPath(locale, 'privacy'));
-    await email.pressSequentially('nobody@example.test');
+    await email.pressSequentially(freshAddress(locale));
     await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
     await expect.soft(box).toHaveJSProperty('validity.valueMissing', true);
     await expect.soft(page.getByRole('status')).toBeHidden();
@@ -563,7 +658,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect.soft(panel).toBeVisible();
     await expect.soft(panel.getByRole('heading', { level: 2 })).toHaveText(labels[0]?.split(', ')[0] ?? '(no label)');
     await expect.soft(panel.getByRole('heading', { level: 3 })).toHaveText(t(locale, 'roadmap.brings'));
-    const open = await new AxeBuilder({ page }).analyze();
+    const open = await axeScan(page).analyze();
     expect.soft(open.violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     await panel.getByRole('button', { name: t(locale, 'roadmap.close') }).click();
     await expect.soft(panel).toBeHidden();
@@ -694,7 +789,7 @@ test.describe('in a Thai browser', () => {
     await expect.soft(piece).toHaveAttribute('lang', locale);
     expect.soft(await reservedSpace(piece), 'ticket').toEqual(RESERVED_SPACE.statusLine);
     await menuKeepsToken(page, locale, TICKET_PATH, `#t=${E2E_TICKET_TOKEN}`, 'ticket');
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    const { violations } = await axeScan(page).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     expect(refusals).toEqual([]);
   });
@@ -725,7 +820,7 @@ test.describe('in a Thai browser', () => {
     await expect.soft(page.locator('script[src$="/embed.js"]')).toHaveAttribute('src', `${builtShydeskOrigin()}/embed.js`);
     expect.soft(await reservedSpace(piece), 'appeal').toEqual(RESERVED_SPACE.statusLine);
     await menuKeepsToken(page, locale, APPEAL_PATH, `#appeal=${E2E_APPEAL_TOKEN}`, 'appeal');
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    const { violations } = await axeScan(page).analyze();
     expect.soft(violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`)).toEqual([]);
     expect(refusals).toEqual([]);
   });
@@ -762,6 +857,14 @@ test('applying and following the mailed link confirms the address', async ({ pag
  * (2026-11-13).
  */
 const MAIL_STARTS_PER_MINUTE = 10;
+/**
+ * A new address for each send: the site mails one address at most 3 codes in 15 minutes (`LIMIT_15_MIN` in
+ * workers/web/src/app/email-code.ts), so five languages sending to one address met "Too many tries" from the fourth on
+ * (vi and zh-Hans, run 52434156503).
+ */
+function freshAddress(locale: Locale): string {
+  return `nobody-${locale.toLowerCase()}-${String(Date.now())}@example.test`;
+}
 const MINUTE_MS = 60_000;
 const mailStarts: number[] = [];
 async function mailSlot(): Promise<void> {
@@ -970,7 +1073,7 @@ test('a ShyDesk suspension blocks the member, whose sign-in then says so and lin
   // In each colour mode (global rule 2026-11-25): the blocked line and its appeal link pass axe, contrast included.
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    const { violations } = await axeScan(page).analyze();
     expect
       .soft(
         violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
@@ -1016,7 +1119,7 @@ test('joining with the mailed code and skipping the second step, then signing ba
   // In each colour mode (global rule 2026-11-25): the second step's offer and its Skip button pass axe, contrast included.
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    const { violations } = await axeScan(page).analyze();
     expect
       .soft(
         violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`),
@@ -1116,7 +1219,7 @@ async function signInAs(page: Page, role: E2eRole): Promise<void> {
 
 /** axe, contrast included, and each form field's edge at 3:1 (shyden-labs/ShyTalk#557), on the page as it stands. */
 async function axeAndFields(page: Page, label: string): Promise<void> {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+  const { violations } = await axeScan(page).analyze();
   const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
   expect
     .soft(

@@ -95,6 +95,18 @@
       "name": "appeal page in Chinese",
       "path": "/zh/appeal#appeal=${SMOKE_SHYDESK_APPEAL}",
       "selector": "shydesk-support[data-state=\"ready\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "Sign in with Google on the sign-in page",
+      "path": "/sign-in/",
+      "selector": "#google-sign-in iframe[src^=\"https://accounts.google.com/gsi/button\"]"
+    },
+    {
+      "kind": "drawn",
+      "name": "Sign in with Apple on the sign-in page",
+      "path": "/sign-in/",
+      "selector": "#apple-sign-in"
     }
   ]
 }

@@ -6,6 +6,7 @@
  * its `safariConsole` log. The session needs `appium:showSafariNetworkLog` and
  * `appium:showSafariConsoleLog`.
  */
+import { APPLE_BUTTON_LOOK, type AppleButtonLook } from '../support/apple-button-look.ts';
 import { SITE_LOOK, type SiteLook } from '../support/site-look.ts';
 import { FIELD_COLOURS, type FieldSample } from '../support/control-contrast.ts';
 import { readFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { PREVIEW_FACTS, PREVIEW_TAGS, type PreviewFacts } from '../support/link-
 import { BRAND_FONTS, HOLDING_FACTS, type HoldingFacts } from '../support/holding-facts.ts';
 import { MENU_LIVE, type MenuLive } from '../support/language-menu.ts';
 import { MARK_PAGE, ROADMAP_DRAWING, ROADMAP_FACTS, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
+import { VENDOR_CONTENT } from '../support/vendor-content.ts';
 
 /** One WebDriver request to Appium, answering the response's `value`. */
 export type WebDriverCall = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
@@ -41,7 +43,7 @@ const TEXT = `const el = document.querySelector(arguments[0]);
 return el ? (el.textContent ?? '').replace(/\\s+/g, ' ').trim() : null;`;
 
 const AXE = `const done = arguments[arguments.length - 1];
-axe.run(document).then((r) => done(r.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))));`;
+axe.run({ exclude: ${JSON.stringify(VENDOR_CONTENT)} }).then((r) => done(r.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))));`;
 
 /**
  * Arms one inert calibration touch and answers the middle of the screen to aim it at. A native touch reaches Safari
@@ -278,6 +280,9 @@ export function safariPage(
     async fieldColours() {
       return (await run(`return (${FIELD_COLOURS})();`)) as FieldSample[];
     },
+    async appleButtonLook() {
+      return (await run(`return (${APPLE_BUTTON_LOOK})();`)) as AppleButtonLook | null;
+    },
     async siteLook() {
       return (await run(`return (${SITE_LOOK})();`)) as SiteLook;
     },
@@ -333,6 +338,33 @@ export function safariPage(
     },
     async type(selector, text) {
       await call('POST', `${at}/element/${await find(selector)}/value`, { text });
+    },
+    // A press that opens a vendor's own window (shyden-labs/ShyTalk#712), as Playwright's `waitForEvent('popup')`:
+    // Safari lists it among WebDriver's window handles; its address is read there, then it is closed and the page's
+    // own window taken back, whether or not the address arrived.
+    async openedWindow(selector, host) {
+      const home = (await call('GET', `${at}/window`)) as string;
+      const before = new Set((await call('GET', `${at}/window/handles`)) as string[]);
+      await this.tap(selector);
+      let opened: string | undefined;
+      for (let waited = 0; opened === undefined; waited += TEXT_LOOK_MS) {
+        if (waited > TEXT_CEILING_MS) throw new Error(`a tap on ${selector} opened no window within ${String(TEXT_CEILING_MS)} ms`);
+        opened = ((await call('GET', `${at}/window/handles`)) as string[]).find((handle) => !before.has(handle));
+        if (opened === undefined) await wait(TEXT_LOOK_MS);
+      }
+      await call('POST', `${at}/window`, { handle: opened });
+      try {
+        let seen = '';
+        for (let waited = 0; waited <= TEXT_CEILING_MS; waited += TEXT_LOOK_MS) {
+          seen = (await call('GET', `${at}/url`)) as string;
+          if (URL.canParse(seen) && new URL(seen).host === host) return seen;
+          await wait(TEXT_LOOK_MS);
+        }
+        throw new Error(`the window ${selector} opened stayed at ${seen}, never reaching ${host}, after ${String(TEXT_CEILING_MS)} ms`);
+      } finally {
+        await call('DELETE', `${at}/window`);
+        await call('POST', `${at}/window`, { handle: home });
+      }
     },
     async waitForText(selector, text) {
       let seen: unknown = null;

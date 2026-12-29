@@ -1,0 +1,46 @@
+---
+import { t, type Locale } from '../i18n/t.ts';
+import { legalPath } from '../legal/legal.ts';
+
+/**
+ * The unticked box that accepts the terms and the privacy policy (shyden-labs/ShyTalk#142), shared by joining with an
+ * emailed code and joining through Google or Apple (#712). Its line is split on the `{terms}` and `{privacy}` slots so
+ * each becomes a link and no translation holds markup; a language may put the slots in either order.
+ */
+interface Props {
+  locale: Locale;
+  /** The checkbox's id; its label points at it. */
+  id: string;
+  /** Whether the browser's own check refuses its form until the box is ticked. */
+  required?: boolean;
+  /** Ids for the two links, where a page names them. */
+  linkIds?: { terms: string; privacy: string };
+}
+const { locale, id, required = false, linkIds } = Astro.props;
+const line = (key: string): string => t(locale, `account.${key}`);
+const LINK_KEYS = { terms: 'termsLink', privacy: 'privacyLink' } as const;
+const parts = line('termsAgree')
+  .split(/(\{terms\}|\{privacy\})/)
+  .filter((part) => part !== '')
+  .map((part) => {
+    const slot = part === '{terms}' ? 'terms' : part === '{privacy}' ? 'privacy' : null;
+    return slot === null ? { text: part } : { text: line(LINK_KEYS[slot]), id: linkIds?.[slot], href: legalPath(locale, slot) };
+  });
+---
+
+<p>
+  <input id={id} name="terms" type="checkbox" required={required} />
+  <label for={id}>
+    {
+      parts.map((part) =>
+        'href' in part ? (
+          <a id={part.id} href={part.href}>
+            {part.text}
+          </a>
+        ) : (
+          part.text
+        ),
+      )
+    }
+  </label>
+</p>

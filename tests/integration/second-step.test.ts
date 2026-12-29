@@ -11,6 +11,7 @@ import { confirmTotp, decryptSecret, setupTotp, signInTotp, totpGoesLive, type T
 import type { MailMessage } from '../../packages/mail/index.ts';
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
+import { providerBody } from '../../apps/web/src/account/provider-sign-in.ts';
 
 /**
  * The second step at sign-in on a real D1 (shyden-labs/ShyTalk#677 AC1, AC2,
@@ -118,13 +119,15 @@ describe('the second step on D1', () => {
     const secret = await liveAuthenticator(userId, email);
     await local.DB.prepare('DELETE FROM session WHERE userId = ?').bind(userId).run();
 
+    // The exact body the website's sign-in page sends (shyden-labs/ShyTalk#712; Review Focus 4): no cookie until the second step.
     const again = await handleSignIn(
-      post('sign-in/google', { terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub: 'g-677' }) }),
+      post('sign-in/google', providerBody('google', await provider.idToken({ email, sub: 'g-677' }), null, LEGAL_VERSION, 'en')),
       env,
       auth,
       'google',
     );
     expect.soft(again.status).toBe(200);
+    expect.soft(again.headers.get('set-cookie')).toBeNull();
     const answer = (await again.json()) as { token?: string; secondStep?: { challenge: string; methods: string[] } };
     expect.soft(answer.token).toBeUndefined();
     expect.soft(answer.secondStep?.methods).toEqual(['totp']);
