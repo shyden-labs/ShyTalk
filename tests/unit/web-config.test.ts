@@ -101,6 +101,8 @@ describe('app sign-in config', () => {
     (name, origin) => {
       expect(environment(name)['vars']).toEqual({
         ENVIRONMENT_NAME: name,
+        // The busy gate's own account (shyden-labs/ShyTalk#736).
+        CF_ACCOUNT_ID: name === 'prod' ? PROD : NON_PROD,
         SITE_ORIGIN: origin,
         GOOGLE_CLIENT_IDS: `${GOOGLE_WEB},${GOOGLE_IOS}`,
         APPLE_AUDIENCES: 'com.shyden.shytalk',
