@@ -59,6 +59,15 @@ function fromStored(stored: StoredReading): Usage {
   };
 }
 
+/** Runs a write the answer does not depend on; a failure is logged by name and never changes the answer. */
+async function besideTheAnswer(what: string, write: () => Promise<unknown>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    console.error(`busy: ${what} failed`, String(error));
+  }
+}
+
 /**
  * Today's usage: the stored reading while it is under `CACHE_MS` old, otherwise a fresh read, stored. When the analytics
  * cannot be read, today's stale reading is used and kept for another `CACHE_MS`, so a failing API is not asked on every
@@ -75,17 +84,21 @@ async function todaysUsage(env: BusyEnv, deps: BusyDeps, now: Date, day: string)
   const usage = await deps.read(env, now);
   if (usage === null) {
     if (stored === null) return null;
-    await env.DB.prepare('UPDATE usage_reading SET read_at = ? WHERE day = ?').bind(now.getTime(), day).run();
+    await besideTheAnswer('storing the reading', () =>
+      env.DB.prepare('UPDATE usage_reading SET read_at = ? WHERE day = ?').bind(now.getTime(), day).run(),
+    );
     return fromStored(stored);
   }
-  await env.DB.prepare(
-    `INSERT INTO usage_reading (day, read_at, workers_requests, d1_rows_read, d1_rows_written, do_requests)
+  await besideTheAnswer('storing the reading', () =>
+    env.DB.prepare(
+      `INSERT INTO usage_reading (day, read_at, workers_requests, d1_rows_read, d1_rows_written, do_requests)
      VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (day) DO UPDATE SET read_at = excluded.read_at, workers_requests = excluded.workers_requests,
        d1_rows_read = excluded.d1_rows_read, d1_rows_written = excluded.d1_rows_written, do_requests = excluded.do_requests`,
-  )
-    .bind(day, now.getTime(), usage.workersRequests, usage.d1RowsRead, usage.d1RowsWritten, usage.doRequests)
-    .run();
+    )
+      .bind(day, now.getTime(), usage.workersRequests, usage.d1RowsRead, usage.d1RowsWritten, usage.doRequests)
+      .run(),
+  );
   return usage;
 }
 
@@ -131,9 +144,19 @@ async function alert(env: BusyEnv, deps: BusyDeps, level: Exclude<BusyLevel, 'ok
 
 /**
  * Whether new sign-ups pause now: at 90% of any one free daily limit. Unknown usage never pauses. The answer does not
- * depend on the alert email's outcome.
+ * depend on the alert email's outcome nor on storing the reading. A failure before the usage is known fails open, logged
+ * by name (shyden-labs/ShyTalk#746).
  */
 export async function signUpsBusy(env: BusyEnv, deps: BusyDeps = DEFAULT_DEPS): Promise<boolean> {
+  try {
+    return await busyNow(env, deps);
+  } catch (error) {
+    console.error('busy: gate failed open', String(error));
+    return false;
+  }
+}
+
+async function busyNow(env: BusyEnv, deps: BusyDeps): Promise<boolean> {
   const now = deps.now();
   const day = utcDay(now);
   const usage = await todaysUsage(env, deps, now, day);
@@ -141,6 +164,6 @@ export async function signUpsBusy(env: BusyEnv, deps: BusyDeps = DEFAULT_DEPS): 
   const limits = limitsFor(env);
   const level = levelOf(usage, limits);
   if (level === 'ok') return false;
-  await alert(env, deps, level, usage, limits, now, day);
+  await besideTheAnswer('alert', () => alert(env, deps, level, usage, limits, now, day));
   return level === 'pause';
 }

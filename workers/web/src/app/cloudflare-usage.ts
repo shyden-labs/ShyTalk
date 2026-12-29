@@ -30,7 +30,7 @@ interface AccountUsage {
 
 interface Answer {
   data?: { viewer?: { accounts?: AccountUsage[] } } | null;
-  errors?: { message: string }[];
+  errors?: { message: string }[] | null;
 }
 
 const sumOf = <T>(groups: T[] | undefined, pick: (group: T) => number): number =>
@@ -67,7 +67,7 @@ export async function readUsage(env: UsageEnv, now: Date, fetcher: typeof fetch 
   if (!CF_ACCOUNT_ID || !CF_ANALYTICS_TOKEN) return null;
   const answer = await ask({ CF_ACCOUNT_ID, CF_ANALYTICS_TOKEN }, now, fetcher);
   if (typeof answer === 'string') return unreadable(answer);
-  if (answer.errors !== undefined && answer.errors.length > 0) {
+  if (answer.errors && answer.errors.length > 0) {
     return unreadable(`GraphQL: ${answer.errors.map((error) => error.message).join('; ')}`);
   }
   const account = answer.data?.viewer?.accounts?.[0];

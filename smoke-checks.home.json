@@ -1,0 +1,7 @@
+{
+  "ceilingSeconds": 60,
+  "checks": [
+    { "kind": "page", "name": "home page in English", "path": "/", "marker": "<h1>Learn languages and cultures by talking" },
+    { "kind": "page", "name": "home page in Indonesian", "path": "/id/", "marker": "<h1>Belajar bahasa dan budaya dengan bercakap-cakap" }
+  ]
+}
