@@ -63,7 +63,7 @@ describe('check-release-secrets', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const secrets = Object.fromEntries((list['production'] ?? []).map((name) => [name, 'set']));
     expect(await main([], { RELEASE_ENVIRONMENT: 'production', ...secrets })).toBe(0);
-    expect(write).toHaveBeenCalledWith('check-release-secrets: production holds all 13 secrets this release reads\n');
+    expect(write).toHaveBeenCalledWith('check-release-secrets: production holds all 15 secrets this release reads\n');
     write.mockRestore();
   });
 

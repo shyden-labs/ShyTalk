@@ -146,10 +146,16 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
 
 /** A first sign-in makes a member only with the current terms (shyden-labs/ShyTalk#142): sent unless `extra` says otherwise. */
 const ACCEPTS = { terms: LEGAL_VERSION };
-const google = async (w: World, token: string, extra: Record<string, unknown> = ACCEPTS): Promise<Response> =>
-  handleSignIn(post('sign-in/google', { idToken: token, ...extra }), w.env, w.auth, 'google');
+/** The busy gate stood in (shyden-labs/ShyTalk#428): not busy unless a test says otherwise. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+const google = async (
+  w: World,
+  token: string,
+  extra: Record<string, unknown> = ACCEPTS,
+  busy: () => Promise<boolean> = NOT_BUSY,
+): Promise<Response> => handleSignIn(post('sign-in/google', { idToken: token, ...extra }), w.env, w.auth, 'google', busy);
 const apple = async (w: World, token: string, nonce?: string): Promise<Response> =>
-  handleSignIn(post('sign-in/apple', { idToken: token, nonce, ...ACCEPTS }), w.env, w.auth, 'apple');
+  handleSignIn(post('sign-in/apple', { idToken: token, nonce, ...ACCEPTS }), w.env, w.auth, 'apple', NOT_BUSY);
 /** The statements that kept a terms acceptance. */
 const acceptances = (w: World): Bound[] => w.audits.filter(({ sql }) => sql.startsWith('INSERT INTO terms_acceptance'));
 
@@ -328,13 +334,13 @@ describe('POST /api/app/sign-in/google', () => {
     ['a JSON array', [1]],
     ['JSON null', 'null'],
   ] as const)('%s answers 400 bad_request', async (_name, body) => {
-    const response = await handleSignIn(post('sign-in/google', body), w.env, w.auth, 'google');
+    const response = await handleSignIn(post('sign-in/google', body), w.env, w.auth, 'google', NOT_BUSY);
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: 'bad_request' });
   });
 
   it('answers 405 to anything but POST', async () => {
-    const response = await handleSignIn(new Request('https://site.example.test/api/app/sign-in/google'), w.env, w.auth, 'google');
+    const response = await handleSignIn(new Request('https://site.example.test/api/app/sign-in/google'), w.env, w.auth, 'google', NOT_BUSY);
     expect(response.status).toBe(405);
     expect(response.headers.get('allow')).toBe('POST');
   });
@@ -354,9 +360,10 @@ describe('POST /api/app/sign-in/google', () => {
       w.env,
       w.auth,
       'google',
+      NOT_BUSY,
     );
     const bare = new Request('https://site.example.test/api/app/sign-in/google', { method: 'POST', body: '{}' });
-    await handleSignIn(bare, w.env, w.auth, 'google');
+    await handleSignIn(bare, w.env, w.auth, 'google', NOT_BUSY);
     expect(w.limited).toEqual(['198.51.100.9', 'unknown']);
   });
 
@@ -475,6 +482,46 @@ describe('a first Google or Apple sign-in accepts the terms', () => {
     expect((await google(w, await idToken(), {})).status).toBe(200);
   });
 
+  it('with the current terms while ShyTalk is busy answers 503 busy with Retry-After, making no member (#428)', async () => {
+    let asked = 0;
+    const busy = () => {
+      asked += 1;
+      return Promise.resolve(true);
+    };
+    const response = await google(w, await idToken(), ACCEPTS, busy);
+    expect(response.status).toBe(503);
+    const retry = Number(response.headers.get('retry-after'));
+    expect(Number.isInteger(retry) && retry >= 1 && retry <= 86_400).toBe(true);
+    expect(await response.json()).toEqual({ error: 'busy' });
+    expect(rows(w, 'user')).toHaveLength(0);
+    expect(acceptances(w)).toHaveLength(0);
+    expect(asked).toBe(1);
+  });
+
+  it('lets a member in while ShyTalk is busy, with terms or without, asking the gate only with terms (#428)', async () => {
+    await google(w, await idToken());
+    let asked = 0;
+    const busy = () => {
+      asked += 1;
+      return Promise.resolve(true);
+    };
+    expect((await google(w, await idToken(), {}, busy)).status).toBe(200);
+    expect(asked).toBe(0);
+    expect((await google(w, await idToken(), ACCEPTS, busy)).status).toBe(200);
+    expect(asked).toBe(1);
+  });
+
+  it('does not ask the gate while sign-ups are closed (#428)', async () => {
+    w.env.SIGNUPS_OPEN = 'false';
+    let asked = 0;
+    const busy = () => {
+      asked += 1;
+      return Promise.resolve(true);
+    };
+    expect((await google(w, await idToken(), ACCEPTS, busy)).status).toBe(403);
+    expect(asked).toBe(0);
+  });
+
   it('removes the new member and its session when the acceptance cannot be kept, answering 500', async () => {
     w.setAuditFailsOn(['terms.accept']);
     const response = await google(w, await idToken());
@@ -512,7 +559,13 @@ describe('POST /api/app/sign-in/apple', () => {
 
   it('a missing or non-string nonce answers 400', async () => {
     expect((await apple(w, await appleToken('n-1'))).status).toBe(400);
-    const numeric = await handleSignIn(post('sign-in/apple', { idToken: await appleToken('n-1'), nonce: 5 }), w.env, w.auth, 'apple');
+    const numeric = await handleSignIn(
+      post('sign-in/apple', { idToken: await appleToken('n-1'), nonce: 5 }),
+      w.env,
+      w.auth,
+      'apple',
+      NOT_BUSY,
+    );
     expect(numeric.status).toBe(400);
   });
 
@@ -752,14 +805,16 @@ describe('getAuth and Better Auth failures', () => {
   it('an error that is not a refusal is not hidden as one: it propagates', async () => {
     const w = world();
     const broken = stubbed(() => Promise.reject(new Error('D1 is down')));
-    await expect(handleSignIn(post('sign-in/google', { idToken: 'x' }), w.env, broken, 'google')).rejects.toThrow('D1 is down');
+    await expect(handleSignIn(post('sign-in/google', { idToken: 'x' }), w.env, broken, 'google', NOT_BUSY)).rejects.toThrow('D1 is down');
     expect(w.audits).toHaveLength(0);
   });
 
   it('a sign-in answer without a session token fails rather than answering one', async () => {
     const w = world();
     const redirecting = stubbed(() => Promise.resolve({ redirect: true, url: 'https://accounts.google.com/' }));
-    await expect(handleSignIn(post('sign-in/google', { idToken: 'x' }), w.env, redirecting, 'google')).rejects.toThrow('without a session');
+    await expect(handleSignIn(post('sign-in/google', { idToken: 'x' }), w.env, redirecting, 'google', NOT_BUSY)).rejects.toThrow(
+      'without a session',
+    );
     expect(w.audits).toHaveLength(0);
   });
 });

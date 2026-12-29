@@ -14,7 +14,7 @@
  * row share one D1 batch, so a chain with no outcome always means the person
  * is still signed in.
  */
-import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
+import { busyAnswer, SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
 import { termsStatements } from './terms.ts';
 import { LOCALES, type Locale } from '../../../../apps/web/src/i18n/t.ts';
 import { LEGAL_VERSION } from '../../../../apps/web/src/legal/legal.ts';
@@ -102,7 +102,17 @@ const isSignUpRefused = (error: APIError): boolean =>
 const configured = (env: AuthEnv, provider: Provider): boolean =>
   listOf(provider === 'google' ? env.GOOGLE_CLIENT_IDS : env.APPLE_AUDIENCES).length > 0;
 
-export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTalkAuth, provider: Provider): Promise<Response> {
+/**
+ * `busy` is the busy gate (shyden-labs/ShyTalk#428), asked only when the request could make a member: while it says busy,
+ * no member is made, but an existing member still signs in.
+ */
+export async function handleSignIn(
+  request: Request,
+  env: SignInEnv,
+  auth: ShyTalkAuth,
+  provider: Provider,
+  busy: () => Promise<boolean>,
+): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed();
   // A Google or Apple token cannot be guessed, so the try counts against the address alone.
   if (!(await signInAllowed(env, request, null))) return json(429, { error: 'slow_down' });
@@ -112,9 +122,26 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
   if (given === 'terms_changed') return json(409, { error: 'terms_changed' });
 
   // A member is made only by a request naming the current terms while sign-ups are open (shyden-labs/ShyTalk#142, #314).
-  const requestSignUp = given.terms !== null && signUpsOpen(env);
+  // While ShyTalk is busy no member is made (shyden-labs/ShyTalk#428); an existing member still signs in.
+  const paused = given.terms !== null && signUpsOpen(env) && (await busy());
+  const requestSignUp = given.terms !== null && signUpsOpen(env) && !paused;
   const started = Date.now();
-  let signedIn: { token: string; user: { id: string; email: string; createdAt: Date | string } };
+  const signedIn = await signInSocial(auth, provider, given, requestSignUp, paused);
+  if (signedIn instanceof Response) return signedIn;
+  const signUp = given.terms !== null && requestSignUp ? { terms: given.terms, locale: given.locale, started } : null;
+  return finishSignIn(env, auth, provider, signedIn, signUp);
+}
+
+type SignedIn = { token: string; user: { id: string; email: string; createdAt: Date | string } };
+
+/** Asks Better Auth to sign the member in; a refusal comes back as the answer to send. */
+async function signInSocial(
+  auth: ShyTalkAuth,
+  provider: Provider,
+  given: Credentials,
+  requestSignUp: boolean,
+  paused: boolean,
+): Promise<SignedIn | Response> {
   try {
     const answer = await auth.api.signInSocial({
       body: {
@@ -124,25 +151,40 @@ export async function handleSignIn(request: Request, env: SignInEnv, auth: ShyTa
       },
     });
     if (!('token' in answer)) throw new Error('Better Auth answered an ID-token sign-in without a session');
-    signedIn = answer;
+    return answer;
   } catch (error) {
-    if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
-    if (error instanceof APIError && isSignUpRefused(error)) {
-      // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
-      return given.terms === null ? json(401, { error: 'no_account' }) : json(403, SIGN_UPS_CLOSED);
-    }
-    if (error instanceof APIError) return json(401, { error: 'sign_in_refused' });
-    throw error;
+    return refusalOf(error, given, paused);
   }
+}
 
-  // A member holding a second step gets a challenge, and the session Better Auth made goes first (shyden-labs/ShyTalk#677).
-  // Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
+/** The answer to send for Better Auth's refusal of a sign-in; anything that is not a refusal is thrown on. */
+function refusalOf(error: unknown, given: Credentials, paused: boolean): Response {
+  if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
+  if (!(error instanceof APIError)) throw error;
+  if (!isSignUpRefused(error)) return json(401, { error: 'sign_in_refused' });
+  // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
+  if (given.terms === null) return json(401, { error: 'no_account' });
+  return paused ? busyAnswer(new Date()) : json(403, SIGN_UPS_CLOSED);
+}
+
+/**
+ * After Better Auth signed the member in: keeps the terms a new member accepted (`signUp`, when the request could make
+ * one), then a member holding a second step gets a challenge, and the session Better Auth made goes first
+ * (shyden-labs/ShyTalk#677). Whatever fails here, that session is deleted: none survives a refused or broken sign-in.
+ */
+async function finishSignIn(
+  env: SignInEnv,
+  auth: ShyTalkAuth,
+  provider: Provider,
+  signedIn: SignedIn,
+  signUp: { terms: string; locale: Locale; started: number } | null,
+): Promise<Response> {
   const context = await auth.$context;
   const actor = `user:${signedIn.user.id}`;
   // A member this call made keeps the terms they accepted; if that cannot be written, the member and session go.
-  if (given.terms !== null && requestSignUp && new Date(signedIn.user.createdAt).getTime() >= started) {
+  if (signUp !== null && new Date(signedIn.user.createdAt).getTime() >= signUp.started) {
     try {
-      await env.DB.batch(termsStatements(env, signedIn.user.id, { version: given.terms, locale: given.locale, at: started }));
+      await env.DB.batch(termsStatements(env, signedIn.user.id, { version: signUp.terms, locale: signUp.locale, at: signUp.started }));
     } catch {
       await context.internalAdapter.deleteSession(signedIn.token);
       await context.internalAdapter.deleteUser(signedIn.user.id);

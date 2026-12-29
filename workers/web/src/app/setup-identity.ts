@@ -6,7 +6,7 @@
  * id is made once and kept on the token, so a passkey and an authenticator
  * started from one token name one member.
  */
-import { SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
+import { busyAnswer, SIGN_UPS_CLOSED, signUpsOpen, type SignUpsEnv } from './signups.ts';
 import type { AuditDatabase } from '../audit.ts';
 import { json } from '../http.ts';
 import { tokenHash } from './email-code.ts';
@@ -39,6 +39,8 @@ export interface SetupDeps {
   now: () => number;
   /** A new member id; Better Auth's own ids are random strings too. */
   newId: () => string;
+  /** The busy gate (shyden-labs/ShyTalk#428): whether new sign-ups pause now. */
+  busy: () => Promise<boolean>;
 }
 
 /** A sign-up token holds its confirmed address (and its member id once claimed); a recovery token, its member (#133). */
@@ -102,6 +104,8 @@ export async function setupIdentityByHash(env: SetupEnv, hash: string, deps: Set
     const terms: TermsAccepted = { version, locale: locale as Locale, at };
     // A sign-up token from before the switch was turned off finishes nothing (shyden-labs/ShyTalk#314).
     if (!signUpsOpen(env)) return json(403, SIGN_UPS_CLOSED);
+    // Nor is one finished while ShyTalk is busy (shyden-labs/ShyTalk#428).
+    if (await deps.busy()) return busyAnswer(new Date(now));
     const [existing] = await DB.batch([DB.prepare(USER_SQL).bind(row.email)]);
     if (firstRow(existing) !== undefined) return json(409, { error: 'account_exists' });
     if (row.user_id !== null) return { kind: 'sign-up', userId: row.user_id, email: row.email, tokenHash: hash, terms };

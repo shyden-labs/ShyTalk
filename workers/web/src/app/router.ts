@@ -23,7 +23,8 @@ import type { PreparedPasskeys } from './passkey-hooks.ts';
 import { handleMethods, METHODS_ROUTES } from './methods.ts';
 import { renewSessionCookie } from './renew-session-cookie.ts';
 import {
-  SETUP_DEPS,
+  busyGate,
+  setupDeps,
   codeVerifier,
   emailSignIn,
   passkeyHooksFor,
@@ -93,6 +94,8 @@ export function readyForSignIn(env: WebEnv): ReadyEnv | null {
   if (SIGN_IN_LIMIT === undefined || SIGN_IN_ADDRESS_LIMIT === undefined || CODE_MAIL_LIMIT === undefined) return null;
   if (DB === undefined || !isD1(DB)) return null;
   return {
+    // The busy gate's analytics, limits and alert mail settings ride along (shyden-labs/ShyTalk#428).
+    ...env,
     ENVIRONMENT_NAME,
     DB,
     SITE_ORIGIN,
@@ -122,7 +125,7 @@ const withSignIn =
 function emailRoute(handler: typeof handleEmailStart | typeof handleEmailVerify): Route {
   return withSignIn((request, ready, env) => {
     const emailEnv = { ...env, ...ready };
-    return handler(request, emailEnv, emailDeps(emailEnv, emailSignIn(ready, authFor(ready))));
+    return handler(request, emailEnv, emailDeps(emailEnv, emailSignIn(ready, authFor(ready)), busyGate(ready)));
   });
 }
 
@@ -149,7 +152,7 @@ const EXACT = new Map<string, Route>([
   [LIVE_ANNOUNCE, (request, env) => liveAnnounce(request, env)],
   [EMAIL_START, emailRoute(handleEmailStart)],
   [EMAIL_VERIFY, emailRoute(handleEmailVerify)],
-  [SIGN_UP_FINISH, withSignIn((request, ready) => handleSignUpFinish(request, ready, authFor(ready), SETUP_DEPS))],
+  [SIGN_UP_FINISH, withSignIn((request, ready) => handleSignUpFinish(request, ready, authFor(ready), setupDeps(ready)))],
   [RECOVERY, withSignIn((request, ready) => handleRecoveryPending(request, ready, sessionReader(authFor(ready))))],
   [RECOVERY_CANCEL, withSignIn((request, ready) => handleRecoveryCancel(request, ready, sessionReader(authFor(ready))))],
   [TOTP_SETUP, (request, env) => totpSetupRoute(request, env, true)],
@@ -177,7 +180,7 @@ export const handleStaff = withSignIn((request, ready, env) =>
   handleStaffApi(request, {
     sessionOf: sessionReader(authFor(ready)),
     staff: env,
-    floors: d1StaffFloorStore(ready),
+    floors: d1StaffFloorStore<unknown>(ready),
     now: Date.now,
   }),
 );
@@ -216,7 +219,8 @@ function routeAppApi(request: Request, env: WebEnv): Promise<Response> {
   const codeKind = CODE_SIGN_IN[pathname];
   if (codeKind !== undefined) return codeSignIn(request, env, codeKind);
   const provider = SIGN_IN[pathname];
-  if (provider !== undefined) return withSignIn((req, ready) => handleSignIn(req, ready, authFor(ready), provider))(request, env);
+  if (provider !== undefined)
+    return withSignIn((req, ready) => handleSignIn(req, ready, authFor(ready), provider, busyGate(ready)))(request, env);
   return Promise.resolve(json(404, { error: 'not_found' }));
 }
 

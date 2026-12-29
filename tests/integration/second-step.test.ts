@@ -12,6 +12,9 @@ import type { MailMessage } from '../../packages/mail/index.ts';
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * The second step at sign-in on a real D1 (shyden-labs/ShyTalk#677 AC1, AC2,
  * AC3, AC7): a member holding an authenticator gets a challenge, never a
@@ -36,6 +39,7 @@ const settings = {
 } as const;
 
 const deps = {
+  busy: NOT_BUSY,
   pause: () => Promise.resolve(),
   send: (message: MailMessage) => {
     mails.push(message);
@@ -113,6 +117,7 @@ describe('the second step on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     const { userId } = (await first.json()) as { userId: string };
     const secret = await liveAuthenticator(userId, email);
@@ -123,6 +128,7 @@ describe('the second step on D1', () => {
       env,
       auth,
       'google',
+      NOT_BUSY,
     );
     expect.soft(again.status).toBe(200);
     const answer = (await again.json()) as { token?: string; secondStep?: { challenge: string; methods: string[] } };

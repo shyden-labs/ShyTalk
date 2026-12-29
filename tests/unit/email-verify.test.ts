@@ -12,6 +12,9 @@ import {
 } from '../../workers/web/src/app/email-code.ts';
 import { handleEmailVerify, type EmailDeps, type EmailEnv } from '../../workers/web/src/app/email-routes.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * `POST /api/app/email/verify` (plan 6 Task 3, shyden-labs/ShyTalk#133). D1,
  * the sender, the clock and the tokens are stood in; the SQL on a real D1 is
@@ -90,6 +93,7 @@ function setting(rows: Rows) {
   const tokens = ['token-one', 'token-two'];
   const signedIn: { id: string; email: string }[] = [];
   const deps: EmailDeps = {
+    busy: NOT_BUSY,
     now: () => NOW,
     send: (message) => {
       mails.push(message);

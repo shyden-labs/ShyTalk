@@ -105,6 +105,7 @@
     "failed": "出现问题。请稍后再试。",
     "signUpConfirmed": "您的电子邮件地址已确认。",
     "signUpsClosed": "目前暂停新用户注册。如果您已有账号，仍然可以登录。",
+    "busy": "ShyTalk 目前繁忙，请稍后再试。如果您已有账号，仍然可以登录。",
     "recoveryStarted": "恢复已经开始。从 {completesAt} 起，可以在此设备上添加新的登录方式。",
     "cancelTitle": "取消恢复",
     "cancelIntro": "按下按钮即可取消您的 ShyTalk 账户恢复。",

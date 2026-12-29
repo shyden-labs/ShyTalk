@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { createOTP } from '@better-auth/utils/otp';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { encryptSecret } from '../../workers/web/src/app/totp.ts';
 import {
-  SETUP_DEPS,
+  busyGate,
+  setupDeps,
   codeVerifier,
   accountLimit,
   ipLimit,
@@ -16,6 +17,15 @@ import {
   type ReadyEnv,
   emailSignIn,
 } from '../../workers/web/src/app/wiring.ts';
+
+// The busy gate (shyden-labs/ShyTalk#428) reads Cloudflare's analytics, so here it answers busy and records its env.
+const gate = vi.hoisted(() => ({ envs: [] as unknown[] }));
+vi.mock('../../workers/web/src/app/busy-gate.ts', () => ({
+  signUpsBusy: (env: unknown) => {
+    gate.envs.push(env);
+    return Promise.resolve(true);
+  },
+}));
 
 /**
  * How the router joins the real pieces (plan 7, shyden-labs/ShyTalk#134):
@@ -86,11 +96,15 @@ async function signedIn(w: ReturnType<typeof world>): Promise<Request> {
   return bare({ authorization: `Bearer ${session.token}` });
 }
 
-describe('SETUP_DEPS, sessionReader and ipLimit', () => {
-  it("are the real clock and member ids, Better Auth's session, and the IP limit (keyed 'unknown' without an address)", async () => {
-    expect(SETUP_DEPS.now).toBe(Date.now);
-    expect(SETUP_DEPS.newId()).toMatch(/^[0-9a-f-]{36}$/);
+describe('setupDeps, sessionReader and ipLimit', () => {
+  it("are the real clock, member ids and busy gate, Better Auth's session, and the IP limit (keyed 'unknown' without an address)", async () => {
     const w = world();
+    const deps = setupDeps(w.ready);
+    expect(deps.now).toBe(Date.now);
+    expect(deps.newId()).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await deps.busy()).toBe(true);
+    expect(await busyGate(w.ready)()).toBe(true);
+    expect(gate.envs).toEqual([w.ready, w.ready]);
     expect((await sessionReader(w.auth)(await signedIn(w)))?.userId).toBe('u-1');
     expect(await ipLimit(bare({ 'cf-connecting-ip': '203.0.113.7' }), w.ready)()).toBe(true);
     expect(await ipLimit(bare(), w.ready)()).toBe(true);

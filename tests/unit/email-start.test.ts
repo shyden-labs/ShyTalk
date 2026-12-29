@@ -12,6 +12,9 @@ import {
   type EmailEnv,
 } from '../../workers/web/src/app/email-routes.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * `POST /api/app/email/start` (plan 6 Task 2, shyden-labs/ShyTalk#133). D1,
  * the sender, the clock, the pause and the code are stood in; what the SQL
@@ -67,6 +70,7 @@ function setting(answers: Answers = {}, sent: MailResult = { ok: true, messageId
   } as unknown as EmailEnv;
   let clock = NOW;
   const deps: EmailDeps = {
+    busy: NOT_BUSY,
     now: () => clock,
     pause: (ms) => {
       pauses.push(ms);
@@ -433,8 +437,9 @@ describe('emailDeps: what the routes use in production', () => {
   it("is the real clock, the closed-testing form's pause, a fresh code and token, and the sender, which answers a failure when mail is not set up", async () => {
     const { env, batches } = setting();
     const signIn = () => Promise.resolve(new Response(null));
-    const deps = emailDeps(env, signIn);
+    const deps = emailDeps(env, signIn, NOT_BUSY);
     expect(deps.signIn).toBe(signIn);
+    expect(deps.busy).toBe(NOT_BUSY);
     expect(deps.now).toBe(Date.now);
     expect(deps.pause).toBe(pause);
     expect(deps.code()).toMatch(/^\d{6}$/);
