@@ -15,7 +15,7 @@ let env: BusyEnv;
 
 beforeAll(async () => {
   ({ env: local, dispose } = await localDev());
-  env = { ...local, OPERATOR_ALERT_EMAIL: 'operator@example.test' };
+  env = { ...local, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
 });
 
 afterEach(async () => {
