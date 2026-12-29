@@ -103,6 +103,7 @@ CREATE TABLE busy_alert (day TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN 
 **Files:**
 - Modify: `workers/web/src/app/signups.ts`, `sign-in.ts:116-134`, `setup-identity.ts:104`, `email-routes.ts:177`; `apps/web/src/account/provider-sign-in.ts:63-71`, `apps/web/src/account/answers.ts:54-57`; `apps/web/src/i18n/{en,id,th,vi,zh}.json`; `SignIn.astro`, `EmailCode.astro`
 - Test: `tests/unit/signups-switch.test.ts`, `app-sign-in.test.ts`, `provider-sign-in.test.ts`, `app-router.test.ts`
+- Order (plan review 29 Dec): `provider-sign-in.ts`, its test and `SignIn.astro`'s provider buttons exist only on #712's branch (PR #730, not merged). If #712 has not merged when this task starts, this PR maps `busy` on the email pages only (`answers.ts` `startMessage`: 503 to `busy`, `EmailCode.astro`) and the API answers busy on every path; a comment on #712 names the one mapping its branch adds (503 `busy` to line `busy`), and whichever PR merges second carries it.
 
 **Interfaces:**
 - Consumes: `signUpsBusy` (Task 3).
@@ -119,7 +120,7 @@ CREATE TABLE busy_alert (day TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN 
 **Files:**
 - Test: `tests/unit/no-scheduled-workflows.test.ts`
 
-- [ ] **Step 1:** Test: the workflows whose comment-stripped text (`withoutYamlComments`) has `^\s*schedule:` are exactly `['door-count-trigger.yml']`; and `workers/web/wrangler.json` has no `triggers.crons`. Watch it fail once by adding a scratch `schedule:` to a copy in the test's fixture list, then remove it.
+- [ ] **Step 1:** Test: the workflows whose comment-stripped text (`withoutYamlComments`) has `^\s*schedule:` are exactly `['door-count-trigger.yml']`; and the web Worker's config has no cron trigger (`workers/web/wrangler.json` `triggers.crons` today; `cloudflare.config.ts` once #652 moves ShyTalk to `cf`, so the test reads whichever file exists and fails when neither does). Watch it fail once by adding a scratch `schedule:` to a copy in the test's fixture list, then remove it.
 - [ ] **Step 2:** Commit `test: no scheduled job or cron trigger is added (Refs #428)`.
 
 ### Task 6: Environments and DEV proof (AC2)
@@ -127,7 +128,7 @@ CREATE TABLE busy_alert (day TEXT NOT NULL, level TEXT NOT NULL CHECK (level IN 
 Shyden's step first (parked when reached): one Cloudflare API token per account (PROD; TEST+DEV), permission Account > Account Analytics > Read only, saved as secret `CF_ANALYTICS_TOKEN` in GitHub environments `dev`, `test`, `prod`; `OPERATOR_ALERT_EMAIL` secret in each; `CF_ACCOUNT_ID` var in each.
 
 **Files:**
-- Modify: `.github/workflows/deploy-dev.yml`, `deploy-test.yml`, `deploy-prod.yml` (each: pass the two secrets, put them with `wrangler secret put` as STAFF_ADMINS is, `--var CF_ACCOUNT_ID` and `--var BUSY_LIMITS_SCALE` when set; fail naming a missing one); `workers/web/src/web.ts` (Env fields)
+- Modify: `.github/workflows/deploy-dev.yml`, `deploy-test.yml`, `deploy-prod.yml` (each: pass the two secrets, put them the same way STAFF_ADMINS is put (`wrangler secret put` while #652 is open; its `cf` form once #652 lands, never new Wrangler use beyond the existing step), `--var CF_ACCOUNT_ID` and `--var BUSY_LIMITS_SCALE` when set; fail naming a missing one); `workers/web/src/web.ts` (Env fields)
 - Test: `tests/unit/deploy-prod-workflow.test.ts`, `deploy-test-workflow.test.ts`, a deploy-dev equivalent
 
 - [ ] **Step 1:** Workflow tests red, then the wiring.
