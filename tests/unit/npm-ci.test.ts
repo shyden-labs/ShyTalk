@@ -143,10 +143,10 @@ describe('every workflow installs through the script', () => {
     ['npm i', '      - run: npm i --no-audit\n'],
     ['a multi-line run', '      - run: |\n          npm ci\n'],
   ])('refuses %s', (_, text) => {
-    expect(plainInstalls('ci.yml', text)).toHaveLength(1);
+    expect(plainInstalls('w.yml', text)).toHaveLength(1);
   });
 
   it('allows the script and a comment naming npm ci', () => {
-    expect(plainInstalls('ci.yml', `      # was npm ci\n      - run: ${INSTALL}\n`)).toEqual([]);
+    expect(plainInstalls('w.yml', `      # was npm ci\n      - run: ${INSTALL}\n`)).toEqual([]);
   });
 });

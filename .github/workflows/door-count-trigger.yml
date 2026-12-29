@@ -1,5 +1,5 @@
 # Starts the daily door count (decision 197; shyden-labs/ShyTalk#31).
-# Schedules run on the default branch, `develop`, but the count's credential
+# Schedules run on the default branch, whichever it is, but the count's credential
 # lives in `prod-cron`, which allows `main` alone (the global prod-cron rule).
 # So this only dispatches door-count.yml on `main`, and holds no credential
 # but its own token, allowed only to start workflows.

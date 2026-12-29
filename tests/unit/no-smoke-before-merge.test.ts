@@ -31,7 +31,7 @@ function filesUnder(dir: string): string[] {
 
 describe('nothing before a merge is called a smoke', () => {
   it('reads the workflows a pull request runs', () => {
-    expect(preMerge.map(({ file }) => file)).toContain('ci.yml');
+    expect(preMerge.map(({ file }) => file)).toEqual(['pull-request.yml', 'web-e2e.yml']);
   });
 
   it.each(preMerge.map(({ file, text }) => [file, text]))('%s names no smoke outside its comments', (file, text) => {

@@ -6,9 +6,8 @@
 # path, exceptions and error-level console lines (a caught error, #204 AC3,
 # Shyden 2026-11-16) are printed, never a header, query, body or other
 # console line, with every email address (plain, %40 or %2540), long token-like
-# string and 6-digit-or-longer number blanked. Third-party actions are
-# pinned to full SHAs with a `# vX.Y.Z` comment,
-# as in ci.yml.
+# string and 6-digit-or-longer number blanked. Each action is named by its exact
+# version; actions.lock holds the commit behind it.
 name: dev-tail
 on:
   workflow_dispatch:
@@ -28,14 +27,16 @@ jobs:
     timeout-minutes: 40
     environment: dev
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143), as in ci.yml.
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # The exact Node, from the one file Dependabot bumps (shyden-labs/repo-template#143).
       - id: node
         run: |
-          version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' .github/node/Dockerfile)
+          version=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)$/\1/p' docker/node/Dockerfile)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ steps.node.outputs.version }}
       - run: node scripts/npm-ci.ts

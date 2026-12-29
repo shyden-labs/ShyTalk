@@ -1,11 +1,12 @@
 {
-  "required": [
-    "build-and-test",
-    "coverage",
-    "integration",
-    "web-e2e",
+  "required": ["web-e2e", "smoke-dev / smoke"],
+  "pullRequest": [
+    "checks / verify",
+    "checks / integration",
+    "checks / dependency-review",
+    "checks / pr-title",
     "sonarcloud / sonarcloud",
     "SonarCloud Code Analysis",
-    "smoke-dev / smoke"
+    "workflow-lint / workflow-lint"
   ]
 }

@@ -20,16 +20,6 @@ export function tokenGated(file: string, text: string): string[] {
   return lines(text).flatMap((l, i) => (/\bif:.*SONAR_TOKEN/.test(l) ? [`${file}:${i + 1} gates a step on the token: ${l.trim()}`] : []));
 }
 
-/** A scan with no step after it that reads the verdict. */
-export function scanWithoutVerdict(file: string, text: string): string[] {
-  const all = lines(text);
-  const scan = all.findIndex((l) => l.includes('SonarSource/sonarqube-scan-action@'));
-  if (scan === -1) return [];
-  return all.slice(scan + 1).some((l) => l.includes('scripts/sonar-verdict.ts'))
-    ? []
-    : [`${file} scans, but no step after it runs scripts/sonar-verdict.ts`];
-}
-
 /** Each job of a workflow, by id, as its own text (comments dropped). */
 export const jobsOf = (text: string): Record<string, string> => {
   const body = withoutYamlComments(text).split(/^jobs:\n/m)[1] ?? '';

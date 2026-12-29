@@ -1,22 +1,21 @@
 /**
  * After the production deploy (issue shyden-labs/repo-template#235; Shyden 2026-11-29, global
- * CLAUDE.md "One release process, every project"): `main` holds only what is live, so it moves to
- * the deployed tag by fast-forward, with a plain push (never force), and the tag's release is
- * marked latest with the change logs since the last live release (scripts/changelog.ts live).
+ * CLAUDE.md "One release process, every project"): the tag's release is marked latest with the
+ * change logs since the last live release (scripts/changelog.ts live). Every merge lands on `main`
+ * (shyden-labs/ShyTalk#638), so `main` is usually ahead of the release going live and is never
+ * moved here; a tag `main` does not hold is refused, changing nothing.
  *
- * A rollback deploys an older good tag (Shyden's ruling on shyden-labs/repo-template#235):
- * `main` never moves back. The older release is marked latest, as it is what runs, and an issue
- * says a rollback is in effect until a fixed tag ships. A tag that has diverged from `main` is
- * refused, changing nothing. With REHEARSAL=true it reads everything and prints each command it
- * would run, running none.
+ * A rollback deploys an older good tag (Shyden's ruling on shyden-labs/repo-template#235): the older
+ * release is marked latest, as it is what runs, and an issue says a rollback is in effect until a
+ * fixed tag ships. With REHEARSAL=true it reads everything and prints each command it would run,
+ * running none.
  *
  *   node scripts/promote.ts <tag> <live notes file>
  *
- * Run by `.github/workflows/deploy-prod.yml` as its last step, with the project's App token, as
- * main takes a fast-forward from the App alone.
+ * Run by `.github/workflows/deploy-prod.yml` as its last step, with the project's App token.
  */
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { isReleaseTag } from './changelog.ts';
+import { compareVersions, isReleaseTag, latestLiveTag } from './changelog.ts';
 import { runIfEntry } from './cli.ts';
 import { commandPath } from './command-path.ts';
 
@@ -24,23 +23,10 @@ export interface Deps {
   git(args: string[]): string;
   /** Whether `older` is an ancestor of (or is) `newer`. */
   isAncestor(older: string, newer: string): boolean;
-  run(tool: 'git' | 'gh', args: string[]): void;
+  /** The release GitHub marks latest, the one live until this deploy, or none before the first. */
+  latestLive(): string | undefined;
+  run(tool: 'gh', args: string[]): void;
   log(line: string): void;
-}
-
-export interface Facts {
-  tag: string;
-  main: string;
-  mainBehindTag: boolean;
-  tagBehindMain: boolean;
-}
-
-export type Decision = 'current' | 'fast-forward' | 'rollback' | 'diverged';
-
-export function decide(facts: Facts): Decision {
-  if (facts.tag === facts.main) return 'current';
-  if (facts.mainBehindTag) return 'fast-forward';
-  return facts.tagBehindMain ? 'rollback' : 'diverged';
 }
 
 const USAGE = 'node scripts/promote.ts <tag> <live notes file>';
@@ -57,42 +43,29 @@ export function main(args: string[], env: Record<string, string | undefined> = p
     return 1;
   }
   const sha = deps.git(['rev-parse', `refs/tags/${tag}^{commit}`]).trim();
-  const mainSha = deps.git(['rev-parse', 'origin/main']).trim();
-  const decision = decide({
-    tag: sha,
-    main: mainSha,
-    mainBehindTag: deps.isAncestor(mainSha, sha),
-    tagBehindMain: deps.isAncestor(sha, mainSha),
-  });
-  const [short, mainShort] = [sha.slice(0, 7), mainSha.slice(0, 7)];
-  if (decision === 'diverged') {
-    deps.log(
-      `::error title=main cannot fast-forward::${tag} (${short}) and main (${mainShort}) have diverged: main only ever fast-forwards to a released tag`,
-    );
+  const short = sha.slice(0, 7);
+  if (!deps.isAncestor(sha, 'origin/main')) {
+    deps.log(`::error title=Not from main::${tag} is on ${short}, which main does not hold`);
     return 1;
   }
-  const act = (tool: 'git' | 'gh', toolArgs: string[]) => {
-    if (env.REHEARSAL === 'true') deps.log(`Rehearsal, so not run: ${tool} ${toolArgs.join(' ')}`);
-    else deps.run(tool, toolArgs);
+  const act = (toolArgs: string[]) => {
+    if (env.REHEARSAL === 'true') deps.log(`Rehearsal, so not run: gh ${toolArgs.join(' ')}`);
+    else deps.run('gh', toolArgs);
   };
-  if (decision === 'rollback') {
-    deps.log(`${tag} is older than main (${mainShort}): a rollback, so main stays where it is`);
-    act('gh', ['release', 'edit', tag, '--latest']);
-    act('gh', [
+  const live = deps.latestLive();
+  if (live !== undefined && compareVersions(tag, live) < 0) {
+    deps.log(`${tag} is older than ${live}, the release that was live: a rollback`);
+    act(['release', 'edit', tag, '--latest']);
+    act([
       'issue',
       'create',
       '--title',
       `Rollback in effect: production runs ${tag}`,
       '--body',
-      `Production was rolled back to ${tag} (${short}). main stays at ${mainShort} and never moves back. Close this issue when a fixed tag is live.`,
+      `Production was rolled back from ${live} to ${tag} (${short}). Close this issue when a fixed tag is live.`,
     ]);
   } else {
-    if (decision === 'current') deps.log(`main already holds ${tag} (${short})`);
-    else {
-      deps.log(`main moves from ${mainShort} to ${tag} (${short})`);
-      act('git', ['push', 'origin', `${sha}:refs/heads/main`]);
-    }
-    act('gh', ['release', 'edit', tag, '--prerelease=false', '--latest', '--notes-file', notes]);
+    act(['release', 'edit', tag, '--prerelease=false', '--latest', '--notes-file', notes]);
   }
   deps.log(`${tag} is marked the latest release`);
   return 0;
@@ -113,6 +86,7 @@ export function realDeps(): Deps {
         throw error;
       }
     },
+    latestLive: latestLiveTag,
     run: (tool, args) => {
       execFileSync(commandPath(tool), args, { stdio: 'inherit' });
     },

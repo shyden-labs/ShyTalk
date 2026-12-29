@@ -8,9 +8,13 @@ updates:
     directory: '/'
     # Never `main`. A PR opened against a protected default branch either
     # cannot merge or bypasses the dev gate entirely.
-    target-branch: 'develop'
     schedule:
       interval: 'weekly'
+    cooldown:
+      default-days: 7
+      # Shyden Labs' own releases are taken at once.
+      exclude:
+        - '@shyden-labs/*'
     open-pull-requests-limit: 10
     groups:
       # Vitest and @vitest/coverage-v8 must stay at one exact version
@@ -31,11 +35,19 @@ updates:
 
   - package-ecosystem: 'github-actions'
     directory: '/'
-    target-branch: 'develop'
     schedule:
       interval: 'weekly'
+    cooldown:
+      default-days: 7
+      # Shyden Labs' own releases are taken at once.
+      exclude:
+        - 'shyden-labs/*'
     open-pull-requests-limit: 10
     groups:
+      # Every call to repo-template's workflows moves to one release in one pull request (shyden-labs/ShyTalk#638).
+      template:
+        patterns:
+          - 'shyden-labs/repo-template*'
       # CONFIGURED, not described. Dependabot treats actions/cache,
       # actions/cache/restore and actions/cache/save as three dependencies, so
       # ungrouped they arrive as three PRs, each moving one SHA while its
@@ -56,15 +68,17 @@ updates:
         update-types:
           - 'patch'
         exclude-patterns:
+          - 'shyden-labs/repo-template*'
           - 'actions/cache*'
 
   # The exact Node CI runs (shyden-labs/repo-template#143): Dependabot opens one pull request per Node
   # release, which alone goes red if the release warns. Majors are chosen.
   - package-ecosystem: 'docker'
-    directory: '/.github/node'
-    target-branch: 'develop'
+    directory: '/docker/node'
     schedule:
       interval: 'weekly'
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: 'node'
         update-types:

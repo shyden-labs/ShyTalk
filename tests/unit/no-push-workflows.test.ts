@@ -20,8 +20,11 @@ const WRITES = [
   /\bwrite-all\b/,
 ];
 
-/** Workflows allowed to write: they deploy or release, and their environments hold the credentials. */
-const MAY_WRITE = /^(?:deploy|release)[-.]/;
+/**
+ * Workflows allowed to write: the ones that deploy or release, whose environments hold the credentials, and
+ * pull-request.yml, whose one write token turns on auto-merge for Dependabot's updates (shyden-labs/ShyTalk#638).
+ */
+const MAY_WRITE = /^(?:(?:deploy|release)[-.]|pull-request\.yml$)/;
 
 /** Each `<file>:<line> <text>` that writes, read from the workflow's comment-stripped text. */
 function writes(file: string, text: string): string[] {
@@ -36,10 +39,10 @@ const workflows = readdirSync(WORKFLOWS)
 const judged = workflows.filter((f) => !MAY_WRITE.test(f));
 
 describe('no workflow writes to the repository', () => {
-  it('judges every workflow but the deploy and release ones', () => {
+  it('judges every workflow but the ones allowed to write', () => {
     expect({ judged, allowed: workflows.filter((f) => MAY_WRITE.test(f)) }).toEqual({
-      judged: ['ci.yml', 'dev-tail.yml', 'door-count-trigger.yml', 'door-count.yml', 'smoke.yml', 'sonarcloud.yml'],
-      allowed: ['deploy-dev.yml', 'deploy-prod.yml', 'deploy-test.yml'],
+      judged: ['dev-tail.yml', 'door-count-trigger.yml', 'door-count.yml', 'smoke.yml', 'web-e2e.yml'],
+      allowed: ['deploy-dev.yml', 'deploy-prod.yml', 'deploy-test.yml', 'pull-request.yml'],
     });
   });
 
@@ -72,7 +75,7 @@ describe('the guard', () => {
     expect(MAY_WRITE.test(file)).toBe(true);
   });
 
-  it.each([['redeploy.yml'], ['ci.yml'], ['record.yml']])('does not let %s write', (file) => {
+  it.each([['redeploy.yml'], ['pull-request-notes.yml'], ['record.yml']])('does not let %s write', (file) => {
     expect(MAY_WRITE.test(file)).toBe(false);
   });
 });

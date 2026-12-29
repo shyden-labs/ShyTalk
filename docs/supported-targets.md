@@ -4,10 +4,10 @@ The website supports six targets (Shyden's ruling of 2026-11-05, shyden-labs/Shy
 
 | Target | Where it runs | When |
 | --- | --- | --- |
-| Chrome (Chromium) on desktop | CI, `web-e2e` job | Every pull request and every push to `develop` |
-| Firefox on desktop | CI, `web-e2e` job | Every pull request and every push to `develop` |
-| Safari's engine (WebKit) on desktop | CI, `web-e2e` job | Every pull request and every push to `develop` |
-| Microsoft Edge on desktop | CI, `web-e2e` job | Every pull request and every push to `develop` |
+| Chrome (Chromium) on desktop | CI, `web-e2e` job | Every pull request and every push to `main` |
+| Firefox on desktop | CI, `web-e2e` job | Every pull request and every push to `main` |
+| Safari's engine (WebKit) on desktop | CI, `web-e2e` job | Every pull request and every push to `main` |
+| Microsoft Edge on desktop | CI, `web-e2e` job | Every pull request and every push to `main` |
 | Chrome on the OnePlus CPH2653 | Over USB, on Shyden's Mac | Before each release |
 | Safari on the iPhone Air | Over USB, on Shyden's Mac | Before each release |
 

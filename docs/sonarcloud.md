@@ -6,25 +6,17 @@ discussed this already before and i told you to make sure we check the results
 and fail the workflow if it fails"*, after *"don't pass if it doesn't run"*.
 Then, asked how: every project adopts SonarCloud, blocking.
 
-## What the template gives you
+## How it runs
 
-- `.github/workflows/sonarcloud.yml`, a reusable workflow. It fails when
-  `SONAR_TOKEN` is missing, and runs the coverage command (a failure there
-  fails the job). It then scans and reads the quality gate of that scan's
-  analysis, with `scripts/sonar-verdict.ts`. It is green only on `OK`; `ERROR`
-  fails, naming each failed condition with its value and threshold.
-- A verdict it cannot read fails closed, naming why:
-  - a missing report (the scan did not run)
-  - an API error
-  - a task that failed
-  - no analysis
-  - a task for another pull request
-  - still pending after the ceiling (`SONAR_CEILING_SECONDS`, 300 by default)
-- The job summary says whether the scan ran, the verdict, and the SonarCloud
-  link.
+- `.github/workflows/pull-request.yml` calls repo-template's `sonarcloud.yml`
+  after the checks. It fails when `SONAR_TOKEN` is missing, then scans, reading
+  the coverage report the checks uploaded in the same run.
+- The gate is SonarCloud's own check, `SonarCloud Code Analysis`, posted by its
+  GitHub App and required by `main`'s ruleset: no step of ours reads the gate.
+- `sonar-project.properties` holds the settings that are ShyTalk's own.
 - `tests/unit/workflow-honesty.test.ts` refuses, in every workflow, a swallowed
-  failure (`|| true`, `|| exit 0`, `|| :`, `continue-on-error: true`), a step
-  gated on the token, and a scan with no verdict step after it.
+  failure (`|| true`, `|| exit 0`, `|| :`, `continue-on-error: true`) and a step
+  gated on the token.
 
 ## One-time setup for a new repository
 
@@ -40,27 +32,6 @@ Then, asked how: every project adopts SonarCloud, blocking.
    Actions** and add it as `SONAR_TOKEN`. Then do the same under **Dependabot**
    secrets: Dependabot pull requests don't receive Actions secrets, and they
    are scanned too.
-6. Call the workflow from the pull-request workflow, and make its job a
-   required check on `develop` and `main`:
-
-   ```yaml
-   sonarcloud:
-     uses: ./.github/workflows/sonarcloud.yml
-     with:
-       organization: shyden-labs
-       project-key: shyden-labs_<repo>
-     secrets: inherit
-   ```
-
-## Not yet confirmed
-
-The first real scan confirms two things no document read on 2026-10-22
-stated. Each fails closed, by name, if it is not so:
-
-- The scan action writes `.scannerwork/report-task.txt` holding `ceTaskId`,
-  `serverUrl` and `dashboardUrl`.
-- A pull request's analysis task names its `pullRequest`.
-
-SonarCloud's documentation also marks `api/qualitygates/project_status`
-deprecated (since 2025-09-16). It answered for ShyTalk on 2026-10-18. Move to
-its replacement when SonarCloud retires it.
+6. Call the workflow from `pull-request.yml`, as ShyTalk's does, and make
+   `sonarcloud / sonarcloud` and `SonarCloud Code Analysis` required checks on
+   `main`.
