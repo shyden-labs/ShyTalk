@@ -49,6 +49,11 @@ export function supportPolicy(shydeskOrigin: string): string {
   return [CONTENT_SECURITY_POLICY, ...extra].join('; ');
 }
 
+/** The sign-in page's policy (shyden-labs/ShyTalk#712): a stub until its code is written. */
+export function signInPolicy(ids: { google: string | null; apple: string | null }): string {
+  return ids.google ?? ids.apple ?? CONTENT_SECURITY_POLICY;
+}
+
 /**
  * The policy for a path: the support policy on the support pages of a Worker that names its ShyDesk; on the private
  * API docs (shyden-labs/ShyTalk#100), the site's plus `data:` pictures, which Swagger UI draws two of its icons as;
