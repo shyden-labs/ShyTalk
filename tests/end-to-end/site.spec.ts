@@ -134,7 +134,11 @@ async function brandLook(page: Page, label: string): Promise<void> {
   const fields = fieldFindings(await page.evaluate<FieldSample[]>(`(${FIELD_COLOURS})()`), await page.locator(FIELD_SELECTOR).count());
   expect
     .soft(
-      [...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)}`), ...fields],
+      [
+        // Each rule names the elements it found, so a failure on CI says which element to fix.
+        ...violations.map(({ id, nodes }) => `${id}: ${String(nodes.length)} (${nodes.map(({ target }) => target.join(' ')).join(', ')})`),
+        ...fields,
+      ],
       `${label}: axe, and each field's edge at 3:1`,
     )
     .toEqual([]);
@@ -192,7 +196,12 @@ async function cspRefusals(page: Page): Promise<string[]> {
 }
 
 /** Google's drawn button: the frame its script puts inside our container (developers.google.com/identity/gsi/web). */
-const GOOGLE_BUTTON_FRAME = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
+/**
+ * Our container for Google's button, shown once Google's script has loaded. Google draws its button only on an origin its
+ * client lists, which CI's `https://127.0.0.1` is not ("The given origin is not allowed for the given client ID", run
+ * 52434156503), so the drawn button and its window are checked on DEV, after each deploy (plan Task 5 Step 2a, Task 7).
+ */
+const GOOGLE_CONTAINER = '#google-sign-in';
 /** Apple's drawn button inside our container (developer.apple.com, Sign in with Apple JS). */
 const APPLE_BUTTON = '#appleid-signin [role="button"]';
 /** The hosts the two vendors' sign-in scripts come from. */
@@ -203,7 +212,7 @@ async function providerButtonsDrawn(page: Page, locale: Locale, label: string): 
   const section = page.getByTestId('provider-sign-in');
   await expect.soft(section, `${label}: the provider section`).toBeVisible();
   await expect.soft(section.getByText(t(locale, 'account.orWithProvider')), `${label}: its line`).toBeVisible();
-  await expect.soft(page.locator(GOOGLE_BUTTON_FRAME), `${label}: Google's button`).toBeVisible();
+  await expect.soft(page.locator(GOOGLE_CONTAINER), `${label}: Google's script loaded, its container shown`).not.toHaveAttribute('hidden');
   await expect.soft(page.locator(APPLE_BUTTON), `${label}: Apple's button`).toBeVisible();
 }
 
@@ -428,20 +437,14 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect(refusals).toEqual([]);
   });
 
-  // A real press on each provider's button opens that vendor's own window naming this environment's id, and closing it
-  // leaves the page quiet and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2; Review Focus 2).
-  test(`${lang}: on the sign-in page in ${lang}, pressing Sign in with Google opens Google's window and Sign in with Apple opens Apple's, each naming this site's id, and closing either leaves no error and the email form usable, with no CSP refusal`, async ({
+  // A real press on Apple's button opens Apple's own window naming this environment's id, and closing it leaves the page
+  // quiet (Google's window is checked on DEV after each deploy: see GOOGLE_CONTAINER) and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2; Review Focus 2).
+  test(`${lang}: on the sign-in page in ${lang}, pressing Sign in with Apple opens Apple's window naming this site's id and return address, and closing it leaves no error and the email form usable, with no CSP refusal`, async ({
     page,
   }) => {
     const ids = siteProviderIds();
     const refusals = await cspRefusals(page);
     await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
-    const googleWindow = page.waitForEvent('popup');
-    await page.frameLocator(GOOGLE_BUTTON_FRAME).getByRole('button').click();
-    const google = await googleWindow;
-    await google.waitForURL((url) => url.host === 'accounts.google.com');
-    expect.soft(new URL(google.url()).searchParams.get('client_id'), 'Google: client_id').toBe(ids.google);
-    await google.close();
     const appleWindow = page.waitForEvent('popup');
     await page.locator(APPLE_BUTTON).click();
     const apple = await appleWindow;
@@ -452,7 +455,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     expect.soft(appleAsked.get('redirect_uri'), 'Apple: redirect_uri').toBe(`${new URL(page.url()).origin}/sign-in/`);
     await apple.close();
     await expect.soft(page.locator('#signin-answer')).toBeHidden();
-    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+    await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially(freshAddress(locale));
     await mailSlot();
     await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
     await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
@@ -475,7 +478,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       for (const host of VENDOR_SCRIPT_HOSTS) await page.route(`https://${host}/**`, (route) => route.abort());
       await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
       await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
-      await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+      await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially(freshAddress(locale));
       await mailSlot();
       await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
       await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
@@ -508,7 +511,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await expect
       .soft(flow.getByRole('link', { name: t(locale, 'account.privacyLink'), exact: true }))
       .toHaveAttribute('href', legalPath(locale, 'privacy'));
-    await email.pressSequentially('nobody@example.test');
+    await email.pressSequentially(freshAddress(locale));
     await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
     await expect.soft(box).toHaveJSProperty('validity.valueMissing', true);
     await expect.soft(page.getByRole('status')).toBeHidden();
@@ -840,6 +843,14 @@ test('applying and following the mailed link confirms the address', async ({ pag
  * (2026-11-13).
  */
 const MAIL_STARTS_PER_MINUTE = 10;
+/**
+ * A new address for each send: the site mails one address at most 3 codes in 15 minutes (`LIMIT_15_MIN` in
+ * workers/web/src/app/email-code.ts), so five languages sending to one address met "Too many tries" from the fourth on
+ * (vi and zh-Hans, run 52434156503).
+ */
+function freshAddress(locale: Locale): string {
+  return `nobody-${locale.toLowerCase()}-${String(Date.now())}@example.test`;
+}
 const MINUTE_MS = 60_000;
 const mailStarts: number[] = [];
 async function mailSlot(): Promise<void> {

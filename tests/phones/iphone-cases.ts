@@ -454,20 +454,19 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         }
       },
     ),
-    // A real tap on each provider's button opens that vendor's own window naming this environment's id, and closing it
-    // leaves the page quiet and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2).
+    // A real tap on Apple's button opens Apple's own window naming this environment's id, and closing it leaves the page
+    // quiet and the email code usable (shyden-labs/ShyTalk#712 AC1, AC2); Google's window is checked on DEV after each
+    // deploy, as the end-to-end suite's GOOGLE_CONTAINER says.
     counted(
-      `${lang}: on the sign-in page in ${lang}, pressing Sign in with Google opens Google's window and Sign in with Apple opens Apple's, each naming this site's id, and closing either leaves no error and the email form usable, with no CSP refusal`,
+      `${lang}: on the sign-in page in ${lang}, pressing Sign in with Apple opens Apple's window naming this site's id and return address, and closing it leaves no error and the email form usable, with no CSP refusal`,
       async (page, check) => {
         const ids = siteProviderIds();
         await page.goto(`${prefix}/sign-in/`);
-        const google = new URL(await page.openedWindow(GOOGLE_BUTTON, 'accounts.google.com'));
-        check.equal(google.searchParams.get('client_id'), ids.google, 'Google: client_id');
         const apple = new URL(await page.openedWindow(APPLE_BUTTON, 'appleid.apple.com'));
         check.equal(apple.searchParams.get('client_id'), ids.apple, 'Apple: client_id');
         check.equal(apple.searchParams.get('redirect_uri'), `${new URL(await page.url()).origin}/sign-in/`, 'Apple: redirect_uri');
         check.equal(await page.isVisible('#signin-answer'), false, 'an answer shows after a vendor window closed');
-        await page.type('#signin-email', 'nobody@example.test');
+        await page.type('#signin-email', freshAddress(locale));
         await page.tap('#signin-send');
         check.ok(await visibleWithin(page, '#signin-email-code'), 'no visible code field after sending');
         check.deepEqual(await page.cspRefusals(), []);
@@ -486,7 +485,7 @@ function casesFor(lang: string, locale: Locale, prefix: string): IphoneCase[] {
         check.equal(await page.count('#terms-accept:checked'), 0);
         check.equal(await page.attribute('#terms-link', 'href'), legalPath(locale, 'terms'));
         check.equal(await page.attribute('#privacy-link', 'href'), legalPath(locale, 'privacy'));
-        await page.type('#email-address', 'nobody@example.test');
+        await page.type('#email-address', freshAddress(locale));
         await page.tap('#email-submit');
         check.equal(await page.count('#terms-accept:invalid'), 1);
         check.equal(await page.isVisible('#email-answer'), false, 'an answer shows while the box is unticked');
@@ -1077,10 +1076,18 @@ const NOTICE = '#recovery-pending';
 const SIGNED_IN = '[data-testid="signed-in"]';
 const SECOND_STEP = '[data-testid="second-step"]';
 
+/**
+ * A new address for each send: the site mails one address at most 3 codes in 15 minutes (`LIMIT_15_MIN` in
+ * workers/web/src/app/email-code.ts), as the end-to-end suite's freshAddress.
+ */
+function freshAddress(locale: Locale): string {
+  return `nobody-${locale.toLowerCase()}-${String(Date.now())}@example.test`;
+}
+
 /** The sign-in page's provider section (shyden-labs/ShyTalk#712), as tests/end-to-end/site.spec.ts names it. */
 const PROVIDER_SECTION = '[data-testid="provider-sign-in"]';
-/** Google's drawn button: its iframe from accounts.google.com inside our container (Google Identity Services). */
-const GOOGLE_BUTTON = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
+/** Our container for Google's button, shown once Google's script has loaded (its drawn button is DEV's smoke's, #712). */
+const GOOGLE_CONTAINER = '#google-sign-in';
 /** Apple's drawn button inside our container (Sign in with Apple JS). */
 const APPLE_BUTTON = '#appleid-signin [role="button"]';
 
@@ -1088,7 +1095,7 @@ const APPLE_BUTTON = '#appleid-signin [role="button"]';
 async function providerButtonsDrawn(page: SafariPage, check: Check, locale: Locale, label: string): Promise<void> {
   check.ok(await page.isVisible(PROVIDER_SECTION), `${label}: the provider section`);
   check.ok((await page.text(PROVIDER_SECTION)).includes(t(locale, 'account.orWithProvider')), `${label}: its line`);
-  check.ok(await page.isVisible(GOOGLE_BUTTON), `${label}: Google's button`);
+  check.equal(await page.attribute(GOOGLE_CONTAINER, 'hidden'), null, `${label}: Google's script loaded, its container shown`);
   check.ok(await page.isVisible(APPLE_BUTTON), `${label}: Apple's button`);
 }
 /** Playwright's `getByTestId(…).getByRole('listitem')`, as CSS. */

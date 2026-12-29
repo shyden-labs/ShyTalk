@@ -371,9 +371,9 @@ const CI_ASSERTIONS: Record<string, Record<string, number>> = {
   // light and dark (4), Google's and Apple's buttons drawn in both modes (8, #712) and no CSP refusal (1); counted, to
   // be confirmed on CI's e2e-totals.
   'the sign-in page asks for the address and a mailed code first': { en: 18, id: 18, th: 18, vi: 18, 'zh-Hans': 18 },
-  // Each vendor's window from the sign-in page (shyden-labs/ShyTalk#712): the two ids and Apple's return address (3), no
-  // answer left after closing (1), the code field after sending (1) and no CSP refusal (1).
-  'on the sign-in page': { en: 6, id: 6, th: 6, vi: 6, 'zh-Hans': 6 },
+  // Apple's window from the sign-in page (shyden-labs/ShyTalk#712): its id and return address (2), no answer left after
+  // closing (1), the code field after sending (1) and no CSP refusal (1).
+  'on the sign-in page': { en: 5, id: 5, th: 5, vi: 5, 'zh-Hans': 5 },
   // The sign-up page's notice and terms box (shyden-labs/ShyTalk#142): its Playwright twin's 15 checks, its look and axe in
   // both modes included; to be confirmed on CI's e2e-totals.
   'the sign-up page says what an account keeps and asks for the terms': { en: 15, id: 15, th: 15, vi: 15, 'zh-Hans': 15 },
