@@ -25,6 +25,19 @@ straight to the server. Nothing in DEV or TEST can reach live.
     `livekit-eu.shytalk.shyden.co.uk`, ports 80 and 443), **LibreTranslate** on 127.0.0.1:5000. Memory held: LiveKit
     28 MB, Caddy 23 MB.
   - From outside (this Mac, TCP): 22, 80, 443, 5349 and 7881 open; 111 (rpcbind) and 7880 closed.
+- Read 30 Dec 2026, pass 2 (SSH, read only):
+  - Caddy's `dev-api.shytalk.shyden.co.uk` site proxies to `localhost:3000`, where nothing listens: the old app's
+    Express API (ended 28 Oct 2026, #93) is gone; the site is dead.
+  - Host firewall (iptables, no ufw): INPUT accepts 22, 80, 443 from anywhere, 7881/TCP, 5349/TCP, 3478/UDP,
+    50000-50100/UDP, then rejects the rest. LiveKit listens on `*:7880` but the reject rule hides it.
+  - `unattended-upgrades` is enabled. `rpcbind` runs and listens on 111 (rejected by the firewall).
+  - LibreTranslate was the old app's translator (#93); no ShyTalk code or open ticket calls it (`git grep`, issue
+    search). Its journal shows only starts, stops and a warning; its unit peaked at 189-198 MB, a fifth of London's
+    memory. Memory now: 954 MB total, 333 used, 620 available.
+- Latest LiveKit release, read 30 Dec 2026 from GitHub's API: **v1.14.1** (16 Dec 2026).
+- Cloudflare's Universal SSL covers only the apex and first-level subdomains
+  (https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/): `voice.dev.shytalk.app` would
+  have no valid certificate without Advanced Certificate Manager, a paid product. First-level names are used instead.
 
 ## Sources (LiveKit's docs, read 28 Dec 2026)
 
@@ -63,18 +76,34 @@ Each task ends with its read-back written on #85.
 0. **Measure the starting point.** Done 30 Dec 2026 (above, "What is already true"). What it changes for the tasks
    below: LiveKit, Caddy and a systemd unit already exist on London, so Task 2 upgrades and reconfigures them rather
    than installing from nothing; the old hostnames under `shytalk.shyden.co.uk` are replaced by Task 3's `shytalk.app`
-   ones; LibreTranslate's place is decided in the next review pass (it is not LiveKit, and #85 does not name it).
-1. **(After Decision A.)** London's network: security list opens 443/TCP only from Cloudflare's published ranges
-   (https://www.cloudflare.com/ips/), 7881/TCP and one UDP mux port to the world, 22/TCP from nowhere but the Cloud
-   Shell or a named address; host firewall the same. Read back every rule.
-2. **LiveKit on London, one process, no Docker.** 1 GB is tight for Docker, Redis and Caddy; a single node needs no
-   Redis. Install the pinned release binary as a systemd service with `livekit.yaml`: `rtc.udp_port`, `tcp_port 7881`,
-   `use_external_ip: true`, two key pairs (DEV and TEST) whose secrets are made on the server and stored in the GitHub
-   `dev` and `test` environments only. TLS for 7880 is Cloudflare's (origin certificate on a small reverse proxy, or
-   Cloudflare Tunnel: chosen in Task 2 by measured memory, standard reasoning written down). Automatic OS security
-   updates on (`unattended-upgrades` or `dnf-automatic`, whichever the OS uses).
-3. **Hostnames.** `voice.dev.shytalk.app` and `voice.test.shytalk.app` proxied to London's signalling; media address
-   DNS-only. Live's hostnames wait for Task 6. Check the bare IP's 7880 refuses from outside.
+   ones. Pass 2 places LibreTranslate: it is the old app's, unused, so Task 2 stops and disables it (not uninstalled),
+   following the least-functionality standard (NIST SP 800-53 CM-7: turn off what is not needed). A translation
+   feature, if one is ever ruled, gets its own ticket.
+1. **(After Decision A and the parked subnet move.)** London's network, security list and iptables alike, each rule
+   read back: 443/TCP only from Cloudflare's published ranges (https://www.cloudflare.com/ips/, read when the task
+   starts); 7881/TCP and the UDP mux ports 7882-7883 (Task 2) to the world; 22/TCP from the Cloud Shell or a named
+   address only. Closed: 80, 3478/UDP, 5349/TCP, 50000-50100/UDP (TURN and the port range go, Task 2); `rpcbind`
+   stopped and disabled (CM-7). The SSH change is made last, from a second open session, so a mistake cannot lock the
+   agent out.
+2. **Upgrade and reconfigure London's LiveKit; no Docker.** LiveKit already runs as a systemd service (1.10.1), so
+   this replaces its binary with the pinned **v1.14.1** release (checksum from the release page checked) and edits
+   `/etc/livekit.yaml` (old file kept as a dated backup, 30 days): `rtc.udp_port: 7882-7883` (a mux of at least one
+   port per vCPU, as LiveKit's config sample recommends) replacing the 50000-50100 range, `tcp_port: 7881`,
+   `use_external_ip: true`, TURN off (see "Not in this plan"), and two key pairs, DEV and TEST, whose secrets are made
+   on the server and put in the GitHub `dev` and `test` environments only. TLS for 7880 stays with the Caddy already
+   running (18 MB measured; Cloudflare Tunnel would add a process for nothing): Caddy serves a Cloudflare Origin CA
+   certificate for the new hostnames, the zone's SSL mode for them is Full (strict), and `reverse_proxy localhost:7880`.
+   The dead `dev-api` site is removed; the old `livekit-eu` site stays until Task 3's hostnames answer, then goes.
+   LibreTranslate stopped and disabled. `unattended-upgrades`, already enabled, has its security origin read back.
+   Memory read before and after.
+3. **Hostnames.** `voice-dev.shytalk.app` and `voice-test.shytalk.app` (first level, so Universal SSL covers them),
+   proxied, in the production account's `shytalk.app` zone, where every address lives; media uses the bare IP, which
+   `use_external_ip` hands to clients. Live's `voice.shytalk.app` waits for Task 6. `voice-dev` matches DEV's Access
+   pattern `*dev.shytalk.app`: read Cloudflare's Access docs on WebSockets and on cookies across subdomains when the
+   task starts, and measure that a DEV page signed in through Access can open the signalling WebSocket; if it cannot,
+   the choice goes to Shyden then. Check the bare IP's 7880 and 443 refuse from outside. The old
+   `livekit-eu.shytalk.shyden.co.uk` record is in the shyden.co.uk zone, another project's: its session is asked to
+   remove it once Task 3 is done.
 4. **A real call on DEV, measured end to end** (AC3): two browsers join one room through the DEV hostname with a DEV
    token; audio arrives both ways; LiveKit's own stats show the media path is UDP or ICE/TCP straight to the server.
    Memory during the call written down (AC4).
@@ -88,9 +117,19 @@ Each task ends with its read-back written on #85.
 
 ## Not in this plan
 
-The app and website joining calls (later plans); TURN (added only if Task 4 measures a network that needs it).
+The app and website joining calls (later plans); TURN (London runs it today for the old hostname; it is turned off in
+Task 2 and added back only if Task 4 measures a network that needs it).
 
 ## Review log
+
+- Pass 2, 30 Dec 2026: read against London itself (SSH, read only), LiveKit's latest release and config sample, and
+  Cloudflare's certificate limits. Findings: (1) `voice.dev.shytalk.app` is two levels deep, outside Universal SSL:
+  renamed `voice-dev` / `voice-test`; (2) Task 2 was an install, it is now an upgrade of the running 1.10.1; (3) the
+  Caddy already running replaces the "proxy or Tunnel" choice; (4) the dead `dev-api` site, LibreTranslate, TURN, the
+  wide UDP range and `rpcbind` are removed or turned off; (5) `voice-dev` falls under DEV's Access pattern, measured
+  in Task 3; (6) the old `livekit-eu` record belongs to the shyden.co.uk zone, asked of its session. Not yet run:
+  Tasks 1-3 change the server and need the parked subnet move first; nothing in them could be run read-only beyond the
+  reads above. Pass 3 runs the reads each task starts with once the subnet is in `shytalk-dev`.
 
 - 30 Dec 2026: Task 0 measured (London's OS, memory, services and open ports); the next pass reworks Tasks 1-3
   around what already runs there.
