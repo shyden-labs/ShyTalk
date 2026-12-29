@@ -1,7 +1,6 @@
 /**
  * The after-deploy smoke's real browser (issue shyden-labs/repo-template#243): headless
- * Chromium, installed in the smoke job by `npx playwright install --with-deps --only-shell
- * chromium`. A DEV pass goes in as a host-only `__Host-devpass` cookie for the deployed host,
+ * Chromium, which comes in the smoke job's Playwright image (shyden-labs/ShyTalk#734). A DEV pass goes in as a host-only `__Host-devpass` cookie for the deployed host,
  * so no other host the page loads from ever receives it.
  */
 import { chromium, type BrowserContext, type Page } from '@playwright/test';

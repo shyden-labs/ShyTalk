@@ -62,17 +62,44 @@ describe('smoke.yml', () => {
         .split('\n')
         .filter((line) => /^ {4}\S/.test(line))
         .map((line) => line.trim()),
-    ).toEqual(['permissions:', 'runs-on: ubuntu-26.04', 'timeout-minutes: 15', 'environment: ${{ inputs.environment }}', 'steps:']);
+    ).toEqual([
+      'permissions:',
+      'runs-on: ubuntu-26.04',
+      'timeout-minutes: 15',
+      'environment: ${{ inputs.environment }}',
+      'container:',
+      'steps:',
+    ]);
   });
 
-  it('runs its steps in order: Node, the pass, the install, the browser, the rehearsal site, the checks', () => {
+  // shyden-labs/ShyTalk#734: on 29 Dec 2026 deploy-dev run 52486213541's smoke timed out installing Chromium's fonts from
+  // azure.archive.ubuntu.com. The smoke holds secrets, so it may not restore a cache; it runs in the same Microsoft image,
+  // pinned by digest, that the end-to-end browsers use (shyden-labs/ShyTalk#281), so no run waits on the apt mirror.
+  it('runs in the end-to-end jobs’ Playwright image, the browser and its libraries already in it', () => {
+    const image = (text: string) => /^ {6}image: (.*)$/m.exec(text)?.[1];
+    const e2e = yamlBlock(read('ci.yml'), 'web-e2e-browser', '  ');
+    const pinned = image(e2e) ?? '';
+    expect(pinned).toMatch(/^mcr\.microsoft\.com\/playwright:v\d+\.\d+\.\d+-resolute@sha256:[0-9a-f]{64}$/);
+    expect(smokeJob()).toContain(`    container:\n      image: ${pinned}\n`);
+    expect(smokeJob()).not.toMatch(/playwright install|apt-get|python3/);
+  });
+
+  // shyden-labs/ShyTalk#734: PR 735's first run (52489590558) failed at the install with "fatal: not in a git directory":
+  // the image runs as root and the checkout belongs to the runner's user, so git refuses it, as in the end-to-end jobs.
+  it('marks the checkout safe for git before anything runs git, with the end-to-end jobs’ own line', () => {
+    const line = '      - run: git config --global --add safe.directory $GITHUB_WORKSPACE';
+    expect(read('ci.yml')).toContain(`${line}\n`);
+    expect(steps()[1]?.trimEnd()).toBe(line);
+  });
+
+  it('runs its steps in order: Node, the pass, the install, the rehearsal site, the checks', () => {
     expect(steps().map((step) => step.split('\n')[0]?.trim())).toEqual([
       '- uses: actions/checkout@<sha>',
+      '- run: git config --global --add safe.directory $GITHUB_WORKSPACE',
       '- id: node',
       '- uses: actions/setup-node@<sha>',
       '- name: Mint the DEV pass',
       '- name: Install',
-      '- name: Install the browser',
       '- name: Serve the rehearsal site',
       '- name: Check the deployed environment is healthy',
     ]);
@@ -106,17 +133,10 @@ describe('smoke.yml', () => {
     );
   });
 
-  it('downloads Node, the packages and the browser fresh, each under its own time limit', () => {
-    expect(steps().filter((step) => step.includes('timeout-minutes: 5') || step.includes('timeout-minutes: 10')).length).toBe(4);
+  it('downloads Node and the packages fresh, each under its own time limit', () => {
+    expect(steps().filter((step) => step.includes('timeout-minutes: 5') || step.includes('timeout-minutes: 10'))).toHaveLength(3);
     expect(stepNamed('Install')).toBe(
       ['      - name: Install', '        timeout-minutes: 10', '        run: node scripts/npm-ci.ts'].join('\n'),
-    );
-    expect(stepNamed('Install the browser')).toBe(
-      [
-        '      - name: Install the browser',
-        '        timeout-minutes: 5',
-        '        run: node_modules/.bin/playwright install --with-deps --only-shell chromium',
-      ].join('\n'),
     );
   });
 
@@ -146,7 +166,8 @@ describe('smoke.yml', () => {
       '        if: ${{ inputs.rehearsal }}',
       '        run: |',
     ]);
-    expect(step).toContain('python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/smoke-site');
+    // Node, since the Playwright image has no python3 (shyden-labs/ShyTalk#734).
+    expect(step).toContain('node scripts/serve-static.ts tests/fixtures/smoke-site 8080 > ');
     expect(step).toContain('::error title=Rehearsal site did not start::');
   });
 });
