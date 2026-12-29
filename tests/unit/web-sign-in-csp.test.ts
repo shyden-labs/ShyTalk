@@ -26,17 +26,17 @@ const GOOGLE_ONLY =
 
 const APPLE_ONLY = `${CONTENT_SECURITY_POLICY}; script-src 'self' https://appleid.cdn-apple.com`;
 
-/** A production Worker with its database marked, pages that answer 200, and the given web ids. */
-function prod(google: string | undefined, apple: string | undefined): WebEnv {
+/** A production Worker with its database marked, pages that answer 200, and the given web ids (null: the var is unset). */
+function prod(google: string | null, apple: string | null): WebEnv {
   return {
     ENVIRONMENT_NAME: 'prod',
-    ...(google === undefined ? {} : { WEB_GOOGLE_CLIENT_ID: google }),
-    ...(apple === undefined ? {} : { WEB_APPLE_SERVICES_ID: apple }),
+    ...(google === null ? {} : { WEB_GOOGLE_CLIENT_ID: google }),
+    ...(apple === null ? {} : { WEB_APPLE_SERVICES_ID: apple }),
     DB: { prepare: () => ({ first: <T>() => Promise.resolve({ name: 'prod' } as T) }) },
     ASSETS: { fetch: () => Promise.resolve(new Response('<html></html>', { headers: { 'content-type': 'text/html' } })) },
   };
 }
-const policyAt = async (path: string, google: string | undefined = GOOGLE_ID, apple: string | undefined = APPLE_ID) =>
+const policyAt = async (path: string, google: string | null = GOOGLE_ID, apple: string | null = APPLE_ID) =>
   (await handle(new Request(`https://shytalk.app${path}`), prod(google, apple))).headers.get('content-security-policy');
 
 describe('signInPolicy', () => {
@@ -91,7 +91,7 @@ describe('the sign-in page in each language carries the sign-in policy', () => {
 
 describe('the sign-in policy follows the environment', () => {
   it('an environment naming only Google gets no Apple host', async () => {
-    expect(await policyAt('/sign-in/', GOOGLE_ID, undefined)).toBe(GOOGLE_ONLY);
+    expect(await policyAt('/sign-in/', GOOGLE_ID, null)).toBe(GOOGLE_ONLY);
   });
   it('an empty Apple id counts as none', async () => {
     expect(await policyAt('/sign-in/', GOOGLE_ID, '')).toBe(GOOGLE_ONLY);
