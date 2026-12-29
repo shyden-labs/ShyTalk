@@ -20,6 +20,9 @@ import { assert, register } from '../support/webauthn.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 import { issueChallenge, spendChallenge, takeChallenge } from '../../workers/web/src/app/second-step.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * A passkey on a real D1, through the real pieces as the router joins them
  * (plan 7 Task 5, shyden-labs/ShyTalk#134 AC1, with #133's sign-up token):
@@ -35,7 +38,7 @@ let dispose: () => Promise<void>;
 let auth: ShyTalkAuth;
 let env: SignInEnv & SetupEnv;
 const prepared: PreparedPasskeys = new Map();
-const REAL = { now: Date.now, newId: () => crypto.randomUUID() };
+const REAL = { now: Date.now, newId: () => crypto.randomUUID(), busy: NOT_BUSY };
 
 beforeAll(async () => {
   ({ env: local, dispose } = await localDev());

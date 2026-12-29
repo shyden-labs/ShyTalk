@@ -4,6 +4,9 @@ import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { setupIdentity, setupIdentityByHash, type SetupEnv } from '../../workers/web/src/app/setup-identity.ts';
 import type { AppSession } from '../../workers/web/src/app/session.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * Who is setting up a sign-in method (plan 7 Task 2, shyden-labs/ShyTalk#134):
  * a signed-in member, a sign-up with #133's token (no user yet), or a recovery
@@ -58,7 +61,7 @@ function setting(rows: Rows) {
   return { env, all: () => batches.flat() };
 }
 
-const deps = { now: () => NOW, newId: () => 'u-new' };
+const deps = { now: () => NOW, newId: () => 'u-new', busy: NOT_BUSY };
 /** The terms a sign-up token carries from its code (shyden-labs/ShyTalk#142), and the identity's copy of them. */
 const TOKEN_TERMS = { terms_version: LEGAL_VERSION, terms_locale: 'vi', terms_at: NOW - 5_000 };
 const TERMS = { version: LEGAL_VERSION, locale: 'vi', at: NOW - 5_000 };

@@ -55,7 +55,7 @@ describe('the website deploy script', () => {
       'INSERT INTO environment_marker (name) SELECT $TARGET WHERE NOT EXISTS',
       'marker=$($GITHUB_WORKSPACE/node_modules/.bin/wrangler d1 execute DB --remote --env $TARGET --json --command SELECT name FROM environment_marker) ||',
       'if [ $(printf %s $marker | jq --arg t $TARGET [.[0].results[].name] == [$t]) != true ]; then',
-      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||',
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
     ].map((line) => step.indexOf(line));
     expect(order.every((at) => at > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -81,7 +81,9 @@ describe('the website deploy script', () => {
     expect(id).toBeGreaterThan(marker);
     expect(publish).toBeGreaterThan(id);
     expect(
-      step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||'),
+      step.indexOf(
+        '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
+      ),
     ).toBeGreaterThan(publish);
   });
 
@@ -89,7 +91,9 @@ describe('the website deploy script', () => {
   // 216); PROD has no door (workers/web/src/web.ts).
   it('puts the door secret on TEST only, after the deploy, failing by name when test lacks it', () => {
     const step = deployStep();
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    const deploy = step.indexOf(
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
+    );
     const onlyTest = step.indexOf('if [ $TARGET = test ]; then');
     const missing = step.indexOf('if [ -z $DOOR_SECRET ]; then');
     const put = step.indexOf('printf %s $DOOR_SECRET | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put DOOR_SECRET --env test ||');
@@ -219,7 +223,9 @@ describe('the website deploy script', () => {
   // (shyden-labs/ShyTalk#110); TEST and PROD each need their own.
   it('puts the Better Auth secret on TEST and PROD, after the deploy, failing by name when the environment lacks it', () => {
     const step = deployStep();
-    const deploy = step.indexOf('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    const deploy = step.indexOf(
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
+    );
     const missing = step.indexOf('if [ -z $BETTER_AUTH_SECRET ]; then');
     const named = step.indexOf(
       'echo ::error title=BETTER_AUTH_SECRET missing::Set BETTER_AUTH_SECRET in this runs GitHub environment (shyden-labs/ShyTalk#110); until then $TARGET app sign-in answers 503.',
@@ -292,7 +298,9 @@ describe('the website deploy script', () => {
   it('passes SIGNUPS_OPEN from the target environment variables to the Worker', () => {
     const step = deployStep();
     expect(step).toContain('          SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}');
-    expect(step).toContain('$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN ||');
+    expect(step).toContain(
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
+    );
   });
 
   it('fails naming SIGNUPS_OPEN, before deploying, unless it is exactly true or false', () => {

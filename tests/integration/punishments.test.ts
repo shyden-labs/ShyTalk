@@ -6,6 +6,9 @@ import { handleShyDeskCallback, type ShyDeskCallbackEnv } from '../../workers/we
 import { APPLE_ID, GOOGLE_IDS, issuer, type Issuer } from '../support/id-tokens.ts';
 import { localDev, type LocalDevEnv } from './d1.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * ShyDesk punishments on a real D1 (shyden-labs/ShyTalk#310 AC1 and AC2; Shyden 2026-11-23: record and enforce, the
  * keys ShyTalk's own list): migrations/0012_punishments.sql, Better Auth's tables and the audit table. ShyDesk's
@@ -102,7 +105,7 @@ async function signIn(email: string, sub: string) {
     headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
     body: JSON.stringify({ terms: LEGAL_VERSION, idToken: await provider.idToken({ email, sub }) }),
   });
-  const response = await handleSignIn(request, signInEnv, auth, 'google');
+  const response = await handleSignIn(request, signInEnv, auth, 'google', NOT_BUSY);
   return { status: response.status, body: (await response.json()) as { token?: string; userId?: string; error?: string } };
 }
 

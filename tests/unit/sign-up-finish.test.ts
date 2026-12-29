@@ -6,6 +6,9 @@ import { tokenHash } from '../../workers/web/src/app/email-code.ts';
 import { handleSignUpFinish } from '../../workers/web/src/app/sign-up-finish.ts';
 import type { ReadyEnv } from '../../workers/web/src/app/wiring.ts';
 
+/** The busy gate (shyden-labs/ShyTalk#428) saying sign-ups are open. */
+const NOT_BUSY = (): Promise<boolean> => Promise.resolve(false);
+
 /**
  * Finishing a sign-up with no second step (shyden-labs/ShyTalk#677 AC7; Shyden 2026-12-26: offered at sign-up, never
  * required): `POST /api/app/sign-up/finish {signUpToken}` spends the token, makes the member and starts a session.
@@ -85,7 +88,7 @@ function world(rows: Rows = {}) {
   return { env, auth, store, statements };
 }
 
-const DEPS = { now: () => NOW, newId: () => 'u-new' };
+const DEPS = { now: () => NOW, newId: () => 'u-new', busy: NOT_BUSY };
 
 const finish = (body: unknown, headers: Record<string, string> = {}): Request =>
   new Request('https://site.example.test/api/app/sign-up/finish', {
