@@ -453,6 +453,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
     await apple.close();
     await expect.soft(page.locator('#signin-answer')).toBeHidden();
     await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+    await mailSlot();
     await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
     await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
     expect(refusals).toEqual([]);
@@ -475,6 +476,7 @@ for (const { lang, locale, prefix } of LANGUAGES) {
       await page.goto(`${prefix}/sign-in/`, { waitUntil: 'load' });
       await expect.soft(page.getByTestId('provider-sign-in')).toBeHidden();
       await page.getByLabel(t(locale, 'account.emailLabel')).pressSequentially('nobody@example.test');
+      await mailSlot();
       await page.getByRole('button', { name: t(locale, 'account.sendCode') }).click();
       await expect.soft(page.getByLabel(t(locale, 'account.codeLabel'))).toBeVisible();
       expect(refusals).toEqual([]);
