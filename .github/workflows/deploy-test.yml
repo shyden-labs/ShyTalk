@@ -106,6 +106,8 @@ jobs:
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
           OCI_COMPARTMENT: ${{ secrets.OCI_COMPARTMENT }}
+          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}
         run: node scripts/check-release-secrets.ts
       - run: node scripts/npm-ci.ts
       # The same steps as deploy-dev, for the Worker environment TARGET (test
@@ -124,6 +126,10 @@ jobs:
           TOTP_KEY: ${{ secrets.TOTP_KEY }}
           ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}
           SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}
+          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
           SHYDESK_CALLBACK_SECRET: ${{ secrets.SHYDESK_CALLBACK_SECRET }}
         run: |
@@ -137,6 +143,13 @@ jobs:
           # The sign-up switch (shyden-labs/ShyTalk#314): this environment's SIGNUPS_OPEN variable becomes the
           # Worker's var; nothing is changed without exactly true or false.
           case "$SIGNUPS_OPEN" in true|false) ;; *) echo "::error title=SIGNUPS_OPEN missing::Set SIGNUPS_OPEN to true or false in the $TARGET environment variables (shyden-labs/ShyTalk#314)."; exit 1 ;; esac
+          # The busy gate (shyden-labs/ShyTalk#428) reads this account's usage, so the Worker needs its id; the
+          # limit scale, which only a proof on DEV sets, goes in only when the variable is set.
+          if [ -z "$CF_ACCOUNT_ID" ]; then
+            echo "::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the $TARGET environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage."
+            exit 1
+          fi
+          busy_scale=(); if [ -n "$BUSY_LIMITS_SCALE" ]; then busy_scale=(--var BUSY_LIMITS_SCALE:"$BUSY_LIMITS_SCALE"); fi
           info=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info "shytalk-$TARGET" --env "$TARGET" 2>&1) || {
             printf '%s\n' "$info"
             case "$info" in
@@ -161,7 +174,7 @@ jobs:
           # nothing when the target already serves that document.
           ui_db=$("$GITHUB_WORKSPACE/node_modules/.bin/wrangler" d1 info "shytalk-$TARGET" --env "$TARGET" --json | jq -er '.uuid') || { echo "::error title=deploy-$TARGET failed::the shytalk-$TARGET id could not be read"; exit 1; }
           (cd "$GITHUB_WORKSPACE" && UI_ENVIRONMENT="$TARGET" UI_DATABASE_NAME="shytalk-$TARGET" UI_DATABASE_ID="$ui_db" UI_PUBLISHED_BY="ci:deploy-$TARGET" node scripts/publish-ui.ts) || { echo "::error title=deploy-$TARGET failed::the UI document was not published to $TARGET"; exit 1; }
-          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env "$TARGET" --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" || { echo "::error title=deploy-$TARGET failed::workers/web did not deploy to $TARGET"; exit 1; }
+          "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" deploy --env "$TARGET" --var SIGNUPS_OPEN:"$SIGNUPS_OPEN" --var CF_ACCOUNT_ID:"$CF_ACCOUNT_ID" "${busy_scale[@]}" || { echo "::error title=deploy-$TARGET failed::workers/web did not deploy to $TARGET"; exit 1; }
           # App sign-in answers 503 until the Worker holds Better Auth's
           # secret (shyden-labs/ShyTalk#110); test and production each hold
           # their own value.
@@ -187,6 +200,10 @@ jobs:
           # shyden-labs/ShyTalk#310: ShyTalk believes only a ShyDesk punishment delivery
           # signed with this secret; a missing one fails the job-start check (#330).
           printf '%s' "$SHYDESK_CALLBACK_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put SHYDESK_CALLBACK_SECRET --env "$TARGET" || { echo "::error title=deploy-$TARGET failed::the $TARGET ShyDesk callback secret was not set"; exit 1; }
+          # shyden-labs/ShyTalk#428: the busy gate's read-only analytics token, and the address its alert goes to; a
+          # missing one fails the job-start check.
+          printf '%s' "$CF_ANALYTICS_TOKEN" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put CF_ANALYTICS_TOKEN --env "$TARGET" || { echo "::error title=deploy-$TARGET failed::the $TARGET analytics token was not set"; exit 1; }
+          printf '%s' "$OPERATOR_ALERT_EMAIL" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put OPERATOR_ALERT_EMAIL --env "$TARGET" || { echo "::error title=deploy-$TARGET failed::the $TARGET alert address was not set"; exit 1; }
           # The TEST origin refuses every request without its door secret
           # (decision 216) and its site password (shyden-labs/ShyTalk#262); PROD has neither.
           if [ "$TARGET" = test ]; then
