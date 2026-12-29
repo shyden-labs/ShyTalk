@@ -70,6 +70,9 @@ export interface WebEnv extends HookEnv {
   SHYDESK_CALLBACK_SECRET?: string;
   /** The ShyDesk whose support piece this environment's support pages embed (a var; shyden-labs/ShyTalk#37). */
   SHYDESK_ORIGIN?: string;
+  /** The website's Google web client and Apple Services ID (shyden-labs/ShyTalk#712); empty where the environment has none. */
+  WEB_GOOGLE_CLIENT_ID?: string;
+  WEB_APPLE_SERVICES_ID?: string;
   /** The environment's own D1 database, `shytalk-<env>`, marked with its name; absent only in a Worker deployed without it, which serves nothing. */
   DB?: D1Like;
   ASSETS: { fetch(request: Request): Promise<Response> };

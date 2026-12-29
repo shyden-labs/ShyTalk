@@ -67,6 +67,8 @@ describe('app sign-in config', () => {
   // no test names a door host (environments.test.ts).
   const door = JSON.parse(readFileSync('workers/door/wrangler.json', 'utf8')) as { env: Record<string, { routes: { pattern: string }[] }> };
   const doorOrigin = (name: string): string => `https://${door.env[name]?.routes[0]?.pattern ?? 'no-door-route'}`;
+  const DEV_WEB_GOOGLE = '415977447751-f2ccc7lkefoeq5q8na6gemfndlirp2as.apps.googleusercontent.com';
+  const DEV_WEB_APPLE = 'app.shytalk.web.dev';
   const ORIGINS = { prod: 'https://shytalk.app', test: doorOrigin('test'), dev: doorOrigin('dev') };
 
   // shyden-labs/ShyTalk#88: live mails from Singapore as no-reply@shytalk.app;
@@ -91,8 +93,11 @@ describe('app sign-in config', () => {
       expect(environment(name)['vars']).toEqual({
         ENVIRONMENT_NAME: name,
         SITE_ORIGIN: origin,
-        GOOGLE_CLIENT_IDS: `${GOOGLE_WEB},${GOOGLE_IOS}`,
-        APPLE_AUDIENCES: 'com.shyden.shytalk',
+        // DEV's website sign-in ids are accepted beside the app's; TEST and PROD have none yet (shyden-labs/ShyTalk#712).
+        GOOGLE_CLIENT_IDS: name === 'dev' ? `${GOOGLE_WEB},${GOOGLE_IOS},${DEV_WEB_GOOGLE}` : `${GOOGLE_WEB},${GOOGLE_IOS}`,
+        APPLE_AUDIENCES: name === 'dev' ? `com.shyden.shytalk,${DEV_WEB_APPLE}` : 'com.shyden.shytalk',
+        WEB_GOOGLE_CLIENT_ID: name === 'dev' ? DEV_WEB_GOOGLE : '',
+        WEB_APPLE_SERVICES_ID: name === 'dev' ? DEV_WEB_APPLE : '',
         MAIL_REGION: MAIL[name as keyof typeof MAIL].region,
         MAIL_FROM: MAIL[name as keyof typeof MAIL].from,
         // Production holds until the full release; dev and test never do (shyden-labs/ShyTalk#261).
@@ -148,4 +153,33 @@ describe('app sign-in config', () => {
       { tag: 'v2', new_sqlite_classes: ['Roadmap'] },
     ]);
   });
+});
+
+describe('website Google and Apple ids (shyden-labs/ShyTalk#712)', () => {
+  const DEV_GOOGLE = '415977447751-f2ccc7lkefoeq5q8na6gemfndlirp2as.apps.googleusercontent.com';
+  const DEV_APPLE = 'app.shytalk.web.dev';
+  const vars = (name: string): Record<string, string> => environment(name)['vars'] as Record<string, string>;
+  const listOf = (value: string | undefined): string[] => (value ?? '').split(',').filter((each) => each !== '');
+
+  for (const name of ['dev', 'test', 'prod']) {
+    it(`${name} names its website ids, and the server accepts each one it names`, () => {
+      const { WEB_GOOGLE_CLIENT_ID: google, WEB_APPLE_SERVICES_ID: apple } = vars(name);
+      expect(typeof google).toBe('string');
+      expect(typeof apple).toBe('string');
+      if (google !== '') expect(listOf(vars(name)['GOOGLE_CLIENT_IDS'])).toContain(google);
+      if (apple !== '') expect(listOf(vars(name)['APPLE_AUDIENCES'])).toContain(apple);
+    });
+  }
+
+  it("dev's website ids are DEV's Google web client and Apple Services ID", () => {
+    expect(vars('dev')['WEB_GOOGLE_CLIENT_ID']).toBe(DEV_GOOGLE);
+    expect(vars('dev')['WEB_APPLE_SERVICES_ID']).toBe(DEV_APPLE);
+  });
+
+  for (const name of ['test', 'prod']) {
+    it(`${name} has no website ids yet, so its sign-in page draws no provider button`, () => {
+      expect(vars(name)['WEB_GOOGLE_CLIENT_ID']).toBe('');
+      expect(vars(name)['WEB_APPLE_SERVICES_ID']).toBe('');
+    });
+  }
 });
