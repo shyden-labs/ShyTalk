@@ -198,11 +198,22 @@ async function holding(request: Request, env: WebEnv): Promise<Response> {
   if (isRoadmapApi(url.pathname)) return handleRoadmapApi(request, env);
   const roadmap = roadmapLocale(url.pathname);
   if (roadmap !== null) return serveRoadmapPage(request, env, roadmap);
+  return holdingPage(request, env);
+}
+
+/** The holding page holdingAnswer picks for this request, in the visitor's language, with its status. */
+async function holdingPage(request: Request, env: WebEnv): Promise<Response> {
+  const url = new URL(request.url);
   const { page: path, status } = holdingAnswer(url.pathname, request.headers.get('accept-language'));
   const page = await env.ASSETS.fetch(new Request(new URL(path, url)));
   const answer = new Response(page.body, { status, headers: page.headers });
   answer.headers.set('vary', 'accept-language');
   return answer;
+}
+
+/** Whether `pathname` is one of the homes production answers with the holding page while it holds. */
+function isHoldingHome(pathname: string): boolean {
+  return holdingAnswer(pathname, null).status === 200;
 }
 
 /**
@@ -243,6 +254,8 @@ async function route(request: Request, env: WebEnv): Promise<Response> {
   // The webhook's signature guards it (shyden-labs/ShyTalk#321).
   if (pathname === HOOK_PATH) return handleGithubHook(request, env);
   if (pathname === SHYDESK_CALLBACK_PATH) return shydeskCallback(request, env);
+  // DEV's homes answer what live's homes answer while live holds, so DEV is never behind live (shyden-labs/ShyTalk#741).
+  if (env.LIVE_HOLDS === 'true' && isHoldingHome(pathname)) return holdingPage(request, env);
   // Holding, nothing behind the page is reached, so no database is needed.
   return env.HOLDING === 'true' ? holding(request, env) : served(request, env);
 }
