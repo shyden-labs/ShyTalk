@@ -346,6 +346,16 @@ describe('the smoke after the production deploy', () => {
     );
   });
 
+  // Production holds (workers/web/wrangler.json sets HOLDING), so it serves no built home and no sign-in page; its smoke
+  // reads the holding checks alone, and must change with it when the site opens (shyden-labs/ShyTalk#742).
+  it('checks the holding page alone while production holds', () => {
+    const holds =
+      (JSON.parse(readFileSync('workers/web/wrangler.json', 'utf8')) as { env: { prod: { vars: { HOLDING?: string } } } }).env.prod.vars
+        .HOLDING === 'true';
+    const step = stepNamed('deploy-prod', 'Check production is healthy');
+    expect({ holds, holding: step.includes('|| smoke-checks.holding.json }}') }).toEqual({ holds: true, holding: true });
+  });
+
   it('checks the address the deploy wrote, or the rehearsal site when rehearsing', () => {
     expect(stepNamed('deploy-prod', 'Check production is healthy')).toBe(
       lines(
@@ -354,7 +364,7 @@ describe('the smoke after the production deploy', () => {
         '        env:',
         '          NODE_VERSION: ${{ steps.node.outputs.version }}',
         `          SMOKE_ADDRESS: \${{ ${REHEARSING} && 'http://127.0.0.1:8080' || steps.deploy.outputs.address }}`,
-        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.json,smoke-checks.home.json' }}`,
+        `          SMOKE_CHECKS: \${{ ${REHEARSING} && 'tests/fixtures/smoke-site/smoke-checks.json' || 'smoke-checks.holding.json' }}`,
         '        run: |',
         '          docker run --rm --network host --volume "$PWD:/source:ro" --env SMOKE_ADDRESS --env SMOKE_CHECKS "node:$NODE_VERSION" \\',
         "            sh -c 'cp -R /source /work && cd /work && node scripts/npm-ci.ts && node_modules/.bin/playwright install --with-deps --only-shell chromium && node scripts/smoke.ts'",
