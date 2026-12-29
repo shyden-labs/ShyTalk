@@ -20,7 +20,7 @@ import { E2E_APPEAL_TOKEN, E2E_TICKET_TOKEN, builtShydeskOrigin } from '../suppo
 import { HELLOS } from '../../apps/web/src/brand.ts';
 import { HOLDING_FACTS, BRAND_FONTS, NARROW_WIDTH, PHONE_WIDTH, wantedFacts, type HoldingFacts } from '../support/holding-facts.ts';
 import { LEGAL_DOCS, legalLines, legalLocale, legalPath } from '../../apps/web/src/legal/legal.ts';
-import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
+import { ACCOUNT_PRIVACY_KEYS, SUPPORT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 import { pagePath, pageUrl, sitePages } from '../../apps/web/src/preview.ts';
 import { PAGE_FILES, PREVIEW_FACTS, PREVIEW_TAGS, builtSiteOrigin, wantedPreview, type PreviewFacts } from '../support/link-preview.ts';
 import { MILESTONES, ROADMAP_DRAWING, boardDelivery, linePattern, stateEndings, type RoadmapDrawing } from '../support/roadmap-page.ts';
@@ -244,10 +244,14 @@ for (const { lang, locale, prefix } of LANGUAGES) {
         await expect.soft(note).toBeVisible();
         await expect.soft(note).toHaveText(t(locale, 'footer.englishOnly'));
       }
-      // #171 AC4: the privacy page shows what an account keeps, in English and in Indonesian.
+      // #171 AC4 and #717 AC3: the privacy page shows what an account and a support request keep, in English and in
+      // Indonesian, under the pages' version date.
       if (doc === 'privacy') {
+        await expect
+          .soft(page.locator('main').getByText(words.common.version.replace('{date}', '2026-12-29'), { exact: true }))
+          .toBeVisible();
         const privacy = words.privacy as Record<string, string | undefined>;
-        for (const key of ACCOUNT_PRIVACY_KEYS) {
+        for (const key of [...ACCOUNT_PRIVACY_KEYS, ...SUPPORT_PRIVACY_KEYS]) {
           await expect.soft(page.locator('main').getByText(privacy[key] ?? `(no privacy.${key})`, { exact: true }), key).toBeVisible();
         }
       }
