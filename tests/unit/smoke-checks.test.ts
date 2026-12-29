@@ -27,6 +27,10 @@ const TOKEN = '[name="cf-turnstile-response"]';
 /** ShyDesk's piece says its view drew in data-state, the same in every language; `form.panel` would not tell a drawn
  * view from a refused one (shyden-labs/shydesk#339, its docs/embedding.md, "Testing the piece"). */
 const READY = 'shydesk-support[data-state="ready"]';
+/** Google's drawn button, its iframe inside our container (Google Identity Services). */
+const GOOGLE_BUTTON = '#google-sign-in iframe[src^="https://accounts.google.com/gsi/button"]';
+/** Apple's drawn button inside our container (Sign in with Apple JS). */
+const APPLE_BUTTON = '#appleid-signin [role="button"]';
 
 describe("ShyTalk's after-deploy checks", () => {
   // ShyDesk's piece says it is ready in data-state, the same in every language (shyden-labs/repo-template#246); its
@@ -44,12 +48,17 @@ describe("ShyTalk's after-deploy checks", () => {
   // On DEV alone (shyden-labs/ShyTalk#700): live ShyDesk sets no data-state before its v0.1.0 and has no fixture,
   // and its real Turnstile key is no test key. ShyDesk's DEV fixture ticket and appeal (shyden-labs/shydesk#449)
   // come in by placeholder from the `dev` environment's secrets.
-  it('checks on DEV the support form with Turnstile’s token, the ticket page and the appeal page, each drawn in all five languages', () => {
+  it('checks on DEV the support form with Turnstile’s token, the ticket page and the appeal page, each drawn in all five languages, and Google’s and Apple’s buttons drawn on the sign-in page', () => {
     expect(plan('smoke-checks.dev.json').checks).toEqual(
       LANGUAGES.flatMap(([language, prefix]) => [
         { kind: 'drawn', name: `support form in ${language}`, path: `${prefix}/support`, selector: READY, filled: TOKEN },
         { kind: 'drawn', name: `ticket page in ${language}`, path: `${prefix}/support/ticket#t=\${SMOKE_SHYDESK_TICKET}`, selector: READY },
         { kind: 'drawn', name: `appeal page in ${language}`, path: `${prefix}/appeal#appeal=\${SMOKE_SHYDESK_APPEAL}`, selector: READY },
+      ]).concat([
+        // Google draws its button only on an origin its client lists, which CI's https://127.0.0.1 is not, so DEV is
+        // where both vendors' drawn buttons are checked (shyden-labs/ShyTalk#712, plan Task 5 Step 2a and Task 7).
+        { kind: 'drawn', name: 'Sign in with Google on the sign-in page', path: '/sign-in/', selector: GOOGLE_BUTTON },
+        { kind: 'drawn', name: 'Sign in with Apple on the sign-in page', path: '/sign-in/', selector: APPLE_BUTTON },
       ]),
     );
   });
