@@ -143,6 +143,49 @@ describe('deploy-test.yml', () => {
     expect(step).toContain('--dry-run --env test');
   });
 
+  // shyden-labs/ShyTalk#428: the busy gate reads the account's usage with its own read-only analytics token and emails
+  // the operator; both are release secrets, so a missing one fails the job-start check by name. The account id is a
+  // variable, and a missing one stops the deploy naming it; the limit scale goes in only when it is set.
+  it('hands the busy gate its token, alert address and account, and puts them after the ShyDesk secret', () => {
+    const releaseSecrets = JSON.parse(readFileSync('.github/release-secrets.json', 'utf8')) as Record<string, string[]>;
+    for (const environment of ['test', 'production']) {
+      expect(releaseSecrets[environment]).toEqual(expect.arrayContaining(['CF_ANALYTICS_TOKEN', 'OPERATOR_ALERT_EMAIL']));
+    }
+    const step = stepNamed('deploy-test', 'Deploy to test');
+    for (const line of [
+      '          CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}',
+      '          OPERATOR_ALERT_EMAIL: ${{ secrets.OPERATOR_ALERT_EMAIL }}',
+      '          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}',
+      '          BUSY_LIMITS_SCALE: ${{ vars.BUSY_LIMITS_SCALE }}',
+    ]) {
+      expect(step).toContain(line);
+    }
+    const missing = step.indexOf('if [ -z $CF_ACCOUNT_ID ]; then');
+    const named = step.indexOf(
+      'echo ::error title=CF_ACCOUNT_ID missing::Set CF_ACCOUNT_ID in the $TARGET environment variables (shyden-labs/ShyTalk#428); until then the busy gate cannot read the usage.',
+    );
+    const scale = step.indexOf(
+      'busy_scale=(); if [ -n $BUSY_LIMITS_SCALE ]; then busy_scale=(--var BUSY_LIMITS_SCALE:$BUSY_LIMITS_SCALE); fi',
+    );
+    const deploy = step.indexOf(
+      '$GITHUB_WORKSPACE/node_modules/.bin/wrangler deploy --env $TARGET --var SIGNUPS_OPEN:$SIGNUPS_OPEN --var CF_ACCOUNT_ID:$CF_ACCOUNT_ID ${busy_scale[@]} ||',
+    );
+    const shydesk = step.indexOf('wrangler secret put SHYDESK_CALLBACK_SECRET --env $TARGET ||');
+    const token = step.indexOf(
+      'printf %s $CF_ANALYTICS_TOKEN | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put CF_ANALYTICS_TOKEN --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET analytics token was not set; exit 1; }',
+    );
+    const email = step.indexOf(
+      'printf %s $OPERATOR_ALERT_EMAIL | $GITHUB_WORKSPACE/node_modules/.bin/wrangler secret put OPERATOR_ALERT_EMAIL --env $TARGET || { echo ::error title=deploy-$TARGET failed::the $TARGET alert address was not set; exit 1; }',
+    );
+    expect(missing).toBeGreaterThan(-1);
+    expect(named).toBeGreaterThan(missing);
+    expect(scale).toBeGreaterThan(named);
+    expect(deploy).toBeGreaterThan(scale);
+    expect(shydesk).toBeGreaterThan(deploy);
+    expect(token).toBeGreaterThan(shydesk);
+    expect(email).toBeGreaterThan(token);
+  });
+
   it('puts the Oracle mail secrets on test only after the deploy, as production does', () => {
     const step = stepNamed('deploy-test', 'Put the Oracle mail secrets');
     expect(runOf(step)).toBe(runOf(releaseStep('Put the Oracle mail secrets')));
