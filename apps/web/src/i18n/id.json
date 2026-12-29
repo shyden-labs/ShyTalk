@@ -105,6 +105,7 @@
     "failed": "Terjadi kesalahan. Silakan coba lagi nanti.",
     "signUpConfirmed": "Alamat email kamu sudah dikonfirmasi.",
     "signUpsClosed": "Pendaftaran baru sedang ditutup. Jika kamu sudah punya akun, kamu tetap bisa masuk.",
+    "busy": "ShyTalk sedang sibuk. Silakan coba lagi nanti. Jika kamu sudah punya akun, kamu tetap bisa masuk.",
     "recoveryStarted": "Pemulihan telah dimulai. Mulai {completesAt}, cara masuk baru dapat ditambahkan di perangkat ini.",
     "cancelTitle": "Batalkan pemulihan",
     "cancelIntro": "Tekan tombol untuk membatalkan pemulihan akun ShyTalk kamu.",

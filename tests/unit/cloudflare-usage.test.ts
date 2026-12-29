@@ -120,4 +120,27 @@ describe('readUsage', () => {
     expect(await readUsage(ENV, NOW, fetcherAnswering(new Response('<html>')))).toBeNull();
     expect(warn).toHaveBeenCalledWith('busy: analytics unreadable', expect.stringMatching(/^SyntaxError: /));
   });
+
+  it('answers null when fetch throws something that is not an Error, naming it', async () => {
+    const warn = quietWarnings();
+    // A thenable that rejects with a bare string, as some fetch polyfills do; the gate must still name it.
+    const rejectsWithText = {
+      then: (_resolve: unknown, reject: (reason: unknown) => void) => {
+        reject('socket closed');
+      },
+    };
+    const fetcher = vi.fn<typeof fetch>(() => rejectsWithText as unknown as Promise<Response>);
+    expect(await readUsage(ENV, NOW, fetcher)).toBeNull();
+    expect(warn).toHaveBeenCalledWith('busy: analytics unreadable', 'socket closed');
+  });
+
+  it('counts a product with no groups today as zero use', async () => {
+    const fetcher = fetcherAnswering(Response.json({ data: { viewer: { accounts: [{}] } } }));
+    expect(await readUsage(ENV, NOW, fetcher)).toEqual({
+      workersRequests: 0,
+      d1RowsRead: 0,
+      d1RowsWritten: 0,
+      doRequests: 0,
+    });
+  });
 });

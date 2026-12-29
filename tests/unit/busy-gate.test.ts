@@ -15,14 +15,22 @@ interface Statement {
   values: unknown[];
 }
 
-/** A D1 stand-in: no stored reading, and `alertChanges` rows changed by the alert's insert. */
-function fakeDb(alertChanges: number) {
+interface StoredRow {
+  read_at: number;
+  workers_requests: number;
+  d1_rows_read: number;
+  d1_rows_written: number;
+  do_requests: number;
+}
+
+/** A D1 stand-in: today's `stored` reading (none by default), and `alertChanges` rows changed by the alert's insert. */
+function fakeDb(alertChanges: number, stored: StoredRow | null = null) {
   const ran: Statement[] = [];
   const statement = (sql: string, values: unknown[] = []) => ({
     bind: (...bound: unknown[]) => statement(sql, bound),
     first: () => {
       ran.push({ sql, values });
-      return Promise.resolve(null);
+      return Promise.resolve(stored);
     },
     run: () => {
       ran.push({ sql, values });
@@ -102,5 +110,56 @@ describe('the busy alert email', () => {
     expect(await run.ask()).toBe(false);
     expect(run.mails).toHaveLength(0);
     expect(run.ran.some((statement) => statement.sql.startsWith('INSERT INTO busy_alert'))).toBe(false);
+  });
+});
+
+const CACHE_MS = 300_000;
+
+function storedRow(readAt: number, d1RowsWritten: number): StoredRow {
+  return { read_at: readAt, workers_requests: 0, d1_rows_read: 0, d1_rows_written: d1RowsWritten, do_requests: 0 };
+}
+
+function gateWithStored(stored: StoredRow | null, reading: Usage | null) {
+  const { db, ran } = fakeDb(1, stored);
+  const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+  const read = vi.fn<BusyDeps['read']>(() => Promise.resolve(reading));
+  const deps: BusyDeps = { now: () => NOW, read, send: () => Promise.resolve(SENT) };
+  return { ask: () => signUpsBusy(env, deps), read, ran };
+}
+
+describe("the busy gate's reading", () => {
+  it('uses a stored reading under 5 minutes old without asking the analytics', async () => {
+    const run = gateWithStored(storedRow(NOW.getTime() - CACHE_MS + 1, FREE_DAILY_LIMITS.d1RowsWritten * 0.95), none);
+    expect(await run.ask()).toBe(true);
+    expect(run.read).not.toHaveBeenCalled();
+  });
+
+  it('asks the analytics again once the stored reading is 5 minutes old', async () => {
+    const run = gateWithStored(storedRow(NOW.getTime() - CACHE_MS, FREE_DAILY_LIMITS.d1RowsWritten * 0.95), none);
+    expect(await run.ask()).toBe(false);
+    expect(run.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses today's stale reading when the analytics cannot be read, and keeps it another 5 minutes", async () => {
+    const run = gateWithStored(storedRow(NOW.getTime() - CACHE_MS * 3, FREE_DAILY_LIMITS.d1RowsWritten * 0.95), null);
+    expect(await run.ask()).toBe(true);
+    expect(run.ran.find((statement) => statement.sql.startsWith('UPDATE usage_reading'))?.values).toEqual([NOW.getTime(), '2026-12-29']);
+  });
+
+  it('never pauses when the usage is unknown, storing nothing', async () => {
+    const run = gateWithStored(null, null);
+    expect(await run.ask()).toBe(false);
+    expect(run.ran.some((statement) => !statement.sql.startsWith('SELECT'))).toBe(false);
+  });
+
+  it('uses the real clock when no stand-ins are given', async () => {
+    vi.useFakeTimers({ now: NOW });
+    try {
+      const { db, ran } = fakeDb(1, storedRow(NOW.getTime(), 0));
+      expect(await signUpsBusy({ DB: db } as unknown as BusyEnv)).toBe(false);
+      expect(ran[0]?.values).toEqual(['2026-12-29']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
