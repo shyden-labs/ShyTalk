@@ -25,7 +25,7 @@ import { json } from '../http.ts';
 import { isMemberBlocked, listOf, type AuthEnv, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { appSession, signedOut } from './session.ts';
 import { newToken } from './email-code.ts';
-import { challengeAnswer, secondStepsOf, type SecondStepMethod } from './second-step.ts';
+import { issueChallenge, secondStepsOf, type SecondStepMethod } from './second-step.ts';
 
 /** The Workers rate-limiting binding (wrangler.json `ratelimits`). */
 export interface RateLimit {
@@ -123,44 +123,69 @@ export async function handleSignIn(
 
   // A member is made only by a request naming the current terms while sign-ups are open (shyden-labs/ShyTalk#142, #314).
   // While ShyTalk is busy no member is made (shyden-labs/ShyTalk#428); an existing member still signs in.
-  const paused = given.terms !== null && signUpsOpen(env) && (await busy());
-  const requestSignUp = given.terms !== null && signUpsOpen(env) && !paused;
-  const started = Date.now();
-  const signedIn = await signInSocial(auth, provider, given, requestSignUp, paused);
-  if (signedIn instanceof Response) return signedIn;
-  const signUp = given.terms !== null && requestSignUp ? { terms: given.terms, locale: given.locale, started } : null;
-  return finishSignIn(env, auth, provider, signedIn, signUp);
+  return outcomeAsJson(await decideProviderSignIn(env, auth, provider, given, busy));
 }
 
 /** What a Google or Apple sign-in came to (shyden-labs/ShyTalk#712): the app's route and the website's return each answer it their own way. */
 export type ProviderOutcome =
   | { kind: 'signedIn'; token: string; userId: string }
   | { kind: 'secondStep'; challenge: string; methods: SecondStepMethod[] }
-  | {
-      kind: 'refused';
-      error: 'no_account' | 'sign_ups_closed' | 'terms_changed' | 'member_blocked' | 'sign_in_refused' | 'busy' | 'failed';
-    };
+  | { kind: 'refused'; error: Refusal };
 
-export function decideProviderSignIn(
+type Refusal = 'no_account' | 'sign_ups_closed' | 'terms_changed' | 'member_blocked' | 'sign_in_refused' | 'busy' | 'failed';
+
+/**
+ * The one decision for every Google and Apple sign-in (shyden-labs/ShyTalk#712). A member is made only by a request
+ * naming the current terms while sign-ups are open (shyden-labs/ShyTalk#142, #314); while ShyTalk is busy no member is
+ * made (shyden-labs/ShyTalk#428), but an existing member still signs in. `given.terms` other than the current ones is
+ * refused: the website read them at its start, and a deploy since can have changed them.
+ */
+export async function decideProviderSignIn(
   env: SignInEnv,
   auth: ShyTalkAuth,
   provider: Provider,
   given: Credentials,
   busy: () => Promise<boolean>,
 ): Promise<ProviderOutcome> {
-  return Promise.reject(new Error(`not built yet: ${env.ENVIRONMENT_NAME} ${typeof auth} ${provider} ${given.locale} ${typeof busy}`));
+  if (given.terms !== null && given.terms !== LEGAL_VERSION) return refused('terms_changed');
+  const paused = given.terms !== null && signUpsOpen(env) && (await busy());
+  const requestSignUp = given.terms !== null && signUpsOpen(env) && !paused;
+  const started = Date.now();
+  const signedIn = await signInSocial(auth, provider, given, requestSignUp, paused);
+  if ('kind' in signedIn) return signedIn;
+  const signUp = given.terms !== null && requestSignUp ? { terms: given.terms, locale: given.locale, started } : null;
+  return finishSignIn(env, auth, provider, signedIn, signUp);
+}
+
+const refused = (error: Refusal): ProviderOutcome => ({ kind: 'refused', error });
+
+const REFUSAL_STATUS: Record<Exclude<Refusal, 'busy' | 'failed' | 'sign_ups_closed'>, number> = {
+  no_account: 401,
+  sign_in_refused: 401,
+  member_blocked: 403,
+  terms_changed: 409,
+};
+
+/** The app route's answer to an outcome, the same as before the decision moved (shyden-labs/ShyTalk#712). */
+export function outcomeAsJson(outcome: ProviderOutcome): Response {
+  if (outcome.kind === 'signedIn') return json(200, { token: outcome.token, userId: outcome.userId });
+  if (outcome.kind === 'secondStep') return json(200, { secondStep: { challenge: outcome.challenge, methods: outcome.methods } });
+  if (outcome.error === 'busy') return busyAnswer(new Date());
+  if (outcome.error === 'failed') return json(500, { error: 'sign_in_failed' });
+  if (outcome.error === 'sign_ups_closed') return json(403, SIGN_UPS_CLOSED);
+  return json(REFUSAL_STATUS[outcome.error], { error: outcome.error });
 }
 
 type SignedIn = { token: string; user: { id: string; email: string; createdAt: Date | string } };
 
-/** Asks Better Auth to sign the member in; a refusal comes back as the answer to send. */
+/** Asks Better Auth to sign the member in; a refusal comes back as its outcome. */
 async function signInSocial(
   auth: ShyTalkAuth,
   provider: Provider,
   given: Credentials,
   requestSignUp: boolean,
   paused: boolean,
-): Promise<SignedIn | Response> {
+): Promise<SignedIn | ProviderOutcome> {
   try {
     const answer = await auth.api.signInSocial({
       body: {
@@ -176,14 +201,14 @@ async function signInSocial(
   }
 }
 
-/** The answer to send for Better Auth's refusal of a sign-in; anything that is not a refusal is thrown on. */
-function refusalOf(error: unknown, given: Credentials, paused: boolean): Response {
-  if (isMemberBlocked(error)) return json(403, { error: 'member_blocked' });
+/** The outcome of Better Auth's refusal of a sign-in; anything that is not a refusal is thrown on. */
+function refusalOf(error: unknown, given: Credentials, paused: boolean): ProviderOutcome {
+  if (isMemberBlocked(error)) return refused('member_blocked');
   if (!(error instanceof APIError)) throw error;
-  if (!isSignUpRefused(error)) return json(401, { error: 'sign_in_refused' });
+  if (!isSignUpRefused(error)) return refused('sign_in_refused');
   // No member holds this identity: the app shows the notice and asks again with the terms, unless sign-ups are closed.
-  if (given.terms === null) return json(401, { error: 'no_account' });
-  return paused ? busyAnswer(new Date()) : json(403, SIGN_UPS_CLOSED);
+  if (given.terms === null) return refused('no_account');
+  return refused(paused ? 'busy' : 'sign_ups_closed');
 }
 
 /**
@@ -197,7 +222,7 @@ async function finishSignIn(
   provider: Provider,
   signedIn: SignedIn,
   signUp: { terms: string; locale: Locale; started: number } | null,
-): Promise<Response> {
+): Promise<ProviderOutcome> {
   const context = await auth.$context;
   const actor = `user:${signedIn.user.id}`;
   // A member this call made keeps the terms they accepted; if that cannot be written, the member and session go.
@@ -207,21 +232,22 @@ async function finishSignIn(
     } catch {
       await context.internalAdapter.deleteSession(signedIn.token);
       await context.internalAdapter.deleteUser(signedIn.user.id);
-      return json(500, { error: 'sign_in_failed' });
+      return refused('failed');
     }
   }
   try {
     const methods = await secondStepsOf(env, signedIn.user.id);
     if (methods.length > 0) {
       await context.internalAdapter.deleteSession(signedIn.token);
-      return await challengeAnswer(env, signedIn.user, methods, Date.now(), newToken);
+      const challenge = await issueChallenge(env, signedIn.user.id, signedIn.user.email, Date.now(), newToken);
+      return { kind: 'secondStep', challenge, methods };
     }
     await env.DB.batch([audit(env, { actor, action: 'session.start', subject: actor, detail: { provider } })]);
   } catch {
     await context.internalAdapter.deleteSession(signedIn.token);
-    return json(500, { error: 'sign_in_failed' });
+    return refused('failed');
   }
-  return json(200, { token: signedIn.token, userId: signedIn.user.id });
+  return { kind: 'signedIn', token: signedIn.token, userId: signedIn.user.id };
 }
 
 /**
