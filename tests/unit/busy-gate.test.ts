@@ -56,6 +56,19 @@ function gate(reading: Usage, result: MailResult, alertChanges = 1, address: str
 }
 
 const SENT: MailResult = { ok: true, messageId: 'm-1' };
+
+/** Wraps a D1 stand-in so that running any statement starting with `prefix` rejects. */
+function failingAt(db: ReturnType<typeof fakeDb>['db'], prefix: string) {
+  return {
+    prepare: (sql: string) => {
+      const statement = db.prepare(sql);
+      if (!sql.startsWith(prefix)) return statement;
+      return { ...statement, bind: () => ({ ...statement.bind(), run: () => Promise.reject(new Error('disk full')) }) };
+    },
+  };
+}
+
+const nearlyFull: Usage = { workersRequests: 0, d1RowsRead: 0, d1RowsWritten: FREE_DAILY_LIMITS.d1RowsWritten * 0.95, doRequests: 0 };
 const FAILED: MailResult = { ok: false, reason: 'unavailable' };
 const none: Usage = { workersRequests: 0, d1RowsRead: 0, d1RowsWritten: 0, doRequests: 0 };
 
@@ -150,6 +163,58 @@ describe("the busy gate's reading", () => {
     const run = gateWithStored(null, null);
     expect(await run.ask()).toBe(false);
     expect(run.ran.some((statement) => !statement.sql.startsWith('SELECT'))).toBe(false);
+  });
+
+  it('fails open, naming why, when the analytics read throws (shyden-labs/ShyTalk#746)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db } = fakeDb(1, null);
+    const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    const read = vi.fn<BusyDeps['read']>(() => Promise.reject(new TypeError('boom')));
+    expect(await signUpsBusy(env, { now: () => NOW, read, send: () => Promise.resolve(SENT) })).toBe(false);
+    expect(logged).toHaveBeenCalledWith('busy: gate failed open', 'TypeError: boom');
+  });
+
+  it('fails open, naming why, when the database throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const db = {
+      prepare: () => {
+        throw new Error('no database');
+      },
+    };
+    const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    expect(await signUpsBusy(env, { now: () => NOW, read: () => Promise.resolve(none), send: () => Promise.resolve(SENT) })).toBe(false);
+    expect(logged).toHaveBeenCalledWith('busy: gate failed open', 'Error: no database');
+  });
+
+  it.each([
+    ['the alert claim', 'INSERT INTO busy_alert'],
+    ['the alert sent mark', 'UPDATE busy_alert'],
+    ['storing the fresh reading', 'INSERT INTO usage_reading'],
+  ])('still pauses at 95 percent when %s fails, naming why', async (_what, failing) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db } = fakeDb(1);
+    const env = { DB: failingAt(db, failing), OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    const deps: BusyDeps = { now: () => NOW, read: () => Promise.resolve(nearlyFull), send: () => Promise.resolve(SENT) };
+    expect(await signUpsBusy(env, deps)).toBe(true);
+    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^busy: .+ failed$/), 'Error: disk full');
+  });
+
+  it('still pauses at 95% when the mail send throws, naming why', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db } = fakeDb(1);
+    const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    const deps: BusyDeps = { now: () => NOW, read: () => Promise.resolve(nearlyFull), send: () => Promise.reject(new Error('disk full')) };
+    expect(await signUpsBusy(env, deps)).toBe(true);
+    expect(logged).toHaveBeenCalledWith('busy: alert failed', 'Error: disk full');
+  });
+
+  it("still pauses on today's stale reading when keeping it fails, naming why", async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db } = fakeDb(0, storedRow(NOW.getTime() - CACHE_MS * 3, FREE_DAILY_LIMITS.d1RowsWritten * 0.95));
+    const env = { DB: failingAt(db, 'UPDATE usage_reading'), OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    const deps: BusyDeps = { now: () => NOW, read: () => Promise.resolve(null), send: () => Promise.resolve(SENT) };
+    expect(await signUpsBusy(env, deps)).toBe(true);
+    expect(logged).toHaveBeenCalledWith('busy: storing the reading failed', 'Error: disk full');
   });
 
   it('uses the real clock when no stand-ins are given', async () => {

@@ -88,6 +88,11 @@ describe('readUsage', () => {
     expect(warn).toHaveBeenCalledWith('busy: analytics unreadable', 'HTTP 401');
   });
 
+  it('adds up the usage when the answer says its errors are null (shyden-labs/ShyTalk#746)', async () => {
+    const fetcher = fetcherAnswering(Response.json({ ...ANSWER, errors: null }));
+    expect(await readUsage(ENV, NOW, fetcher)).toEqual({ workersRequests: 15, d1RowsRead: 101, d1RowsWritten: 8, doRequests: 7 });
+  });
+
   it('answers null on GraphQL errors, naming them', async () => {
     const warn = quietWarnings();
     const fetcher = fetcherAnswering(Response.json({ data: null, errors: [{ message: 'unknown field' }] }));
