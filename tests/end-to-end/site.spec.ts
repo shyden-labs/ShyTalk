@@ -32,11 +32,11 @@ import { appHeaders } from '../support/app-headers.ts';
 import { updatedLine } from '../../apps/web/src/roadmap/view.ts';
 import { pageWords } from '../../apps/web/src/roadmap/words.ts';
 import { siteProviderIds } from '../../apps/web/src/provider-ids.ts';
-import { VENDOR_FRAMES } from '../support/vendor-frames.ts';
+import { VENDOR_CONTENT } from '../support/vendor-content.ts';
 
-/** axe over the page as it stands, leaving out only the vendors' own frames (`VENDOR_FRAMES`). */
+/** axe over the page as it stands, leaving out only what the vendors draw (`VENDOR_CONTENT`). */
 function axeScan(page: Page): AxeBuilder {
-  return VENDOR_FRAMES.reduce((builder, frame) => builder.exclude(frame), new AxeBuilder({ page }));
+  return VENDOR_CONTENT.reduce((builder, selector) => builder.exclude(selector), new AxeBuilder({ page }));
 }
 
 /**

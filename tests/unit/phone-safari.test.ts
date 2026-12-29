@@ -1,4 +1,5 @@
 import { SITE_LOOK } from '../support/site-look.ts';
+import { APPLE_BUTTON_LOOK, appleButtonLook } from '../support/apple-button-look.ts';
 import { FIELD_COLOURS } from '../support/control-contrast.ts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -283,6 +284,13 @@ describe('safariPage: reading the page', () => {
     const fake = appium({}, [look]);
     await expect(safariPage(fake.call, 's1', BASE).siteLook()).resolves.toEqual(look);
     expect(lastScript(fake).script).toBe(`return (${SITE_LOOK})();`);
+  });
+
+  it("reads Sign in with Apple's look with the shared in-page reader, and answers what it found (shyden-labs/ShyTalk#712)", async () => {
+    const look = appleButtonLook('Sign in with Apple');
+    const fake = appium({}, [look]);
+    await expect(safariPage(fake.call, 's1', BASE).appleButtonLook()).resolves.toEqual(look);
+    expect(lastScript(fake).script).toBe(`return (${APPLE_BUTTON_LOOK})();`);
   });
 
   it("reads each form field's colours with the shared in-page probe, and answers what it found (shyden-labs/ShyTalk#557)", async () => {
