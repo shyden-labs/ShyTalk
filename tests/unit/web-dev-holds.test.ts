@@ -54,7 +54,7 @@ const visit = (path: string, languages: string | null = null, secret: string | n
   const headers: Record<string, string> = {};
   if (secret !== null) headers[DOOR_SECRET_HEADER] = secret;
   if (languages !== null) headers['accept-language'] = languages;
-  return new Request(`https://dev.shytalk.app${path}`, { headers });
+  return new Request(`https://site.example.test${path}`, { headers });
 };
 
 describe('DEV while live holds (shyden-labs/ShyTalk#741)', () => {
