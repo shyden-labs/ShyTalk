@@ -27,3 +27,18 @@ export const ACCOUNT_PRIVACY_KEYS = [
   'othersSignIn',
   'staffAccount',
 ] as const;
+
+/**
+ * The privacy-policy lines that say what a support request keeps, for how long, and what stays after its text goes
+ * (shyden-labs/ShyTalk#717, for shyden-labs/shydesk#191 AC3): their own section, just before Contact.
+ */
+export const SUPPORT_PRIVACY_KEYS = [
+  'supportH',
+  'support',
+  'support1',
+  'support2',
+  'support3',
+  'supportKept',
+  'supportAfter',
+  'supportSpam',
+] as const;
