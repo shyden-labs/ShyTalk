@@ -16,6 +16,7 @@ import { PREVIEW_FACTS, PREVIEW_TAGS, type PreviewFacts } from '../support/link-
 import { BRAND_FONTS, HOLDING_FACTS, type HoldingFacts } from '../support/holding-facts.ts';
 import { MENU_LIVE, type MenuLive } from '../support/language-menu.ts';
 import { MARK_PAGE, ROADMAP_DRAWING, ROADMAP_FACTS, type RoadmapDrawing, type RoadmapFacts } from '../support/roadmap-page.ts';
+import { VENDOR_FRAMES } from '../support/vendor-frames.ts';
 
 /** One WebDriver request to Appium, answering the response's `value`. */
 export type WebDriverCall = (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
@@ -42,7 +43,7 @@ const TEXT = `const el = document.querySelector(arguments[0]);
 return el ? (el.textContent ?? '').replace(/\\s+/g, ' ').trim() : null;`;
 
 const AXE = `const done = arguments[arguments.length - 1];
-axe.run(document).then((r) => done(r.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))));`;
+axe.run({ exclude: ${JSON.stringify(VENDOR_FRAMES)} }).then((r) => done(r.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }))));`;
 
 /**
  * Arms one inert calibration touch and answers the middle of the screen to aim it at. A native touch reaches Safari

@@ -106,7 +106,7 @@
       "kind": "drawn",
       "name": "Sign in with Apple on the sign-in page",
       "path": "/sign-in/",
-      "selector": "#appleid-signin [role=\"button\"]"
+      "selector": "#apple-sign-in"
     }
   ]
 }
