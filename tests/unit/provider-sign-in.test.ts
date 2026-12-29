@@ -30,6 +30,13 @@ describe('nextStep', () => {
     });
   });
 
+  it('a 200 with a second step naming a method that is not text reads as a failure', () => {
+    expect(nextStep({ status: 200, body: { secondStep: { challenge: 'c1', methods: ['totp', 7] } } }, false)).toEqual({
+      kind: 'say',
+      line: 'failed',
+    });
+  });
+
   it('a 200 with neither a token nor a second step reads as a failure', () => {
     expect(nextStep({ status: 200, body: null }, false)).toEqual({ kind: 'say', line: 'failed' });
   });
@@ -70,6 +77,10 @@ describe('nextStep', () => {
 describe('providerBody', () => {
   it('Google without terms sends the token and language only', () => {
     expect(providerBody('google', 'tok', null, null, 'th')).toEqual({ idToken: 'tok', locale: 'th' });
+  });
+
+  it('Google never sends a nonce, even when given one', () => {
+    expect(providerBody('google', 'tok', 'n1', null, 'en')).toEqual({ idToken: 'tok', locale: 'en' });
   });
 
   it('Google with terms adds them', () => {
