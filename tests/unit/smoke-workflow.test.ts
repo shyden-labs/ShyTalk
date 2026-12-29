@@ -84,9 +84,18 @@ describe('smoke.yml', () => {
     expect(smokeJob()).not.toMatch(/playwright install|apt-get|python3/);
   });
 
+  // shyden-labs/ShyTalk#734: PR 735's first run (52489590558) failed at the install with "fatal: not in a git directory":
+  // the image runs as root and the checkout belongs to the runner's user, so git refuses it, as in the end-to-end jobs.
+  it('marks the checkout safe for git before anything runs git, with the end-to-end jobs’ own line', () => {
+    const line = '      - run: git config --global --add safe.directory $GITHUB_WORKSPACE';
+    expect(read('ci.yml')).toContain(`${line}\n`);
+    expect(steps()[1]?.trimEnd()).toBe(line);
+  });
+
   it('runs its steps in order: Node, the pass, the install, the rehearsal site, the checks', () => {
     expect(steps().map((step) => step.split('\n')[0]?.trim())).toEqual([
       '- uses: actions/checkout@<sha>',
+      '- run: git config --global --add safe.directory $GITHUB_WORKSPACE',
       '- id: node',
       '- uses: actions/setup-node@<sha>',
       '- name: Mint the DEV pass',
