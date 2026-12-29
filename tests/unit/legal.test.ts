@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { LEGAL_DOCS, englishOnlyNoteLocale, legalBlocks, legalLines, legalPath } from '../../apps/web/src/legal/legal.ts';
+import { LEGAL_DOCS, LEGAL_VERSION, englishOnlyNoteLocale, legalBlocks, legalLines, legalPath } from '../../apps/web/src/legal/legal.ts';
 import { LOCALES, t } from '../../apps/web/src/i18n/t.ts';
-import { ACCOUNT_PRIVACY_KEYS } from '../support/account-privacy.ts';
+import { ACCOUNT_PRIVACY_KEYS, SUPPORT_PRIVACY_KEYS } from '../support/account-privacy.ts';
 
 /**
  * The legal pages (plan 3 Task 6, shyden-labs/ShyTalk#56): English and
@@ -124,6 +124,34 @@ describe('the privacy policy on accounts', () => {
 
   it('says that an account, not only the form, has the rights', () => {
     expect(legalLines('en').privacy.rights).toBe('Anyone who has used the form, or has an account, can, free of charge:');
+  });
+});
+
+// #717: the privacy policy says what a support request keeps, for how long, and what stays after its text goes,
+// in both languages, in its own section just before Contact, and the pages carry the date of that change.
+describe('the privacy policy on support requests', () => {
+  it.each(['en', 'id'] as const)('has every support line in %s', (locale) => {
+    const privacy = legalLines(locale).privacy as Record<string, string | undefined>;
+    expect(SUPPORT_PRIVACY_KEYS.filter((key) => !privacy[key]?.trim())).toEqual([]);
+  });
+
+  it('puts what a support request keeps just before Contact', () => {
+    const keys = Object.keys(legalLines('en').privacy);
+    expect(keys.slice(keys.indexOf('rightsLaw') + 1, keys.indexOf('contactH'))).toEqual([...SUPPORT_PRIVACY_KEYS]);
+  });
+
+  it('quotes the help desk’s keep times and what stays after the text goes', () => {
+    const privacy = legalLines('en').privacy as Record<string, string | undefined>;
+    expect(privacy.supportKept).toBe(
+      'Messages are kept for 365 days, and photos and videos for 30 days, after the request is closed. They may be kept longer when the law requires it.',
+    );
+    expect(privacy.supportAfter).toBe(
+      'After that, only a record without the text stays: the request’s number, the product, the kind of request, its status and its dates.',
+    );
+  });
+
+  it('is dated the day of the change', () => {
+    expect(LEGAL_VERSION).toBe('2026-12-29');
   });
 });
 
