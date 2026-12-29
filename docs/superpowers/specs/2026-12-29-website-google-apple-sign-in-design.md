@@ -11,8 +11,9 @@ code.
 
 ## Goals
 
-- "Sign in with Google" and "Sign in with Apple" on the website's sign-in page (and the sign-up page), all 5 languages,
-  light and dark.
+- "Sign in with Google" and "Sign in with Apple" on the website's sign-in page, all 5 languages, light and dark. A new
+  member joins from there too (the sign-up page keeps the email code only: one place to join with a provider is
+  enough, YAGNI).
 - The existing server routes, `POST /api/app/sign-in/google {idToken}` and `POST /api/app/sign-in/apple {idToken,
   nonce}`, do the work: no second sign-in path on the server.
 - A signed-in website visitor holds the same cookie session the email code gives.
@@ -69,15 +70,14 @@ Adopted without asking (industry standard, per the global rule): approach 1.
 - Each environment's `GOOGLE_CLIENT_IDS` / `APPLE_AUDIENCES` gains its web id where one exists (DEV now). New Worker
   vars `WEB_GOOGLE_CLIENT_ID` and `WEB_APPLE_SERVICES_ID` hold the id the site uses, empty where none exists; a unit
   test checks each non-empty one is also in its environment's accepted list.
-- The sign-in and sign-up pages' policy adds exactly what each vendor documents: Google's "Content Security Policy"
+- The sign-in page's policy adds exactly what each vendor documents: Google's "Content Security Policy"
   list for GIS (`https://accounts.google.com/gsi/client` script, `https://accounts.google.com/gsi/` frame and connect,
-  `https://accounts.google.com/gsi/style` style) and Apple's script host (`https://appleid.cdn-apple.com`), on those
-  pages only, and only for a provider the environment names. The plan reads each vendor page and records the exact
-  values.
+  `https://accounts.google.com/gsi/style` style) and Apple's script host (`https://appleid.cdn-apple.com`), on that
+  page only, and only for a provider the environment names. Values read from the vendors' pages 29 Dec are in the plan.
 
 ### Site
 
-- `SignIn.astro` (and the sign-up page) render each provider's button only when the build's environment names its web
+- `SignIn.astro` renders each provider's button only when the build's environment names its web
   id, beside the email code, with the page's language passed to the vendor (Google `locale`, Apple's per-language
   script path). Light and dark: Google's `theme` (`outline` / `filled_black`) and Apple's `data-color` follow the
   page's colour scheme.
@@ -85,10 +85,10 @@ Adopted without asking (industry standard, per the global rule): approach 1.
 - After the route answers, the page goes the same way as the email code: the account page, a #677 second step, or the
   existing messages (`signInRefused`, `memberBlocked`, `tooMany`, `failed`).
 - `401 no_account`: the page shows the sign-up notice and the same terms checkbox the email sign-up uses (never
-  pre-ticked); ticking it and pressing "Join" re-asks the vendor and sends the new token with `terms`. `403` sign-ups
+  pre-ticked); ticking it and pressing the provider's button again asks the vendor and sends the new token with `terms`. `403` sign-ups
   closed and `409 terms_changed` show the sign-up page's existing lines. (A Google or Apple ID token is used once;
   asking again is the vendors' flow, not a retry.)
-- New lines (the "or" between the two ways in, "Join", any new notice) go in all 5 languages, each read back by Google
+- New lines (the "or" between the two ways in, the no-account notice) go in all 5 languages, each read back by Google
   Cloud Translation before commit, with the per-line writer/reader table.
 
 ### Tests (red first, each read failing by name before its code)
