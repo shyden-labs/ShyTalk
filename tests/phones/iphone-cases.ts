@@ -1086,7 +1086,7 @@ function freshAddress(locale: Locale): string {
 
 /** The sign-in page's provider section (shyden-labs/ShyTalk#712), as tests/end-to-end/site.spec.ts names it. */
 const PROVIDER_SECTION = '[data-testid="provider-sign-in"]';
-/** Our container for Google's button, shown once Google's script has loaded (its drawn button is DEV's smoke's, #712). */
+/** Our container for Google's button, shown once Google's script has loaded (Google's drawn button is checked on DEV after each deploy, shyden-labs/ShyTalk#712). */
 const GOOGLE_CONTAINER = '#google-sign-in';
 /** Apple's drawn button inside our container (Sign in with Apple JS). */
 const APPLE_BUTTON = '#appleid-signin [role="button"]';
