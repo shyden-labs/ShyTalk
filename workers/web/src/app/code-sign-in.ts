@@ -12,7 +12,7 @@ import { isMemberBlocked, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { json } from '../http.ts';
 import { normaliseAddress } from './email-code.ts';
 import { objectBody } from './email-routes.ts';
-import { spendChallenge, takeChallenge } from './second-step.ts';
+import { challengeOf, spendChallenge, spentChallengeCookie, takeChallenge } from './second-step.ts';
 import { signInAllowed, type SignInEnv } from './sign-in.ts';
 
 /** Checks a code for an address: the member and, for a recovery code, the codes left; null for any refusal. */
@@ -89,7 +89,8 @@ export async function handleCodeSignIn(
   // A code answers a second step only: its challenge names the member and address the first step proved
   // (shyden-labs/ShyTalk#677). An unknown one counts against the connection alone, then is refused.
   const at = now();
-  const challenge = await takeChallenge(env, body?.['challenge'], at);
+  const given = challengeOf(request, body);
+  const challenge = await takeChallenge(env, given, at);
   if (!(await signInAllowed(env, request, challenge?.email ?? null))) return json(429, { error: 'slow_down' });
   if (challenge === null) return refused();
 
@@ -97,7 +98,7 @@ export async function handleCodeSignIn(
   if (email === null) return refused();
   const verified = await verify(email, code, at);
   if (verified?.userId !== challenge.userId) return refused();
-  if (!(await spendChallenge(env, body?.['challenge'] as string, at))) return refused();
+  if (!(await spendChallenge(env, given as string, at))) return refused();
 
   // Every method used is audited (AC7): an authenticator as a method, a recovery code as a code with those left.
   const used =
@@ -106,9 +107,11 @@ export async function handleCodeSignIn(
       : [{ action: 'method.use', detail: { kind: 'totp' } }];
   const started = await startSession(env, auth, verified.userId, { method: kind }, used);
   if (started instanceof Response) return started;
-  return withSession(auth, started.token, {
+  const answer = await withSession(auth, started.token, {
     token: started.token,
     userId: verified.userId,
     ...(kind === 'recovery-code' ? { left: verified.left } : {}),
   });
+  answer.headers.append('set-cookie', spentChallengeCookie);
+  return answer;
 }

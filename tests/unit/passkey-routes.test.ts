@@ -6,6 +6,7 @@ import { memoryAdapter } from 'better-auth/adapters/memory';
 import { APIError } from 'better-auth/api';
 import { createAuth } from '../../workers/web/src/auth/better-auth.ts';
 import { tokenHash } from '../../workers/web/src/app/email-code.ts';
+import { SECOND_STEP_COOKIE, spentChallengeCookie } from '../../workers/web/src/app/second-step.ts';
 import { passkeyHooks, type PreparedPasskeys } from '../../workers/web/src/app/passkey-hooks.ts';
 import { handlePasskey, type PasskeyOperation, type PasskeyRouteDeps } from '../../workers/web/src/app/passkey.ts';
 import type { AppSession } from '../../workers/web/src/app/session.ts';
@@ -477,6 +478,53 @@ describe('a passkey is only a second step (shyden-labs/ShyTalk#677 AC1, AC2)', (
     w.secondSteps.set('c-new', 'u-new');
     expect((await signInThrough(w.deps, credential)).status).toBe(200);
     expect(w.secondSteps.has('c-new')).toBe(false);
+  });
+});
+
+// The website's second step (shyden-labs/ShyTalk#712 Task 2b): the challenge rides a cookie, never the address bar.
+describe('a passkey second step from the challenge cookie', () => {
+  const carried = `${SECOND_STEP_COOKIE}=c-new`;
+
+  async function registered() {
+    const hash = await tokenHash('sign-up-token');
+    const w = world({ identity: { kind: 'sign-up', userId: 'u-new', email: 'new@example.test', tokenHash: hash, terms: TERMS } });
+    const { credential } = await registerThrough(w.deps, 'sign-up-token');
+    w.events.length = 0;
+    w.secondSteps.set('c-new', 'u-new');
+    return { w, credential };
+  }
+
+  it('gives sign-in/options for the cookie alone', async () => {
+    const { w } = await registered();
+    const options = await call(w.deps, 'sign-in/options', {}, carried);
+    expect(options.status).toBe(200);
+    expect(((await options.json()) as { challenge?: string }).challenge).toEqual(expect.any(String));
+  });
+
+  it('signs in on sign-in/verify from the cookie alone, and spends that cookie', async () => {
+    const { w, credential } = await registered();
+    const options = await call(w.deps, 'sign-in/options', {}, carried);
+    const { challenge } = (await options.json()) as { challenge: string };
+    const response = await assert(credential, { rpId: RP, origin: ORIGIN, challenge });
+    const answer = await call(w.deps, 'sign-in/verify', { response }, `${cookiesFrom(options)}; ${carried}`);
+    expect(answer.status).toBe(200);
+    expect(((await answer.json()) as { userId: string }).userId).toBe('u-new');
+    expect(answer.headers.getSetCookie()).toContain(spentChallengeCookie);
+    expect(w.secondSteps.has('c-new')).toBe(false);
+    expect(w.events).toEqual(['signed-in:u-new']);
+  });
+
+  it("leaves the cookie when the cookie's challenge names another member", async () => {
+    const { w, credential } = await registered();
+    w.secondSteps.set('c-other', 'u-other');
+    const other = `${SECOND_STEP_COOKIE}=c-other`;
+    const options = await call(w.deps, 'sign-in/options', {}, other);
+    const { challenge } = (await options.json()) as { challenge: string };
+    const response = await assert(credential, { rpId: RP, origin: ORIGIN, challenge });
+    const answer = await call(w.deps, 'sign-in/verify', { response }, `${cookiesFrom(options)}; ${other}`);
+    expect(answer.status).toBe(401);
+    expect(answer.headers.getSetCookie()).not.toContain(spentChallengeCookie);
+    expect(w.secondSteps.has('c-other')).toBe(true);
   });
 });
 
