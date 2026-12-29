@@ -352,7 +352,7 @@ describe('the smoke after the production deploy', () => {
       (JSON.parse(readFileSync('workers/web/wrangler.json', 'utf8')) as { env: { prod: { vars: { HOLDING?: string } } } }).env.prod.vars
         .HOLDING === 'true';
     const step = stepNamed('deploy-prod', 'Check production is healthy');
-    expect({ holds, holding: step.includes("|| 'smoke-checks.holding.json' }}") }).toEqual({ holds: true, holding: true });
+    expect({ holds, holding: step.includes('|| smoke-checks.holding.json }}') }).toEqual({ holds: true, holding: true });
   });
 
   it('checks the address the deploy wrote, or the rehearsal site when rehearsing', () => {

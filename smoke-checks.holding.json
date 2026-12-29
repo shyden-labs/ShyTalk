@@ -1,0 +1,33 @@
+{
+  "ceilingSeconds": 60,
+  "checks": [
+    {
+      "kind": "page",
+      "name": "holding page in English",
+      "path": "/",
+      "marker": "<p class=\"tagline\">Learn languages and cultures by talking."
+    },
+    {
+      "kind": "page",
+      "name": "holding page in Indonesian",
+      "path": "/id/",
+      "marker": "<p class=\"tagline\">Belajar bahasa dan budaya dengan bercakap-cakap."
+    },
+    { "kind": "page", "name": "holding page in Thai", "path": "/th/", "marker": "<p class=\"tagline\">เรียนภาษาและวัฒนธรรมด้วยการพูดคุย" },
+    {
+      "kind": "page",
+      "name": "holding page in Vietnamese",
+      "path": "/vi/",
+      "marker": "<p class=\"tagline\">Học ngôn ngữ và văn hóa qua trò chuyện."
+    },
+    { "kind": "page", "name": "holding page in Chinese", "path": "/zh/", "marker": "<p class=\"tagline\">在交谈中学习语言和文化。" },
+    { "kind": "page", "name": "privacy policy", "path": "/privacy", "marker": "<h1>Privacy policy" },
+    { "kind": "page", "name": "terms", "path": "/terms", "marker": "<h1>Terms of use" },
+    { "kind": "page", "name": "community guidelines", "path": "/guidelines", "marker": "<h1>Community guidelines" },
+    { "kind": "page", "name": "privacy policy in Indonesian", "path": "/id/privacy", "marker": "<h1>Kebijakan privasi" },
+    { "kind": "page", "name": "terms in Indonesian", "path": "/id/terms", "marker": "<h1>Ketentuan penggunaan" },
+    { "kind": "page", "name": "community guidelines in Indonesian", "path": "/id/guidelines", "marker": "<h1>Pedoman komunitas" },
+    { "kind": "page", "name": "roadmap page", "path": "/roadmap", "marker": "<h1>The road to launch" },
+    { "kind": "ready", "name": "support page’s ShyDesk piece", "path": "/support", "selector": "shydesk-support[data-state=\"ready\"]" }
+  ]
+}
