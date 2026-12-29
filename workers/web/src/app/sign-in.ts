@@ -25,7 +25,7 @@ import { json } from '../http.ts';
 import { isMemberBlocked, listOf, type AuthEnv, type ShyTalkAuth } from '../auth/better-auth.ts';
 import { appSession, signedOut } from './session.ts';
 import { newToken } from './email-code.ts';
-import { challengeAnswer, secondStepsOf } from './second-step.ts';
+import { challengeAnswer, secondStepsOf, type SecondStepMethod } from './second-step.ts';
 
 /** The Workers rate-limiting binding (wrangler.json `ratelimits`). */
 export interface RateLimit {
@@ -63,7 +63,7 @@ export type Provider = 'google' | 'apple';
 
 const methodNotAllowed = (): Response => new Response(null, { status: 405, headers: { allow: 'POST' } });
 
-interface Credentials {
+export interface Credentials {
   idToken: string;
   nonce?: string;
   /** The terms a first sign-in accepts (shyden-labs/ShyTalk#142): the current version, or null when none was sent. */
@@ -130,6 +130,25 @@ export async function handleSignIn(
   if (signedIn instanceof Response) return signedIn;
   const signUp = given.terms !== null && requestSignUp ? { terms: given.terms, locale: given.locale, started } : null;
   return finishSignIn(env, auth, provider, signedIn, signUp);
+}
+
+/** What a Google or Apple sign-in came to (shyden-labs/ShyTalk#712): the app's route and the website's return each answer it their own way. */
+export type ProviderOutcome =
+  | { kind: 'signedIn'; token: string; userId: string }
+  | { kind: 'secondStep'; challenge: string; methods: SecondStepMethod[] }
+  | {
+      kind: 'refused';
+      error: 'no_account' | 'sign_ups_closed' | 'terms_changed' | 'member_blocked' | 'sign_in_refused' | 'busy' | 'failed';
+    };
+
+export function decideProviderSignIn(
+  env: SignInEnv,
+  auth: ShyTalkAuth,
+  provider: Provider,
+  given: Credentials,
+  busy: () => Promise<boolean>,
+): Promise<ProviderOutcome> {
+  return Promise.reject(new Error(`not built yet: ${env.ENVIRONMENT_NAME} ${typeof auth} ${provider} ${given.locale} ${typeof busy}`));
 }
 
 type SignedIn = { token: string; user: { id: string; email: string; createdAt: Date | string } };
