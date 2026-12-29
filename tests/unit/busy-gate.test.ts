@@ -152,6 +152,27 @@ describe("the busy gate's reading", () => {
     expect(run.ran.some((statement) => !statement.sql.startsWith('SELECT'))).toBe(false);
   });
 
+  it('fails open, naming why, when the analytics read throws (shyden-labs/ShyTalk#746)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { db } = fakeDb(1, null);
+    const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    const read = vi.fn<BusyDeps['read']>(() => Promise.reject(new TypeError('boom')));
+    expect(await signUpsBusy(env, { now: () => NOW, read, send: () => Promise.resolve(SENT) })).toBe(false);
+    expect(logged).toHaveBeenCalledWith('busy: gate failed open', 'TypeError: boom');
+  });
+
+  it('fails open, naming why, when the database throws', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const db = {
+      prepare: () => {
+        throw new Error('no database');
+      },
+    };
+    const env = { DB: db, OPERATOR_ALERT_EMAIL: 'operator@example.test' } as unknown as BusyEnv;
+    expect(await signUpsBusy(env, { now: () => NOW, read: () => Promise.resolve(none), send: () => Promise.resolve(SENT) })).toBe(false);
+    expect(logged).toHaveBeenCalledWith('busy: gate failed open', 'Error: no database');
+  });
+
   it('uses the real clock when no stand-ins are given', async () => {
     vi.useFakeTimers({ now: NOW });
     try {
