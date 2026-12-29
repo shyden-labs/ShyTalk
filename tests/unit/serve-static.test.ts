@@ -88,7 +88,12 @@ describe('serveStatic', () => {
   });
 
   it('never serves a file outside its folder', () => {
-    for (const url of ['/../package.json', '/%2e%2e/package.json', '/drawn/../../package.json', '/%2E%2E%2Fpackage.json']) {
+    for (const url of [
+      '/../../../package.json',
+      '/%2e%2e/%2e%2e/%2e%2e/package.json',
+      '/drawn/../../../../package.json',
+      '/%2E%2E%2F%2E%2E%2F%2E%2E%2Fpackage.json',
+    ]) {
       expect(send(listener, 'GET', url), url).toEqual({ status: 404, type: 'text/plain; charset=utf-8', body: 'Not found' });
     }
   });
@@ -145,6 +150,13 @@ describe('main', () => {
     expect(send(given, 'GET', '/').body).toBe(readFileSync(`${ROOT}/index.html`, 'utf8'));
     close();
     await ended;
+  });
+
+  it('logs to the console when no logger is handed in', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    await expect(main([])).resolves.toBe(2);
+    expect(log).toHaveBeenCalledWith('usage: node scripts/serve-static.ts <folder> <port 1-65535>');
+    log.mockRestore();
   });
 
   it('ends 2, naming its usage, when the folder or port is missing or wrong', async () => {

@@ -1,15 +1,110 @@
-/** Red-first stub (shyden-labs/ShyTalk#734): the server is written once its tests are seen failing. */
-import type { RequestListener } from 'node:http';
+/**
+ * Serves one folder's files on 127.0.0.1, for the smoke job's rehearsal site (shyden-labs/ShyTalk#734). The smoke job
+ * runs in Microsoft's Playwright image, which has no python3, so `python3 -m http.server` gave way to this.
+ *
+ *   node scripts/serve-static.ts <folder> <port>
+ *
+ * A folder's address (ending in `/`) serves its index.html. Nothing outside the folder is ever served, and only GET
+ * and HEAD are answered. It runs until the server closes.
+ */
+import { createServer as httpCreateServer, type RequestListener, type ServerResponse } from 'node:http';
+import { readFileSync, statSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
+import { runIfEntry } from './cli.ts';
+
+const USAGE = 'usage: node scripts/serve-static.ts <folder> <port 1-65535>';
+
+/** The content type each served extension is sent with; any other file goes as bytes. */
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
+
+/** Ends a response with a short plain-text answer. */
+function answer(response: ServerResponse, status: number, text: string): void {
+  response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' }).end(text);
+}
+
+/** Whether the path names a file that is there. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Whether the path names a folder that is there. */
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** A request listener serving the files under `root`. */
+export function serveStatic(root: string): RequestListener {
+  const base = resolve(root);
+  return (request, response) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      answer(response, 405, 'Method not allowed');
+      return;
+    }
+    let path: string;
+    try {
+      path = decodeURIComponent((request.url ?? '').replace(/\?.*$/su, ''));
+    } catch {
+      path = '';
+    }
+    if (!path.startsWith('/')) {
+      answer(response, 400, 'Bad request');
+      return;
+    }
+    const file = resolve(base, `.${path.endsWith('/') ? `${path}index.html` : path}`);
+    if (!file.startsWith(`${base}${sep}`) || !isFile(file)) {
+      answer(response, 404, 'Not found');
+      return;
+    }
+    response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    response.end(request.method === 'HEAD' ? undefined : readFileSync(file));
+  };
+}
+
+/** The part of a server main uses. */
+export interface Server {
+  listen(port: number, host: string, ready: () => void): unknown;
+  on(event: 'close', done: () => void): unknown;
+}
 
 export interface Deps {
-  createServer: (listener: RequestListener) => unknown;
+  createServer: (listener: RequestListener) => Server;
   log: (line: string) => void;
 }
 
-export function serveStatic(root: string): RequestListener {
-  throw new Error(`not written yet: ${root}`);
+/** Serves the folder at the port until the server closes, then ends 0; ends 2 on a wrong folder or port. */
+export function main(args: string[], deps: Deps = { createServer: httpCreateServer, log: console.log }): Promise<number> {
+  const root = String(args[0]);
+  const port = String(args[1]);
+  if (args.length !== 2 || !isFolder(root) || !/^\d{1,5}$/.test(port)) {
+    deps.log(USAGE);
+    return Promise.resolve(2);
+  }
+  const number = Number(port);
+  if (number < 1 || number > 65_535) {
+    deps.log(USAGE);
+    return Promise.resolve(2);
+  }
+  return new Promise((done) => {
+    const server = deps.createServer(serveStatic(root));
+    server.on('close', () => {
+      done(0);
+    });
+    server.listen(number, '127.0.0.1', () => {
+      deps.log(`Serving ${root} on http://127.0.0.1:${String(number)}/`);
+    });
+  });
 }
 
-export function main(args: string[], deps: Deps): Promise<number> {
-  throw new Error(`not written yet: ${args.join(' ')} ${typeof deps.log}`);
-}
+await runIfEntry(import.meta.url, main);
