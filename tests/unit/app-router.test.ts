@@ -1,9 +1,10 @@
 import { appHeaders } from '../support/app-headers.ts';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
-import { isAppApi, readyForSignIn } from '../../workers/web/src/app/router.ts';
+import { isAppApi, readyForSignIn, webSignInDeps } from '../../workers/web/src/app/router.ts';
+import type { WebSignInDeps } from '../../workers/web/src/app/web-sign-in.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
 
 // The busy gate (shyden-labs/ShyTalk#428) reads Cloudflare's analytics, so here it is a stand-in each test sets.
@@ -490,5 +491,60 @@ describe('/api/web/sign-in/* (shyden-labs/ShyTalk#712)', () => {
   it('answers 404 while the sign-in settings are unset', async () => {
     const env404 = { ...env('dev'), WEB_GOOGLE_CLIENT_ID: 'web.apps.googleusercontent.com', GOOGLE_WEB_CLIENT_SECRET: 's' };
     expect((await handle(browser('/api/web/sign-in/google'), env404)).status).toBe(404);
+  });
+
+  describe("the routes' dependencies, as the router binds them", () => {
+    const depsFor = (env: WebEnv = signInReady()): WebSignInDeps => {
+      const ready = readyForSignIn(env);
+      if (ready === null) throw new Error('the test settings are not ready for sign-in');
+      return webSignInDeps(browser('/api/web/sign-in/google/callback'), ready);
+    };
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+
+    it("fetch is the Worker's own fetch, given the same request", async () => {
+      const seen: [Parameters<typeof fetch>[0], RequestInit | undefined][] = [];
+      vi.stubGlobal('fetch', (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        seen.push([input, init]);
+        return Promise.resolve(new Response('answered', { status: 201 }));
+      });
+      const init = { method: 'POST', body: 'code=abc' };
+      const response = await depsFor().fetch('https://oauth2.googleapis.com/token', init);
+      expect(response.status).toBe(201);
+      expect(await response.text()).toBe('answered');
+      expect(seen).toEqual([['https://oauth2.googleapis.com/token', init]]);
+    });
+
+    it("now is the clock's time", () => {
+      vi.spyOn(Date, 'now').mockReturnValue(1_767_000_000_000);
+      expect(depsFor().now()).toBe(1_767_000_000_000);
+    });
+
+    it('random gives fresh random bytes of the length asked', () => {
+      const deps = depsFor();
+      const first = deps.random(32);
+      expect(first).toBeInstanceOf(Uint8Array);
+      expect(first).toHaveLength(32);
+      expect(deps.random(32)).not.toEqual(first);
+    });
+
+    it('allowed counts this request against the sign-in limits', async () => {
+      expect(await depsFor().allowed()).toBe(true);
+      const limited = { ...signInReady(), SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: false }) } };
+      expect(await depsFor(limited).allowed()).toBe(false);
+    });
+
+    it('decide is the sign-in decision: a token that is not one is refused', async () => {
+      const outcome = await depsFor().decide('google', { idToken: 'not-a-token', nonce: 'n', terms: LEGAL_VERSION, locale: 'en' });
+      expect(outcome.kind).toBe('refused');
+    });
+
+    it("sessionCookie is Better Auth's signed session cookie for the token", async () => {
+      const cookie = await depsFor().sessionCookie('a-session-token');
+      expect(cookie).toMatch(/session_token=a-session-token\.[^;]+;/);
+      expect(cookie).toMatch(/HttpOnly/i);
+    });
   });
 });

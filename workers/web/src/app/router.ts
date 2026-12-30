@@ -16,7 +16,7 @@ import { d1UiStore, handleUi } from './ui.ts';
 import { emailDeps, handleEmailStart, handleEmailVerify } from './email-routes.ts';
 import { handleRecoveryCancel, handleRecoveryPending } from './recovery.ts';
 import { handleCodeSignIn, sessionCookie, type CodeKind } from './code-sign-in.ts';
-import { handleWebSignIn } from './web-sign-in.ts';
+import { handleWebSignIn, type WebSignInDeps } from './web-sign-in.ts';
 import { handleSignUpFinish } from './sign-up-finish.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
@@ -238,6 +238,11 @@ export function handleWebSignInRoute(request: Request, env: WebEnv): Promise<Res
     decide: (provider, given) => decideProviderSignIn(ready, auth, provider, given, busyGate(ready)),
     sessionCookie: (token) => sessionCookie(auth, token),
   });
+}
+
+/** The website sign-in routes' dependencies for one request (shyden-labs/ShyTalk#712). */
+export function webSignInDeps(request: Request, ready: ReadyEnv): WebSignInDeps {
+  throw new Error(`webSignInDeps is not written yet (${request.url}, ${ready.ENVIRONMENT_NAME})`);
 }
 
 /** A code sign-in: an authenticator code needs the TOTP key as well as the sign-in settings. */
