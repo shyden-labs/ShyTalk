@@ -75,6 +75,12 @@ describe('authorizeUrl', () => {
     });
   });
 
+  it('asks Google for no PKCE when it has no challenge', () => {
+    const query = params(authorizeUrl('google', { ...base, lang: 'th' }));
+    expect(query).not.toHaveProperty('code_challenge');
+    expect(query).not.toHaveProperty('code_challenge_method');
+  });
+
   it('asks Apple for a code posted back, with the email scope and no PKCE', () => {
     const url = authorizeUrl('apple', { ...base, codeChallenge: 'ignored', lang: 'th' });
     expect(url.startsWith('https://appleid.apple.com/auth/authorize?')).toBe(true);
@@ -174,11 +180,32 @@ describe('exchangeCode', () => {
     ['a refusal, even one carrying an ID token', answered(400, { error: 'invalid_grant', id_token: 'not-to-be-used' })],
     ['a 200 with no ID token', answered(200, { access_token: 'x' })],
     ['a 200 that is not JSON', vi.fn(() => Promise.resolve(new Response('<html>', { status: 200 })))],
+    ['a 200 whose JSON is not an object', answered(200, 'id_token')],
+    ['a 200 whose JSON is null', answered(200, null)],
     ['a network failure', vi.fn(() => Promise.reject(new TypeError('fetch failed')))],
   ])('is failed on %s', async (_, fetch) => {
     expect(
       await exchangeCode('google', { code: 'c', redirectUri: 'https://r.example/cb', verifier: 'v' }, ALL, { fetch, now: () => NOW }),
     ).toBe('failed');
+  });
+
+  it.each([
+    ['google', 'GOOGLE_WEB_CLIENT_SECRET'],
+    ['google', 'WEB_GOOGLE_CLIENT_ID'],
+    ['apple', 'APPLE_WEB_KEY'],
+  ] as const)('is failed, asking %s nothing, when %s is not set', async (provider, missing) => {
+    const fetch = answered(200, { id_token: 't' });
+    expect(await exchangeCode(provider, { code: 'c', redirectUri: 'https://r.example/cb' }, omit(missing), { fetch, now: () => NOW })).toBe(
+      'failed',
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends Google no code_verifier when it has none', async () => {
+    const fetch = answered(200, { id_token: 't' });
+    await exchangeCode('google', { code: 'c', redirectUri: 'https://r.example/cb' }, ALL, { fetch, now: () => NOW });
+    const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new URLSearchParams(init.body as string).has('code_verifier')).toBe(false);
   });
 
   it('is failed when the provider has not answered in 10 seconds, and leaves no timer behind', async () => {
@@ -236,6 +263,12 @@ describe('sealSignIn and openSignIn', () => {
     expect(await openSignIn(`${altered}.${signature}`, SECRET, NOW)).toBeNull();
     expect(await openSignIn(body, SECRET, NOW)).toBeNull();
     expect(await openSignIn(`${body}.!!`, SECRET, NOW)).toBeNull();
+    expect(await openSignIn(`!!.${signature}`, SECRET, NOW)).toBeNull();
+  });
+
+  it('refuses, without throwing, a signature that is not whole base64url', async () => {
+    const [body = ''] = (await sealSignIn(state, SECRET)).split('.');
+    expect(await openSignIn(`${body}.a`, SECRET, NOW)).toBeNull();
   });
 
   it('is not signed with Better Auth’s own key: an HMAC of the body under the raw secret does not open it', async () => {
