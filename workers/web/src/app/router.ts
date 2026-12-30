@@ -10,12 +10,13 @@ import { d1StaffFloorStore, handleStaffApi } from '../staff/floor-route.ts';
 import { handleStaffDocs } from '../staff/docs-route.ts';
 import type { WebEnv } from '../web.ts';
 import { getAuth } from '../auth/better-auth.ts';
-import { handleSignIn, handleSignOut, type Provider } from './sign-in.ts';
+import { decideProviderSignIn, handleSignIn, handleSignOut, signInAllowed, type Provider } from './sign-in.ts';
 import { handleAnnounce, handleLive } from './announcer.ts';
 import { d1UiStore, handleUi } from './ui.ts';
 import { emailDeps, handleEmailStart, handleEmailVerify } from './email-routes.ts';
 import { handleRecoveryCancel, handleRecoveryPending } from './recovery.ts';
-import { handleCodeSignIn, type CodeKind } from './code-sign-in.ts';
+import { handleCodeSignIn, sessionCookie, type CodeKind } from './code-sign-in.ts';
+import { handleWebSignIn } from './web-sign-in.ts';
 import { handleSignUpFinish } from './sign-up-finish.ts';
 import { handleTotpConfirm, handleTotpSetup } from './totp-routes.ts';
 import { handlePasskey, type PasskeyOperation } from './passkey.ts';
@@ -222,6 +223,21 @@ function routeAppApi(request: Request, env: WebEnv): Promise<Response> {
   if (provider !== undefined)
     return withSignIn((req, ready) => handleSignIn(req, ready, authFor(ready), provider, busyGate(ready)))(request, env);
   return Promise.resolve(json(404, { error: 'not_found' }));
+}
+
+/** `/api/web/sign-in/*` (shyden-labs/ShyTalk#712): the website's Google and Apple redirect sign-in; 404 until sign-in is set up. */
+export function handleWebSignInRoute(request: Request, env: WebEnv): Promise<Response> {
+  const ready = readyForSignIn(env);
+  if (ready === null) return Promise.resolve(json(404, { error: 'not_found' }));
+  const auth = authFor(ready);
+  return handleWebSignIn(request, ready, {
+    fetch: (input, init) => fetch(input, init),
+    now: () => Date.now(),
+    random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+    allowed: () => signInAllowed(ready, request, null),
+    decide: (provider, given) => decideProviderSignIn(ready, auth, provider, given, busyGate(ready)),
+    sessionCookie: (token) => sessionCookie(auth, token),
+  });
 }
 
 /** A code sign-in: an authenticator code needs the TOTP key as well as the sign-in settings. */

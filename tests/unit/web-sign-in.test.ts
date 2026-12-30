@@ -366,4 +366,9 @@ describe('the return', () => {
     const answer = await handleWebSignIn(new Request(`${SITE}/api/web/sign-in/google/other`), ENV, makeDeps().deps);
     expect(answer.status).toBe(404);
   });
+
+  it('answers 404 for a path below the return', async () => {
+    const answer = await handleWebSignIn(new Request(`${SITE}/api/web/sign-in/google/callback/extra`), ENV, makeDeps().deps);
+    expect(answer.status).toBe(404);
+  });
 });
