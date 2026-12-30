@@ -85,8 +85,12 @@ const attributes = (line: string | undefined): string[] =>
 const pairOf = (line: string | undefined): string => (line ?? '').split(';')[0] ?? '';
 const location = (answer: Response): string => answer.headers.get('location') ?? '';
 
-const startRequest = (which: string, query: Record<string, string> = { lang: 'en', terms: LEGAL_VERSION }, init?: RequestInit): Request =>
-  new Request(`${ORIGIN}/api/web/sign-in/${which}?${new URLSearchParams(query).toString()}`, init);
+/** A start as the sign-in page's own link sends it: the browser marks a same-origin navigation `Sec-Fetch-Site: same-origin`. */
+const startRequest = (
+  which: string,
+  query: Record<string, string> = { lang: 'en', terms: LEGAL_VERSION },
+  init: RequestInit = { headers: { 'sec-fetch-site': 'same-origin' } },
+): Request => new Request(`${ORIGIN}/api/web/sign-in/${which}?${new URLSearchParams(query).toString()}`, init);
 
 interface Started {
   answer: Response;
@@ -192,6 +196,50 @@ describe('the start', () => {
     expect.soft(location(answer)).toBe(expected);
     expect.soft(lineNamed(answer, SIGN_IN_COOKIE)).toBeUndefined();
     expect.soft(answer.headers.get('cache-control')).toBe('no-store');
+  });
+
+  // OWASP CSRF Prevention Cheat Sheet: Fetch Metadata first, then Origin, then Referer. Terms count as accepted only
+  // when the visitor came from ShyTalk's own sign-in page, never from a link on another site.
+  it.each([
+    ['another site', { 'sec-fetch-site': 'cross-site' }],
+    ['a sibling subdomain', { 'sec-fetch-site': 'same-site' }],
+    ['a typed address or bookmark', { 'sec-fetch-site': 'none' }],
+    ['no Fetch Metadata and another Origin', { origin: 'https://evil.example.test' }],
+    ['no Fetch Metadata and another Referer', { referer: 'https://evil.example.test/page' }],
+    ['no Fetch Metadata, Origin or Referer', {}],
+    ['a same-origin Origin overruled by cross-site Fetch Metadata', { 'sec-fetch-site': 'cross-site', origin: ORIGIN }],
+  ])('refuses terms from %s with a 303 to the sign-in page, setting no cookie', async (_name, headers) => {
+    const s = stand();
+    const answer = await handleWebSignIn(startRequest('google', { lang: 'id', terms: LEGAL_VERSION }, { headers }), env, s.deps);
+    expect.soft(answer.status).toBe(303);
+    expect.soft(location(answer)).toBe('/id/sign-in/?error=failed');
+    expect.soft(lineNamed(answer, SIGN_IN_COOKIE)).toBeUndefined();
+    expect.soft(answer.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it.each([
+    ['Fetch Metadata', { 'sec-fetch-site': 'same-origin' }],
+    ['the Origin, with no Fetch Metadata', { origin: ORIGIN }],
+    ['the Referer, with no Fetch Metadata or Origin', { referer: `${ORIGIN}/id/sign-in/` }],
+  ])('takes terms from ShyTalk itself, proven by %s', async (_name, headers) => {
+    const answer = await handleWebSignIn(startRequest('google', { lang: 'id', terms: LEGAL_VERSION }, { headers }), env, stand().deps);
+    expect.soft(answer.status).toBe(303);
+    expect.soft(new URL(location(answer)).origin).toBe('https://accounts.google.com');
+    expect
+      .soft(await openSignIn(pairOf(lineNamed(answer, SIGN_IN_COOKIE)).slice(SIGN_IN_COOKIE.length + 1), SECRET, NOW))
+      .toMatchObject({ terms: LEGAL_VERSION });
+  });
+
+  it('still starts a sign-in without terms from another site, since no terms are accepted by it', async () => {
+    const answer = await handleWebSignIn(
+      startRequest('google', { lang: 'en' }, { headers: { 'sec-fetch-site': 'cross-site' } }),
+      env,
+      stand().deps,
+    );
+    expect.soft(answer.status).toBe(303);
+    expect
+      .soft(await openSignIn(pairOf(lineNamed(answer, SIGN_IN_COOKIE)).slice(SIGN_IN_COOKIE.length + 1), SECRET, NOW))
+      .toMatchObject({ terms: null });
   });
 
   it('is 404 for a provider ShyTalk has no route for', async () => {

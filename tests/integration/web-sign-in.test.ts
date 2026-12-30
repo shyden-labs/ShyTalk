@@ -99,7 +99,11 @@ interface Started {
 /** Sends the start for `which` and reads what the vendor would be handed. */
 async function start(which: Provider, vendor: TokenEndpoint, terms: string | null): Promise<Started> {
   const query = new URLSearchParams({ lang: 'en', ...(terms === null ? {} : { terms }) });
-  const answer = await handleWebSignIn(new Request(`${ORIGIN}/api/web/sign-in/${which}?${query.toString()}`), env, depsFor(vendor));
+  const answer = await handleWebSignIn(
+    new Request(`${ORIGIN}/api/web/sign-in/${which}?${query.toString()}`, { headers: { 'sec-fetch-site': 'same-origin' } }),
+    env,
+    depsFor(vendor),
+  );
   expect(answer.status).toBe(303);
   const authorize = new URL(answer.headers.get('location') ?? '');
   const cookie = answer.headers
