@@ -139,6 +139,13 @@ describe('/api/app/sign-in and sign-out', () => {
     expect.soft(response.headers.get('location')).toBe('/sign-in/?error=failed');
   });
 
+  it('/api/web/sign-in/google/callback counts against the sign-in limit (a spent limit answers 303 slow_down)', async () => {
+    const spent: WebEnv = { ...webGoogle(), SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: false }) } };
+    const response = await handle(webStart('/api/web/sign-in/google/callback?code=c&state=s'), spent);
+    expect.soft(response.status).toBe(303);
+    expect.soft(response.headers.get('location')).toBe('/sign-in/?error=slow_down');
+  });
+
   it.each([
     [
       'the sign-in settings are missing',
