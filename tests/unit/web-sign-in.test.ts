@@ -207,6 +207,7 @@ describe('the start', () => {
     ['no Fetch Metadata and another Origin', { origin: 'https://evil.example.test' }],
     ['no Fetch Metadata and another Referer', { referer: 'https://evil.example.test/page' }],
     ['no Fetch Metadata, Origin or Referer', {}],
+    ['no Fetch Metadata and a Referer that is not an address', { referer: 'not an address' }],
     ['a same-origin Origin overruled by cross-site Fetch Metadata', { 'sec-fetch-site': 'cross-site', origin: ORIGIN }],
   ])('refuses terms from %s with a 303 to the sign-in page, setting no cookie', async (_name, headers) => {
     const s = stand();

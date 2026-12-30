@@ -92,13 +92,28 @@ const callbackUri = (request: Request, provider: Provider): string => `${new URL
 const clientIdOf = (env: WebEnv, provider: Provider): string =>
   (provider === 'google' ? env.WEB_GOOGLE_CLIENT_ID : env.WEB_APPLE_SERVICES_ID) ?? '';
 
+/**
+ * Whether the start came from ShyTalk's own pages (OWASP CSRF Prevention Cheat Sheet): Fetch Metadata decides when the
+ * browser sends it; otherwise the Origin, then the Referer, must be this origin. Another site's link must never count as
+ * the visitor accepting the terms.
+ */
+function fromThisOrigin(request: Request): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  if (site !== null) return site === 'same-origin';
+  const own = new URL(request.url).origin;
+  const origin = request.headers.get('origin');
+  if (origin !== null) return origin === own;
+  const referer = request.headers.get('referer');
+  return referer !== null && URL.canParse(referer) && new URL(referer).origin === own;
+}
+
 /** The start: seals a fresh state, nonce and (Google) PKCE verifier in a cookie and sends the visitor to the vendor. */
 async function startSignIn(request: Request, env: WebEnv, deps: WebSignInDeps, provider: Provider, secret: string): Promise<Response> {
   if (request.method !== 'GET') return methodNotAllowed('GET');
   const query = new URL(request.url).searchParams;
   const lang = localeOf(query.get('lang'));
   const terms = query.get('terms');
-  if (terms !== null && !TERMS_FORM.test(terms)) return seeOther(signInPage(lang, 'failed'));
+  if (terms !== null && (!TERMS_FORM.test(terms) || !fromThisOrigin(request))) return seeOther(signInPage(lang, 'failed'));
   if (terms !== null && terms !== LEGAL_VERSION) return seeOther(signInPage(lang, 'terms_changed'));
   const fresh = (): string => base64url(deps.random(32));
   const state: SignInState = {
