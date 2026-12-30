@@ -454,3 +454,41 @@ describe('/api/staff/*', () => {
     expect(await response.json()).toEqual({ error: 'sign_in_unavailable' });
   });
 });
+
+describe('/api/web/sign-in/* (shyden-labs/ShyTalk#712)', () => {
+  const browser = (path: string): Request => new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET } });
+  const signInReady = (): WebEnv => ({
+    ...env('dev'),
+    DB: {
+      prepare: () => ({ first: <T>() => Promise.resolve({ name: 'dev' } as T), bind: () => ({}) }),
+      batch: () => Promise.resolve([]),
+      exec: () => Promise.resolve({}),
+    } as D1Like,
+    SITE_ORIGIN: 'https://site.example.test',
+    BETTER_AUTH_SECRET: 'a-test-secret-that-is-long-enough-for-better-auth',
+    GOOGLE_CLIENT_IDS: 'web.apps.googleusercontent.com',
+    APPLE_AUDIENCES: 'com.shyden.shytalk',
+    SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    CODE_MAIL_LIMIT: { limit: () => Promise.resolve({ success: true }) },
+    WEB_GOOGLE_CLIENT_ID: 'web.apps.googleusercontent.com',
+    GOOGLE_WEB_CLIENT_SECRET: 'google-secret',
+  });
+
+  it("a browser's start goes to Google, returning to this site", async () => {
+    const response = await handle(browser('/api/web/sign-in/google?lang=en'), signInReady());
+    expect(response.status).toBe(303);
+    const location = new URL(response.headers.get('location') ?? '');
+    expect(location.origin + location.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(location.searchParams.get('redirect_uri')).toBe('https://site.example.test/api/web/sign-in/google/callback');
+  });
+
+  it('answers 404 for a provider this environment does not offer', async () => {
+    expect((await handle(browser('/api/web/sign-in/apple'), signInReady())).status).toBe(404);
+  });
+
+  it('answers 404 while the sign-in settings are unset', async () => {
+    const env404 = { ...env('dev'), WEB_GOOGLE_CLIENT_ID: 'web.apps.googleusercontent.com', GOOGLE_WEB_CLIENT_SECRET: 's' };
+    expect((await handle(browser('/api/web/sign-in/google'), env404)).status).toBe(404);
+  });
+});
