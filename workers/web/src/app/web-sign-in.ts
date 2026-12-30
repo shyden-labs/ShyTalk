@@ -6,11 +6,12 @@ import {
   authorizeUrl,
   base64url,
   exchangeCode,
-  offeredProviders,
   openSignIn,
+  providerSettings,
   s256Challenge,
   sealSignIn,
   SIGN_IN_COOKIE,
+  type ProviderSettings,
   type SignInState,
   type WebProviderEnv,
 } from './oidc.ts';
@@ -67,9 +68,11 @@ const methodNotAllowed = (allow: string): Response => new Response(null, { statu
 
 /** Compares two strings in time that does not depend on where they differ. */
 function sameText(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
+  const left = new TextEncoder().encode(a);
+  const right = new DataView(new TextEncoder().encode(b).buffer);
+  if (left.length !== right.byteLength) return false;
   let difference = 0;
-  for (let i = 0; i < a.length; i += 1) difference |= (a.codePointAt(i) ?? 0) ^ (b.codePointAt(i) ?? 0);
+  for (const [i, byte] of left.entries()) difference |= byte ^ right.getUint8(i);
   return difference === 0;
 }
 
@@ -81,28 +84,38 @@ function sameText(a: string, b: string): boolean {
 export async function handleWebSignIn(request: Request, env: WebSignInEnv, deps: WebSignInDeps): Promise<Response> {
   const url = new URL(request.url);
   const [name, step, ...rest] = url.pathname.slice(PREFIX.length).split('/');
-  if (!isProvider(name) || !offeredProviders(env).includes(name) || rest.length > 0) return notFound();
-  const redirectUri = `${url.origin}${PREFIX}${name}/callback`;
-  if (step === undefined) return start(request, url, name, redirectUri, env, deps);
-  if (step === 'callback') return finish(request, url, name, redirectUri, env, deps);
+  const settings = isProvider(name) && rest.length === 0 ? providerSettings(name, env) : null;
+  if (settings === null) return notFound();
+  const redirectUri = `${url.origin}${PREFIX}${settings.provider}/callback`;
+  if (step === undefined) return start(request, url, settings, redirectUri, env, deps);
+  if (step === 'callback') return finish(request, url, settings.provider, redirectUri, env, deps);
   return notFound();
 }
 
 async function start(
   request: Request,
   url: URL,
-  provider: Provider,
+  settings: ProviderSettings,
   redirectUri: string,
   env: WebSignInEnv,
   deps: WebSignInDeps,
 ): Promise<Response> {
   if (request.method !== 'GET') return methodNotAllowed('GET');
+  const { provider } = settings;
   const lang = localeOf(url.searchParams.get('lang'));
   const terms = url.searchParams.get('terms');
   if (terms !== null && terms !== LEGAL_VERSION) return redirect(`${pageIn(lang, 'sign-in')}?error=terms_changed`);
   const state = randomText(deps);
   const nonce = randomText(deps);
-  const verifier = provider === 'google' ? randomText(deps) : undefined;
+  let verifier: string | undefined;
+  let location: string;
+  if (settings.provider === 'google') {
+    verifier = randomText(deps);
+    const codeChallenge = await s256Challenge(verifier);
+    location = authorizeUrl('google', { clientId: settings.clientId, redirectUri, state, nonce, codeChallenge, lang });
+  } else {
+    location = authorizeUrl('apple', { clientId: settings.servicesId, redirectUri, state, nonce: await sha256Hex(nonce), lang });
+  }
   const value: SignInState = {
     provider,
     state,
@@ -112,17 +125,6 @@ async function start(
     terms,
     expires: deps.now() + SIGN_IN_TTL_MS,
   };
-  const location =
-    provider === 'google'
-      ? authorizeUrl('google', {
-          clientId: env.WEB_GOOGLE_CLIENT_ID ?? '',
-          redirectUri,
-          state,
-          nonce,
-          codeChallenge: await s256Challenge(verifier ?? ''),
-          lang,
-        })
-      : authorizeUrl('apple', { clientId: env.WEB_APPLE_SERVICES_ID ?? '', redirectUri, state, nonce: await sha256Hex(nonce), lang });
   const sealed = await sealSignIn(value, env.BETTER_AUTH_SECRET);
   return redirect(location, [signInCookie(provider, sealed, SIGN_IN_TTL_MS / 1000)]);
 }

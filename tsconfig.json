@@ -4,7 +4,7 @@
     "target": "es2024",
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "lib": ["es2024"],
+    "lib": ["es2024", "esnext.typedarrays"],
     "types": ["node"],
     "noEmit": true,
     "allowJs": true,
