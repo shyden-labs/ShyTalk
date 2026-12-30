@@ -532,13 +532,13 @@ describe('/api/web/sign-in/* (shyden-labs/ShyTalk#712)', () => {
 
     it('allowed counts this request against the sign-in limits', async () => {
       expect(await depsFor().allowed()).toBe(true);
-      const limited = { ...signInReady(), SIGN_IN_LIMIT: { limit: () => Promise.resolve({ success: false }) } };
+      const limited = { ...signInReady(), SIGN_IN_ADDRESS_LIMIT: { limit: () => Promise.resolve({ success: false }) } };
       expect(await depsFor(limited).allowed()).toBe(false);
     });
 
-    it('decide is the sign-in decision: a token that is not one is refused', async () => {
-      const outcome = await depsFor().decide('google', { idToken: 'not-a-token', nonce: 'n', terms: LEGAL_VERSION, locale: 'en' });
-      expect(outcome.kind).toBe('refused');
+    it('decide is the sign-in decision: terms other than the current ones are refused', async () => {
+      const outcome = await depsFor().decide('google', { idToken: 'a-token', nonce: 'n', terms: `${LEGAL_VERSION}-old`, locale: 'en' });
+      expect(outcome).toEqual({ kind: 'refused', error: 'terms_changed' });
     });
 
     it("sessionCookie is Better Auth's signed session cookie for the token", async () => {

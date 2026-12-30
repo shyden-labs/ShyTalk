@@ -229,20 +229,20 @@ function routeAppApi(request: Request, env: WebEnv): Promise<Response> {
 export function handleWebSignInRoute(request: Request, env: WebEnv): Promise<Response> {
   const ready = readyForSignIn(env);
   if (ready === null) return Promise.resolve(json(404, { error: 'not_found' }));
+  return handleWebSignIn(request, ready, webSignInDeps(request, ready));
+}
+
+/** The website sign-in routes' dependencies for one request (shyden-labs/ShyTalk#712). */
+export function webSignInDeps(request: Request, ready: ReadyEnv): WebSignInDeps {
   const auth = authFor(ready);
-  return handleWebSignIn(request, ready, {
+  return {
     fetch: (input, init) => fetch(input, init),
     now: () => Date.now(),
     random: (n) => crypto.getRandomValues(new Uint8Array(n)),
     allowed: () => signInAllowed(ready, request, null),
     decide: (provider, given) => decideProviderSignIn(ready, auth, provider, given, busyGate(ready)),
     sessionCookie: (token) => sessionCookie(auth, token),
-  });
-}
-
-/** The website sign-in routes' dependencies for one request (shyden-labs/ShyTalk#712). */
-export function webSignInDeps(request: Request, ready: ReadyEnv): WebSignInDeps {
-  throw new Error(`webSignInDeps is not written yet (${request.url}, ${ready.ENVIRONMENT_NAME})`);
+  };
 }
 
 /** A code sign-in: an authenticator code needs the TOTP key as well as the sign-in settings. */
