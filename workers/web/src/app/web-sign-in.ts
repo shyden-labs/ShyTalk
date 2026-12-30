@@ -62,7 +62,7 @@ function sameText(a: string, b: string): boolean {
   const left = new TextEncoder().encode(a);
   const right = new TextEncoder().encode(b);
   let differs = left.length ^ right.length;
-  for (let i = 0; i < left.length; i += 1) differs |= (left[i] ?? 0) ^ (right[i % Math.max(right.length, 1)] ?? 0);
+  for (const [i, byte] of left.entries()) differs |= byte ^ (right[i % Math.max(right.length, 1)] ?? 0);
   return differs === 0;
 }
 
@@ -88,9 +88,9 @@ const signInPage = (lang: Locale, error?: string): string => localePath(lang, '/
 const localeOf = (value: string | null): Locale => (LOCALES.includes(value as Locale) ? (value as Locale) : 'en');
 const callbackUri = (request: Request, provider: Provider): string => `${new URL(request.url).origin}/api/web/sign-in/${provider}/callback`;
 
-/** The client id the vendor knows this environment by. */
+/** The client id the vendor knows this environment by; `offeredProviders` has already checked that it is set. */
 const clientIdOf = (env: WebEnv, provider: Provider): string =>
-  (provider === 'google' ? env.WEB_GOOGLE_CLIENT_ID : env.WEB_APPLE_SERVICES_ID) ?? '';
+  String(provider === 'google' ? env.WEB_GOOGLE_CLIENT_ID : env.WEB_APPLE_SERVICES_ID);
 
 /**
  * Whether the start came from ShyTalk's own pages (OWASP CSRF Prevention Cheat Sheet): Fetch Metadata decides when the
@@ -177,7 +177,10 @@ async function finishSignIn(request: Request, env: WebEnv, deps: WebSignInDeps, 
   const fetchBefore: typeof fetch = (input, init) =>
     deadline.signal.aborted
       ? Promise.reject(deadline.signal.reason as Error)
-      : deps.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, deadline.signal]) : deadline.signal });
+      : deps.fetch(input, {
+          ...init,
+          signal: AbortSignal.any([init?.signal, deadline.signal].filter((signal): signal is AbortSignal => signal instanceof AbortSignal)),
+        });
   try {
     return await checkAndExchange(request, env, { ...deps, fetch: fetchBefore }, provider, secret);
   } finally {

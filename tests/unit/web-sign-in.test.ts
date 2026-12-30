@@ -374,6 +374,7 @@ describe('the callback', () => {
     ['a longer state', 'google', async () => ({ params: { code: 'c', state: 'st-and-more' }, cookie: await sealed() })],
     ['no state', 'google', async () => ({ params: { code: 'c' }, cookie: await sealed() })],
     ['no code', 'google', async () => ({ params: { state: 'st' }, cookie: await sealed() })],
+    ['a sealed state that is empty', 'google', async () => ({ params: { code: 'c', state: 'st' }, cookie: await sealed({ state: '' }) })],
     [
       'a vendor error other than a cancel',
       'google',
@@ -390,6 +391,26 @@ describe('the callback', () => {
     expect.soft(s.fetch).not.toHaveBeenCalled();
     expect.soft(s.decide).not.toHaveBeenCalled();
     expect.soft(attributes(lineNamed(answer, SIGN_IN_COOKIE))).toContain('Max-Age=0');
+  });
+
+  it("is failed when Apple's posted form cannot be read, asking the vendor nothing", async () => {
+    const s = stand();
+    const broken = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('the connection dropped'));
+      },
+    });
+    const request = new Request(`${ORIGIN}/api/web/sign-in/apple/callback`, {
+      method: 'POST',
+      headers: { cookie: await sealed({ provider: 'apple', state: 'st' }), 'content-type': 'application/x-www-form-urlencoded' },
+      body: broken,
+      duplex: 'half',
+    });
+    const answer = await handleWebSignIn(request, env, s.deps);
+    expect.soft(answer.status).toBe(303);
+    expect.soft(location(answer)).toBe('/sign-in/?error=failed');
+    expect.soft(s.fetch).not.toHaveBeenCalled();
+    expect.soft(s.decide).not.toHaveBeenCalled();
   });
 
   it("answers in the cookie's language when only the state is wrong", async () => {

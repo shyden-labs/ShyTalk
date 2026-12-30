@@ -110,6 +110,13 @@ describe('authorizeUrl', () => {
     });
     expect.soft([...url.searchParams.keys()]).toHaveLength(7);
   });
+  it('sends Google no PKCE parameters when it is given no code challenge', () => {
+    const url = new URL(
+      authorizeUrl('google', { clientId: 'web.apps.example', redirectUri: REDIRECT, state: 's1', nonce: 'n1', lang: 'en' }),
+    );
+    expect.soft(url.searchParams.has('code_challenge')).toBe(false);
+    expect.soft(url.searchParams.has('code_challenge_method')).toBe(false);
+  });
 });
 
 describe('appleClientSecret', () => {
@@ -182,6 +189,35 @@ describe('exchangeCode', () => {
     ['a body that is not JSON', () => new Response('<html>', { status: 200 })],
   ])('is failed on %s', async (_name, answer) => {
     const vendor = fetchAnswering(answer());
+    expect(
+      await exchangeCode('google', { code: 'c', redirectUri: REDIRECT, verifier: 'v' }, googleEnv, { fetch: vendor.fetch, now: () => NOW }),
+    ).toBe('failed');
+  });
+
+  it('posts Google no code_verifier when it is given none', async () => {
+    const vendor = fetchAnswering(Response.json({ id_token: 'google.id.token' }));
+    const got = await exchangeCode('google', { code: 'c1', redirectUri: REDIRECT }, googleEnv, { fetch: vendor.fetch, now: () => NOW });
+    expect.soft(got).toEqual({ idToken: 'google.id.token' });
+    expect.soft(new URLSearchParams(await vendor.asked[0]?.text()).has('code_verifier')).toBe(false);
+  });
+
+  it.each([
+    ['Google without its client secret', 'google', { WEB_GOOGLE_CLIENT_ID: 'web.apps.example' }],
+    ['Google without its client id', 'google', { GOOGLE_WEB_CLIENT_SECRET: 'g-secret' }],
+    ['Apple without its key', 'apple', appleSettings],
+  ] as const)('is failed for %s, and asks the vendor nothing', async (_name, provider, env: WebProviderEnv) => {
+    const vendor = fetchAnswering(Response.json({ id_token: 'an.id.token' }));
+    expect
+      .soft(await exchangeCode(provider, { code: 'c', redirectUri: REDIRECT }, env, { fetch: vendor.fetch, now: () => NOW }))
+      .toBe('failed');
+    expect.soft(vendor.asked).toHaveLength(0);
+  });
+
+  it.each([
+    ['null', 'null'],
+    ['a string', '"google.id.token"'],
+  ])('is failed when the vendor answers JSON %s', async (_name, json) => {
+    const vendor = fetchAnswering(new Response(json, { status: 200, headers: { 'content-type': 'application/json' } }));
     expect(
       await exchangeCode('google', { code: 'c', redirectUri: REDIRECT, verifier: 'v' }, googleEnv, { fetch: vendor.fetch, now: () => NOW }),
     ).toBe('failed');
@@ -288,6 +324,8 @@ describe('sealSignIn and openSignIn', () => {
     ],
     ['sealed with another secret', async () => sealSignIn(state, 'another-secret-just-as-long-as-the-first')],
     ['expired', async () => sealSignIn({ ...state, expires: NOW }, SECRET)],
+    ['its seal not base64url', () => Promise.resolve('e30.!!!')],
+    ['sealed but not a state', async () => sealSignIn(null as unknown as SignInState, SECRET)],
   ])('is null when %s', async (_name, cookie) => {
     expect(await openSignIn(await cookie(), SECRET, NOW)).toBeNull();
   });
