@@ -31,7 +31,7 @@ export const APPLE_ISSUERS = ['https://appleid.apple.com'];
 export const GOOGLE_KEYS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 export const APPLE_KEYS = createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
 
-const sha256Hex = async (value: string): Promise<string> =>
+export const sha256Hex = async (value: string): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
     .map((byte) => byte.toString(16).padStart(2, '0'))
     .join('');
