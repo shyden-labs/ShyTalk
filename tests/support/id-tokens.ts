@@ -97,11 +97,12 @@ export async function issuer(keys: IdTokenKeys): Promise<Issuer> {
         const request = new Request(input, init);
         const form = new URLSearchParams(await request.text());
         asked.push({ url: request.url, form });
-        const grant = grants.get(form.get('code') ?? '');
+        const code = form.get('code') ?? '';
+        const grant = grants.get(code);
         if (request.method !== 'POST' || ![GOOGLE_TOKEN_URL, APPLE_TOKEN_URL].includes(request.url) || grant === undefined) {
           return Response.json({ error: 'invalid_grant' }, { status: 400 });
         }
-        grants.delete(form.get('code') ?? '');
+        grants.delete(code);
         const vendor = request.url === APPLE_TOKEN_URL ? { iss: APPLE_ISSUER, sub: 'apple-sub-1' } : {};
         const token = await idToken({ ...vendor, aud: form.get('client_id') ?? '', nonce: grant.nonce, ...grant.claims });
         return Response.json({ id_token: token, token_type: 'Bearer', expires_in: 3600 });

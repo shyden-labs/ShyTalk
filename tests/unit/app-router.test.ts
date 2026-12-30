@@ -1,10 +1,12 @@
 import { appHeaders } from '../support/app-headers.ts';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, inject } from 'vitest';
 import { LEGAL_VERSION } from '../../apps/web/src/legal/legal.ts';
 import { CONTENT_SECURITY_POLICY, handle, type WebEnv } from '../../workers/web/src/web.ts';
 import { json } from '../../workers/web/src/http.ts';
 import { isAppApi, readyForSignIn } from '../../workers/web/src/app/router.ts';
 import { DOOR_SECRET_HEADER, type D1Like } from '../../packages/environment/index.ts';
+import { decideProviderSignIn } from '../../workers/web/src/app/sign-in.ts';
+import { GOOGLE_TOKEN_URL, issuer } from '../support/id-tokens.ts';
 
 // The busy gate (shyden-labs/ShyTalk#428) reads Cloudflare's analytics, so here it is a stand-in each test sets.
 const gate = vi.hoisted(() => ({ busy: false, envs: [] as unknown[] }));
@@ -14,6 +16,11 @@ vi.mock('../../workers/web/src/app/busy-gate.ts', () => ({
     return Promise.resolve(gate.busy);
   },
 }));
+// The shared sign-in decision stays the real one unless a test answers it (the website's round trip below).
+vi.mock('../../workers/web/src/app/sign-in.ts', async (original) => {
+  const real = await original<typeof import('../../workers/web/src/app/sign-in.ts')>();
+  return { ...real, decideProviderSignIn: vi.fn(real.decideProviderSignIn) };
+});
 beforeEach(() => {
   gate.busy = false;
   gate.envs = [];
@@ -131,6 +138,43 @@ describe('/api/app/sign-in and sign-out', () => {
     expect.soft(new URL(response.headers.get('location') ?? 'about:blank').origin).toBe('https://accounts.google.com');
     expect.soft(response.headers.getSetCookie().some((line) => line.startsWith('__Host-shytalk-sign-in='))).toBe(true);
     expect.soft(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+  });
+
+  it('/api/web/sign-in/google and its callback make a whole round trip: the code is exchanged at Google, the decision gets the ID token and nonce, and its session is set', async () => {
+    const start = await handle(webStart('/api/web/sign-in/google?lang=en'), webGoogle());
+    const authorize = new URL(start.headers.get('location') ?? 'about:blank').searchParams;
+    const carried = start.headers
+      .getSetCookie()
+      .map((line) => line.split(';')[0])
+      .join('; ');
+    const endpoint = (await issuer(inject('idTokenKeys'))).tokenEndpoint();
+    endpoint.grant('the-code', authorize.get('nonce') ?? '');
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(endpoint.fetch);
+    vi.mocked(decideProviderSignIn).mockResolvedValueOnce({ kind: 'signedIn', token: 'session-token', userId: 'u1' });
+    try {
+      const callback = new Request(
+        `https://site.example.test/api/web/sign-in/google/callback?code=the-code&state=${authorize.get('state') ?? ''}`,
+        { headers: { [DOOR_SECRET_HEADER]: SECRET, cookie: carried } },
+      );
+      const response = await handle(callback, webGoogle());
+      expect.soft(response.status).toBe(303);
+      expect.soft(response.headers.get('location')).toBe('/account/');
+      expect.soft(response.headers.getSetCookie().some((line) => /session_token=session-token\./.test(line))).toBe(true);
+      expect
+        .soft(endpoint.asked.map(({ url, form }) => [url, form.get('code'), form.get('client_id')]))
+        .toEqual([[GOOGLE_TOKEN_URL, 'the-code', 'web-client']]);
+      expect
+        .soft(vi.mocked(decideProviderSignIn))
+        .toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'google',
+          expect.objectContaining({ nonce: authorize.get('nonce'), terms: null, locale: 'en' }),
+          expect.any(Function),
+        );
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   it('/api/web/sign-in/google/callback reaches the callback (no sign-in cookie answers 303 failed)', async () => {
