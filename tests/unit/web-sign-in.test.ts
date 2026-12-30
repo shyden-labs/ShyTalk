@@ -336,6 +336,19 @@ describe('the return', () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it('with no state', async () => {
+      const { sealed } = await started('google');
+      const { deps, fetch } = makeDeps();
+      await failed(callback('google', { code: 'c' }, sealed), deps);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it('with a cookie whose signature is not whole base64url', async () => {
+      const { sealed, state } = await started('google');
+      const [body = ''] = sealed.split('.');
+      await failed(callback('google', { code: 'c', state: state.state }, `${body}.a`), makeDeps().deps, '/sign-in/?error=failed');
+    });
+
     it('with no code', async () => {
       const { sealed, state } = await started('google');
       const { deps, fetch } = makeDeps();
