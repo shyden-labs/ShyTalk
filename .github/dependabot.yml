@@ -11,6 +11,11 @@ updates:
     target-branch: 'develop'
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so every title passes a title check
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     open-pull-requests-limit: 10
     groups:
       # Vitest and @vitest/coverage-v8 must stay at one exact version
@@ -34,6 +39,11 @@ updates:
     target-branch: 'develop'
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so every title passes a title check
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     open-pull-requests-limit: 10
     groups:
       # CONFIGURED, not described. Dependabot treats actions/cache,
@@ -65,6 +75,11 @@ updates:
     target-branch: 'develop'
     schedule:
       interval: 'weekly'
+    # A named prefix, never Dependabot's guess from recent commits, so every title passes a title check
+    # (shyden-labs/repo-template#531).
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     ignore:
       - dependency-name: 'node'
         update-types:
