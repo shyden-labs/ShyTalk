@@ -39,25 +39,38 @@ const COOKIE_KEY_LABEL = 'shytalk-web-sign-in';
 const encoder = new TextEncoder();
 const present = (value: string | undefined): value is string => value !== undefined && value !== '';
 
-export const base64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCodePoint(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+export const base64url = (bytes: Uint8Array): string => bytes.toBase64({ alphabet: 'base64url', omitPadding: true });
 
+/** The bytes of unpadded base64url text, or null when it is not that (an incomplete last group included). */
 const fromBase64url = (text: string): Uint8Array<ArrayBuffer> | null => {
   if (!/^[\w-]+$/.test(text)) return null;
-  return Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.codePointAt(0) ?? 0);
+  try {
+    return Uint8Array.fromBase64(text, { alphabet: 'base64url' });
+  } catch {
+    return null;
+  }
 };
 
 const base64urlJson = (value: unknown): string => base64url(encoder.encode(JSON.stringify(value)));
 
+/** A provider's settings, once every id and secret it uses is set. */
+export type ProviderSettings =
+  | { provider: 'google'; clientId: string; clientSecret: string }
+  | { provider: 'apple'; servicesId: string; teamId: string; keyId: string; key: string };
+
+/** The settings this environment has for a provider, or null when any it needs is missing. */
+export function providerSettings(provider: Provider, env: WebProviderEnv): ProviderSettings | null {
+  if (provider === 'google') {
+    const { WEB_GOOGLE_CLIENT_ID: clientId, GOOGLE_WEB_CLIENT_SECRET: clientSecret } = env;
+    return present(clientId) && present(clientSecret) ? { provider, clientId, clientSecret } : null;
+  }
+  const { WEB_APPLE_SERVICES_ID: servicesId, APPLE_TEAM_ID: teamId, APPLE_WEB_KEY_ID: keyId, APPLE_WEB_KEY: key } = env;
+  return present(servicesId) && present(teamId) && present(keyId) && present(key) ? { provider, servicesId, teamId, keyId, key } : null;
+}
+
 /** The providers this environment can offer: each needs every id and secret it uses. */
 export function offeredProviders(env: WebProviderEnv): Provider[] {
-  const offered: Provider[] = [];
-  if (present(env.WEB_GOOGLE_CLIENT_ID) && present(env.GOOGLE_WEB_CLIENT_SECRET)) offered.push('google');
-  if ([env.WEB_APPLE_SERVICES_ID, env.APPLE_TEAM_ID, env.APPLE_WEB_KEY_ID, env.APPLE_WEB_KEY].every(present)) offered.push('apple');
-  return offered;
+  return (['google', 'apple'] as const).filter((provider) => providerSettings(provider, env) !== null);
 }
 
 /** The link that sends the visitor to the provider. Apple asks for a scope, so it must answer by form post. */
@@ -73,8 +86,7 @@ export function authorizeUrl(
           scope: 'openid email profile',
           state: p.state,
           nonce: p.nonce,
-          code_challenge: p.codeChallenge ?? '',
-          code_challenge_method: 'S256',
+          ...(p.codeChallenge === undefined ? {} : { code_challenge: p.codeChallenge, code_challenge_method: 'S256' }),
           hl: p.lang,
         })
       : new URLSearchParams({ ...common, response_mode: 'form_post', scope: 'email', state: p.state, nonce: p.nonce });
@@ -86,15 +98,8 @@ export async function s256Challenge(verifier: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))));
 }
 
-const pemBody = (pem: string): Uint8Array<ArrayBuffer> =>
-  fromBase64url(
-    pem
-      .replaceAll(/-----(BEGIN|END) PRIVATE KEY-----/g, '')
-      .replaceAll(/\s/g, '')
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replaceAll('=', ''),
-  ) ?? new Uint8Array();
+/** A PEM key's DER bytes; base64 decoding skips the line breaks. Throws when the key is not base64. */
+const pemBody = (pem: string): Uint8Array<ArrayBuffer> => Uint8Array.fromBase64(pem.replaceAll(/-----(BEGIN|END) PRIVATE KEY-----/g, ''));
 
 /** Apple's client secret: an ES256 JWT signed with the Sign in with Apple key, made fresh for each exchange. */
 export async function appleClientSecret(p: {
@@ -118,32 +123,30 @@ export async function appleClientSecret(p: {
 }
 
 async function tokenRequest(
-  provider: Provider,
+  settings: ProviderSettings,
   p: { code: string; redirectUri: string; verifier?: string },
-  env: WebProviderEnv,
   now: number,
 ): Promise<{ url: string; form: Record<string, string> }> {
   const common = { grant_type: 'authorization_code', code: p.code, redirect_uri: p.redirectUri };
-  if (provider === 'google') {
+  if (settings.provider === 'google') {
     return {
       url: GOOGLE_TOKEN,
       form: {
         ...common,
-        client_id: env.WEB_GOOGLE_CLIENT_ID ?? '',
-        client_secret: env.GOOGLE_WEB_CLIENT_SECRET ?? '',
-        code_verifier: p.verifier ?? '',
+        client_id: settings.clientId,
+        client_secret: settings.clientSecret,
+        ...(p.verifier === undefined ? {} : { code_verifier: p.verifier }),
       },
     };
   }
-  const servicesId = env.WEB_APPLE_SERVICES_ID ?? '';
   const secret = await appleClientSecret({
-    teamId: env.APPLE_TEAM_ID ?? '',
-    keyId: env.APPLE_WEB_KEY_ID ?? '',
-    servicesId,
-    pkcs8Pem: env.APPLE_WEB_KEY ?? '',
+    teamId: settings.teamId,
+    keyId: settings.keyId,
+    servicesId: settings.servicesId,
+    pkcs8Pem: settings.key,
     now,
   });
-  return { url: APPLE_TOKEN, form: { ...common, client_id: servicesId, client_secret: secret } };
+  return { url: APPLE_TOKEN, form: { ...common, client_id: settings.servicesId, client_secret: secret } };
 }
 
 /**
@@ -156,12 +159,14 @@ export async function exchangeCode(
   env: WebProviderEnv,
   deps: { fetch: typeof fetch; now: () => number },
 ): Promise<{ idToken: string } | 'failed'> {
+  const settings = providerSettings(provider, env);
+  if (settings === null) return 'failed';
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, EXCHANGE_TIMEOUT_MS);
   try {
-    const { url, form } = await tokenRequest(provider, p, env, deps.now());
+    const { url, form } = await tokenRequest(settings, p, deps.now());
     const answer = await deps.fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
@@ -202,9 +207,10 @@ export async function openSignIn(cookie: string | null, secret: string, now: num
   const [body, signature, ...rest] = (cookie ?? '').split('.');
   if (body === undefined || signature === undefined || rest.length > 0) return null;
   const mac = fromBase64url(signature);
-  if (mac === null || !(await crypto.subtle.verify('HMAC', await cookieKey(secret), mac, encoder.encode(body)))) return null;
   const bytes = fromBase64url(body);
-  if (bytes === null) return null;
+  if (mac === null || bytes === null || !(await crypto.subtle.verify('HMAC', await cookieKey(secret), mac, encoder.encode(body)))) {
+    return null;
+  }
   const state = JSON.parse(new TextDecoder().decode(bytes)) as SignInState;
   return state.expires > now ? state : null;
 }
