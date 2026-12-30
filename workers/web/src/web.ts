@@ -16,6 +16,7 @@ import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
 import type { AnnouncerNamespace } from './app/announcer.ts';
+import type { WebProviderEnv } from './app/oidc.ts';
 import { HOOK_PATH, handleGithubHook, type HookEnv } from './roadmap/hook-route.ts';
 import { handleRoadmapApi, isRoadmapApi } from './roadmap/routes.ts';
 import { roadmapLocale, serveRoadmapPage } from './roadmap/page.ts';
@@ -59,7 +60,7 @@ function policyFor(pathname: string, shydeskOrigin: string | undefined): string 
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
-export interface WebEnv extends HookEnv {
+export interface WebEnv extends HookEnv, WebProviderEnv {
   /** Which environment this Worker is (a var): only TEST and DEV sit behind a door. */
   ENVIRONMENT_NAME: 'prod' | 'test' | 'dev';
   /** The environment's door secret (a Wrangler secret, TEST and DEV only). */
