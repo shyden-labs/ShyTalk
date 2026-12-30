@@ -120,6 +120,37 @@ describe('/api/app/sign-in and sign-out', () => {
       headers: { [DOOR_SECRET_HEADER]: SECRET, ...appHeaders('web') },
     });
 
+  // The website's own sign-in (shyden-labs/ShyTalk#712): a start and its callback, reached before the rest of /api/*.
+  const webGoogle = (): WebEnv => ({ ...ready(), WEB_GOOGLE_CLIENT_ID: 'web-client', GOOGLE_WEB_CLIENT_SECRET: 'web-secret' });
+  const webStart = (path: string): Request =>
+    new Request(`https://site.example.test${path}`, { headers: { [DOOR_SECRET_HEADER]: SECRET, 'sec-fetch-site': 'same-origin' } });
+
+  it('/api/web/sign-in/google starts a sign-in: 303 to Google with the sign-in cookie, under the site headers', async () => {
+    const response = await handle(webStart(`/api/web/sign-in/google?lang=en&terms=${LEGAL_VERSION}`), webGoogle());
+    expect.soft(response.status).toBe(303);
+    expect.soft(new URL(response.headers.get('location') ?? 'about:blank').origin).toBe('https://accounts.google.com');
+    expect.soft(response.headers.getSetCookie().some((line) => line.startsWith('__Host-shytalk-sign-in='))).toBe(true);
+    expect.soft(response.headers.get('content-security-policy')).toBe(CONTENT_SECURITY_POLICY);
+  });
+
+  it('/api/web/sign-in/google/callback reaches the callback (no sign-in cookie answers 303 failed)', async () => {
+    const response = await handle(webStart('/api/web/sign-in/google/callback?code=c&state=s'), webGoogle());
+    expect.soft(response.status).toBe(303);
+    expect.soft(response.headers.get('location')).toBe('/sign-in/?error=failed');
+  });
+
+  it.each([
+    [
+      'the sign-in settings are missing',
+      (): WebEnv => ({ ...env('dev'), WEB_GOOGLE_CLIENT_ID: 'web-client', GOOGLE_WEB_CLIENT_SECRET: 'web-secret' }),
+    ],
+    ['the website provider settings are missing', ready],
+  ])('/api/web/sign-in/google is 404 when %s', async (_name, made) => {
+    const response = await handle(webStart('/api/web/sign-in/google?lang=en'), made());
+    expect.soft(response.status).toBe(404);
+    expect.soft(response.headers.getSetCookie()).toEqual([]);
+  });
+
   it.each(['/api/app/sign-in/google', '/api/app/sign-in/apple'])(
     '%s reaches the sign-in handler (a bad body answers 400)',
     async (path) => {
