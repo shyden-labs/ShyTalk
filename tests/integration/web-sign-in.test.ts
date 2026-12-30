@@ -159,7 +159,7 @@ describe('website sign-in on D1', () => {
       const answer = await handleWebSignIn(callback(which, `code-${sub}`, started), env, depsFor(vendor));
 
       expect.soft(answer.status).toBe(303);
-      expect.soft(new URL(answer.headers.get('location') ?? '', ORIGIN).pathname).toBe('/en/account/');
+      expect.soft(new URL(answer.headers.get('location') ?? '', ORIGIN).pathname).toBe('/account/');
       const pair = cookieNamed(answer, await sessionName());
       expect.soft(pair).toBeDefined();
       expect.soft(await sessionTaken(pair ?? '')).toBe(true);
@@ -187,7 +187,7 @@ describe('website sign-in on D1', () => {
 
     expect.soft(answer.status).toBe(303);
     const location = new URL(answer.headers.get('location') ?? '', ORIGIN);
-    expect.soft(`${location.pathname}${location.hash}`).toBe('/en/sign-in/#second-step&methods=totp');
+    expect.soft(`${location.pathname}${location.hash}`).toBe('/sign-in/#second-step&methods=totp');
     expect.soft(location.search).toBe('');
     expect.soft(cookieNamed(answer, await sessionName())).toBeUndefined();
     expect.soft(await count('session WHERE userId = ?', user?.id)).toBe(0);
@@ -229,8 +229,6 @@ describe('website sign-in on D1', () => {
     expect.soft(answers.map((one) => one.status)).toEqual([303, 303]);
     const user = await local.DB.prepare('SELECT id FROM "user" WHERE email = ?').bind(email).first<{ id: string }>();
     expect.soft(await count('session WHERE userId = ?', user?.id)).toBe(1);
-    expect
-      .soft(answers.map((one) => new URL(one.headers.get('location') ?? '', ORIGIN).pathname))
-      .toEqual(['/en/account/', '/en/sign-in/']);
+    expect.soft(answers.map((one) => new URL(one.headers.get('location') ?? '', ORIGIN).pathname)).toEqual(['/account/', '/sign-in/']);
   });
 });
