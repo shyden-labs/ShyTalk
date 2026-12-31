@@ -219,6 +219,43 @@ describe('website sign-in on D1', () => {
     expect.soft(await count('session WHERE userId = ?', user?.id)).toBe(1);
   });
 
+  it('an unknown Google identity started without the terms is sent back with no_account, and no member or session is made', async () => {
+    const email = 'web-no-terms@example.test';
+    const vendor = provider.tokenEndpoint();
+    const started = await start('google', vendor, null);
+    vendor.grant('code-no-terms', started.nonce, { email, sub: 'g-web-no-terms' });
+
+    const answer = await handleWebSignIn(callback('google', 'code-no-terms', started), env, depsFor(vendor));
+
+    expect.soft(answer.status).toBe(303);
+    const location = new URL(answer.headers.get('location') ?? '', ORIGIN);
+    expect.soft(location.pathname).toBe('/sign-in/');
+    expect.soft(location.searchParams.get('error')).toBe('no_account');
+    expect.soft(cookieNamed(answer, await sessionName())).toBeUndefined();
+    expect.soft(await count('"user" WHERE email = ?', email)).toBe(0);
+  });
+
+  it('an unknown Google identity with the terms while sign-ups are closed is sent back with sign_ups_closed, and no member or session is made', async () => {
+    const email = 'web-closed@example.test';
+    const closed = { ...env, SIGNUPS_OPEN: 'false' };
+    const vendor = provider.tokenEndpoint();
+    const deps: WebSignInDeps = {
+      ...depsFor(vendor),
+      decide: (which, given) => decideProviderSignIn(closed, auth, which, given, NOT_BUSY),
+    };
+    const started = await start('google', vendor, LEGAL_VERSION);
+    vendor.grant('code-closed', started.nonce, { email, sub: 'g-web-closed' });
+
+    const answer = await handleWebSignIn(callback('google', 'code-closed', started), closed, deps);
+
+    expect.soft(answer.status).toBe(303);
+    const location = new URL(answer.headers.get('location') ?? '', ORIGIN);
+    expect.soft(location.pathname).toBe('/sign-in/');
+    expect.soft(location.searchParams.get('error')).toBe('sign_ups_closed');
+    expect.soft(cookieNamed(answer, await sessionName())).toBeUndefined();
+    expect.soft(await count('"user" WHERE email = ?', email)).toBe(0);
+  });
+
   it('the same callback sent twice makes one session', async () => {
     const email = 'web-replay@example.test';
     const vendor = provider.tokenEndpoint();
