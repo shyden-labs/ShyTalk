@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { isAbsolute, resolve } from 'node:path';
 import { install, main } from '../../scripts/install-edge.ts';
 
 // The installer is stood in: a unit test starts no process.
@@ -49,16 +50,28 @@ describe('install', () => {
   const warnings = (): string[] => stdout.mock.calls.map(([t]) => String(t)).filter((t) => t.startsWith('::warning::'));
   const timeouts = (): unknown[] => spawn.mock.calls.map((call) => call[2]?.timeout);
 
+  it("runs the repository's own Playwright by its full path, never one found on PATH (SonarCloud S4036)", async () => {
+    spawn.mockReturnValue(ran());
+    await install(pause, clock);
+    const command = spawn.mock.calls[0]?.[0] ?? '';
+    expect(isAbsolute(command)).toBe(true);
+    expect(command).toBe(resolve(import.meta.dirname, '../../node_modules/.bin/playwright'));
+  });
+
   it('installs Edge once with its OS packages, passing the output through, each try killed after 165 s', async () => {
     spawn.mockReturnValue(ran({ stdout: 'Edge is installed\n', stderr: 'debconf: delaying package configuration\n' }));
     await expect(install(pause, clock)).resolves.toBe(0);
     // 10 green runs took 15-21 s to install, 136-147 s when the cache missed.
-    expect(spawn).toHaveBeenCalledExactlyOnceWith('node_modules/.bin/playwright', ['install', '--with-deps', 'msedge'], {
-      encoding: 'utf8',
-      stdio: ['inherit', 'pipe', 'pipe'],
-      timeout: 165_000,
-      killSignal: 'SIGKILL',
-    });
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      resolve(import.meta.dirname, '../../node_modules/.bin/playwright'),
+      ['install', '--with-deps', 'msedge'],
+      {
+        encoding: 'utf8',
+        stdio: ['inherit', 'pipe', 'pipe'],
+        timeout: 165_000,
+        killSignal: 'SIGKILL',
+      },
+    );
     expect(stdout).toHaveBeenCalledWith('Edge is installed\n');
     expect(stderr).toHaveBeenCalledWith('debconf: delaying package configuration\n');
     expect(pause).not.toHaveBeenCalled();
