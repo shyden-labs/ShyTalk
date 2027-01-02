@@ -97,6 +97,8 @@ jobs:
           DOOR_SECRET: ${{ secrets.DOOR_SECRET }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           TOTP_KEY: ${{ secrets.TOTP_KEY }}
+          GOOGLE_WEB_CLIENT_SECRET: ${{ secrets.GOOGLE_WEB_CLIENT_SECRET }}
+          APPLE_WEB_KEY: ${{ secrets.APPLE_WEB_KEY }}
           ROADMAP_APP_KEY: ${{ secrets.ROADMAP_APP_KEY }}
           SIGNUPS_OPEN: ${{ vars.SIGNUPS_OPEN }}
           ROADMAP_WEBHOOK_SECRET: ${{ secrets.ROADMAP_WEBHOOK_SECRET }}
@@ -174,6 +176,19 @@ jobs:
             exit 1
           fi
           printf '%s' "$TOTP_KEY" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put TOTP_KEY --env dev || { echo "::error title=deploy-dev failed::the dev authenticator key was not set"; exit 1; }
+          # shyden-labs/ShyTalk#712: the website's Google and Apple sign-in. A
+          # missing secret leaves only that provider off (its route answers 404),
+          # so it warns and puts nothing rather than failing the deploy.
+          if [ -n "$GOOGLE_WEB_CLIENT_SECRET" ]; then
+            printf '%s' "$GOOGLE_WEB_CLIENT_SECRET" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put GOOGLE_WEB_CLIENT_SECRET --env dev || { echo "::error title=deploy-dev failed::the dev website Google secret was not set"; exit 1; }
+          else
+            echo "::warning title=GOOGLE_WEB_CLIENT_SECRET missing::Set GOOGLE_WEB_CLIENT_SECRET in the dev environment (shyden-labs/ShyTalk#712); until then the website offers no Google sign-in."
+          fi
+          if [ -n "$APPLE_WEB_KEY" ]; then
+            printf '%s' "$APPLE_WEB_KEY" | "$GITHUB_WORKSPACE/node_modules/.bin/wrangler" secret put APPLE_WEB_KEY --env dev || { echo "::error title=deploy-dev failed::the dev website Apple key was not set"; exit 1; }
+          else
+            echo "::warning title=APPLE_WEB_KEY missing::Set APPLE_WEB_KEY in the dev environment (shyden-labs/ShyTalk#712); until then the website offers no Apple sign-in."
+          fi
           # shyden-labs/ShyTalk#321: the roadmap reads the board as its
           # read-only App (#320), whose key is kept in the dev environment.
           if [ -z "$ROADMAP_APP_KEY" ]; then

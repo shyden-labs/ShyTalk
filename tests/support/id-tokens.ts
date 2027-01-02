@@ -33,6 +33,22 @@ export interface Issuer {
   idToken(claims?: Claims): Promise<string>;
   /** An Apple ID token carrying the SHA-256 of `rawNonce`, as Apple's native sign-in signs it. */
   appleToken(rawNonce: string, claims?: Claims): Promise<string>;
+  /** A stand-in for Google's and Apple's token endpoints (shyden-labs/ShyTalk#712). */
+  tokenEndpoint(): TokenEndpoint;
+}
+
+export const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+export const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';
+
+/**
+ * The vendors' token endpoints as `fetch` sees them: a granted code is exchanged once for an ID token carrying the
+ * nonce the authorize request sent, as Google and Apple echo it; any other code, or the same one again, is
+ * `invalid_grant` (RFC 6749 §4.1.2: a code is single use). `asked` keeps each form body, in order.
+ */
+export interface TokenEndpoint {
+  fetch: typeof fetch;
+  grant(code: string, nonce: string, claims?: Claims): void;
+  asked: { url: string; form: URLSearchParams }[];
 }
 
 export const sha256Hex = async (value: string): Promise<string> =>
@@ -74,5 +90,28 @@ export async function issuer(keys: IdTokenKeys): Promise<Issuer> {
     idToken,
     appleToken: async (rawNonce, claims = {}) =>
       idToken({ iss: APPLE_ISSUER, aud: APPLE_ID, sub: 'apple-sub-1', nonce: await sha256Hex(rawNonce), ...claims }),
+    tokenEndpoint: () => {
+      const grants = new Map<string, { nonce: string; claims: Claims }>();
+      const asked: TokenEndpoint['asked'] = [];
+      const fetchToken = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        const request = new Request(input, init);
+        const form = new URLSearchParams(await request.text());
+        asked.push({ url: request.url, form });
+        const code = form.get('code') ?? '';
+        const grant = grants.get(code);
+        if (request.method !== 'POST' || ![GOOGLE_TOKEN_URL, APPLE_TOKEN_URL].includes(request.url) || grant === undefined) {
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        grants.delete(code);
+        const vendor = request.url === APPLE_TOKEN_URL ? { iss: APPLE_ISSUER, sub: 'apple-sub-1' } : {};
+        const token = await idToken({ ...vendor, aud: form.get('client_id') ?? '', nonce: grant.nonce, ...grant.claims });
+        return Response.json({ id_token: token, token_type: 'Bearer', expires_in: 3600 });
+      };
+      return {
+        fetch: fetchToken,
+        grant: (code, nonce, claims = {}) => grants.set(code, { nonce, claims }),
+        asked,
+      };
+    },
   };
 }

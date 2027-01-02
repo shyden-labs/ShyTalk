@@ -10,12 +10,14 @@
  */
 import { createMarkerGuard, requireDoorSecret, type D1Like } from '../../../packages/environment/index.ts';
 import { handleClosedTesting, isClosedTesting, type ClosedTestingEnv } from './api/closed-testing.ts';
-import { handleAppApi, handleStaff, handleStaffDocsPage, isAppApi } from './app/router.ts';
+import { handleAppApi, handleStaff, handleStaffDocsPage, handleWebSignInRoute, isAppApi } from './app/router.ts';
+import { isWebSignIn } from './app/web-sign-in.ts';
 import { isStaffDocs } from './staff/docs-route.ts';
 import { json } from './http.ts';
 import { SHYDESK_CALLBACK_PATH, handleShyDeskCallback, type ShyDeskCallbackEnv } from './moderation/callback-route.ts';
 import type { RateLimit } from './app/sign-in.ts';
 import type { AnnouncerNamespace } from './app/announcer.ts';
+import type { WebProviderEnv } from './app/oidc.ts';
 import { HOOK_PATH, handleGithubHook, type HookEnv } from './roadmap/hook-route.ts';
 import { handleRoadmapApi, isRoadmapApi } from './roadmap/routes.ts';
 import { roadmapLocale, serveRoadmapPage } from './roadmap/page.ts';
@@ -59,7 +61,7 @@ function policyFor(pathname: string, shydeskOrigin: string | undefined): string 
   return shydeskOrigin !== undefined && SUPPORT_PATH.test(pathname) ? supportPolicy(shydeskOrigin) : CONTENT_SECURITY_POLICY;
 }
 
-export interface WebEnv extends HookEnv {
+export interface WebEnv extends HookEnv, WebProviderEnv {
   /** Which environment this Worker is (a var): only TEST and DEV sit behind a door. */
   ENVIRONMENT_NAME: 'prod' | 'test' | 'dev';
   /** The environment's door secret (a Wrangler secret, TEST and DEV only). */
@@ -237,6 +239,7 @@ async function served(request: Request, env: WebEnv): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (isRoadmapApi(pathname)) return handleRoadmapApi(request, env);
   if (isAppApi(pathname)) return handleAppApi(request, env);
+  if (isWebSignIn(pathname)) return handleWebSignInRoute(request, env);
   if (pathname.startsWith('/api/')) return handleApi(request, env);
   // The roadmap page answers with the latest board already drawn in (shyden-labs/ShyTalk#321).
   const roadmap = roadmapLocale(pathname);

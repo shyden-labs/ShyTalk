@@ -10,7 +10,9 @@ import { d1StaffFloorStore, handleStaffApi } from '../staff/floor-route.ts';
 import { handleStaffDocs } from '../staff/docs-route.ts';
 import type { WebEnv } from '../web.ts';
 import { getAuth } from '../auth/better-auth.ts';
-import { handleSignIn, handleSignOut, type Provider } from './sign-in.ts';
+import { decideProviderSignIn, handleSignIn, handleSignOut, signInAllowed, type Provider } from './sign-in.ts';
+import { handleWebSignIn } from './web-sign-in.ts';
+import { sessionCookie } from './code-sign-in.ts';
 import { handleAnnounce, handleLive } from './announcer.ts';
 import { d1UiStore, handleUi } from './ui.ts';
 import { emailDeps, handleEmailStart, handleEmailVerify } from './email-routes.ts';
@@ -257,6 +259,24 @@ function totpSetupRoute(request: Request, env: WebEnv, isSetup: boolean): Promis
   if (ready === null || TOTP_KEY === undefined) return Promise.resolve(json(503, { error: 'sign_in_unavailable' }));
   const deps = totpRouteDeps(request, ready, TOTP_KEY, authFor(ready));
   return isSetup ? handleTotpSetup(request, deps) : handleTotpConfirm(request, deps);
+}
+
+/**
+ * The website's Google and Apple sign-in (shyden-labs/ShyTalk#712): its start and callback, with the real clock, random
+ * source and vendor fetch, the app route's sign-in limit and the shared decision. Without the sign-in settings it is 404.
+ */
+export function handleWebSignInRoute(request: Request, env: WebEnv): Promise<Response> {
+  const ready = readyForSignIn(env);
+  if (ready === null) return Promise.resolve(new Response(null, { status: 404 }));
+  const auth = authFor(ready);
+  return handleWebSignIn(request, env, {
+    fetch: (input, init) => globalThis.fetch(input, init),
+    now: Date.now,
+    random: (n) => crypto.getRandomValues(new Uint8Array(n)),
+    allowed: () => signInAllowed(ready, request, null),
+    decide: (provider, given) => decideProviderSignIn(ready, auth, provider, given, busyGate(ready)),
+    sessionCookie: (token) => sessionCookie(auth, token),
+  });
 }
 
 /** Better Auth with the passkey hooks, which reach the app's own tables (plan 7, shyden-labs/ShyTalk#134). */

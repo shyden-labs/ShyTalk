@@ -95,6 +95,10 @@ describe('app sign-in config', () => {
   // client. The three Android clients only bind the package to its keys.
   const GOOGLE_WEB = '415977447751-nu1hom2nn6dlg15gdh02de1kl3rm3onj.apps.googleusercontent.com';
   const GOOGLE_IOS = '415977447751-s5v065q1pv58mjqp12bmosknv2g96ak1.apps.googleusercontent.com';
+  // DEV's website sign-in (shyden-labs/ShyTalk#712): the web client made 28 Dec 2026 ("ShyTalk web (DEV)") and the
+  // Services ID made 29 Dec 2026 ("ShyTalk web DEV"). TEST and PROD get theirs at release.
+  const DEV_WEB_GOOGLE = '415977447751-f2ccc7lkefoeq5q8na6gemfndlirp2as.apps.googleusercontent.com';
+  const DEV_WEB_APPLE = 'app.shytalk.web.dev';
 
   it.each(Object.entries(ORIGINS))(
     '%s holds its origin, the client IDs, the bundle ID and its mail region and sender as vars',
@@ -104,8 +108,13 @@ describe('app sign-in config', () => {
         // The busy gate's own account (shyden-labs/ShyTalk#736).
         CF_ACCOUNT_ID: name === 'prod' ? PROD : NON_PROD,
         SITE_ORIGIN: origin,
-        GOOGLE_CLIENT_IDS: `${GOOGLE_WEB},${GOOGLE_IOS}`,
-        APPLE_AUDIENCES: 'com.shyden.shytalk',
+        GOOGLE_CLIENT_IDS: name === 'dev' ? `${GOOGLE_WEB},${GOOGLE_IOS},${DEV_WEB_GOOGLE}` : `${GOOGLE_WEB},${GOOGLE_IOS}`,
+        APPLE_AUDIENCES: name === 'dev' ? `com.shyden.shytalk,${DEV_WEB_APPLE}` : 'com.shyden.shytalk',
+        // The website's own sign-in ids (shyden-labs/ShyTalk#712): DEV's only; the Apple key's ids come with the key.
+        WEB_GOOGLE_CLIENT_ID: name === 'dev' ? DEV_WEB_GOOGLE : '',
+        WEB_APPLE_SERVICES_ID: name === 'dev' ? DEV_WEB_APPLE : '',
+        APPLE_TEAM_ID: '',
+        APPLE_WEB_KEY_ID: '',
         MAIL_REGION: MAIL[name as keyof typeof MAIL].region,
         MAIL_FROM: MAIL[name as keyof typeof MAIL].from,
         // Production holds until the full release; dev and test never do (shyden-labs/ShyTalk#261).
@@ -120,6 +129,32 @@ describe('app sign-in config', () => {
       });
     },
   );
+
+  describe('website sign-in config (shyden-labs/ShyTalk#712)', () => {
+    const vars = (name: string): Record<string, string> => environment(name)['vars'] as Record<string, string>;
+    const listed = (value: string | undefined): string[] => (value ?? '').split(',');
+
+    it.each(Object.keys(ORIGINS))('%s names every website sign-in var, empty where it has none yet', (name) => {
+      for (const key of ['WEB_GOOGLE_CLIENT_ID', 'WEB_APPLE_SERVICES_ID', 'APPLE_TEAM_ID', 'APPLE_WEB_KEY_ID'])
+        expect.soft(typeof vars(name)[key], key).toBe('string');
+    });
+
+    it.each(Object.keys(ORIGINS))('%s accepts tokens for its own website ids', (name) => {
+      const { WEB_GOOGLE_CLIENT_ID: google = '', WEB_APPLE_SERVICES_ID: apple = '' } = vars(name);
+      if (google !== '') expect.soft(listed(vars(name)['GOOGLE_CLIENT_IDS'])).toContain(google);
+      if (apple !== '') expect.soft(listed(vars(name)['APPLE_AUDIENCES'])).toContain(apple);
+    });
+
+    it.each(['test', 'prod'])('%s offers no website sign-in until its release', (name) => {
+      expect.soft(vars(name)['WEB_GOOGLE_CLIENT_ID']).toBe('');
+      expect.soft(vars(name)['WEB_APPLE_SERVICES_ID']).toBe('');
+    });
+
+    it('dev holds its website ids', () => {
+      expect.soft(vars('dev')['WEB_GOOGLE_CLIENT_ID']).toBe(DEV_WEB_GOOGLE);
+      expect.soft(vars('dev')['WEB_APPLE_SERVICES_ID']).toBe(DEV_WEB_APPLE);
+    });
+  });
 
   it.each(Object.keys(ORIGINS))('%s holds no Oracle setting as a var: those are secrets', (name) => {
     expect(Object.keys(environment(name)['vars'] as Config).filter((key) => key.startsWith('OCI_'))).toEqual([]);
