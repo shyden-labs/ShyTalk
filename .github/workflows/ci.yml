@@ -121,20 +121,8 @@ jobs:
       - id: classify
         run: node scripts/change-scope.ts
       - run: node scripts/npm-ci.ts
-      # DIAGNOSTIC for shyden-labs/ShyTalk#772, removed before #769 merges: samples the
-      # runner's CPU, memory and disk wait every second and records each test's duration,
-      # so a test passing the 1 s limit can be matched to what the runner was doing then.
       - if: steps.classify.outputs.scope != 'docs-only'
-        run: |
-          mkdir -p diagnostics
-          (vmstat -t 1 > diagnostics/vmstat.txt 2>&1 &)
-          npm run test:coverage -- --reporter=default --reporter=json --outputFile.json=diagnostics/unit-timings.json
-      - if: always() && steps.classify.outputs.scope != 'docs-only'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-diagnostics-772
-          path: diagnostics/
-          retention-days: 7
+        run: npm run test:coverage
 
   # The site end-to-end suite (shyden-labs/ShyTalk#51 AC4): the built pages served by the
   # real web Worker under `wrangler dev` as DEV, behind the door with a fresh

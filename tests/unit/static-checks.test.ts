@@ -89,9 +89,7 @@ describe('ci.yml', () => {
       { name: '', run: '', if: '' },
       { name: '', run: 'node scripts/change-scope.ts', if: '' },
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
-      // DIAGNOSTIC for shyden-labs/ShyTalk#772, reverted before #769 merges: the sampled coverage run and its upload.
-      { name: '', run: '|', if: CODE },
-      { name: '', run: '', if: `always() && ${CODE}` },
+      { name: '', run: 'npm run test:coverage', if: CODE },
     ]);
   });
 
