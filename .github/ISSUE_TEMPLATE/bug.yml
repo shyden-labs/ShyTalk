@@ -1,0 +1,96 @@
+# How a bug is reported: set questions, so every report holds what debugging needs (shyden-labs/repo-template#447,
+# Refs #766). GitHub's issue form syntax:
+# docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+name: Report a bug
+description: Something went wrong. A few questions, and screenshots or videos if there are any.
+title: 'Bug: '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. The questions marked with a star are needed to find the cause.
+
+        Leave out passwords, keys, tokens and personal details: a report is public.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - Not sure
+        - The website
+        - Signing up or signing in
+        - The Android app
+        - The iPhone or iPad app
+        - The roadmap
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What went wrong, as it was seen. For a page, include its address.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What was done, step by step?
+      description: From the start, one step per line, so the problem can be made to happen again.
+      placeholder: |
+        1. Opened https://shytalk.app/
+        2. Pressed Sign in
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Any message or output
+      description: Copy any error message or the last lines printed, and paste them here exactly as they are.
+      render: shell
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Not sure
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: dropdown
+    id: machine
+    attributes:
+      label: Where was it running?
+      options:
+        - Not sure
+        - An Android phone or tablet
+        - An iPhone or iPad
+        - A web browser on a computer
+        - A web browser on a phone or tablet
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Its system and version
+      description: Such as Android 16 or iOS 26.2. For a web browser, add its name and version, such as Chrome 143.
+  - type: input
+    id: version
+    attributes:
+      label: ShyTalk version
+      description: For the app, the version in its store listing, such as 0.2.0. For the website, the date and time it happened.
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshots or videos
+      description: Drag screenshots or videos into this box, or paste a screenshot. They upload with the report.
