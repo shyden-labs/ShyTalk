@@ -126,6 +126,13 @@ describe('install', () => {
     expect(pause).toHaveBeenCalledTimes(2);
   });
 
+  it('still tries with the last millisecond of the budget', async () => {
+    now.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValue(209_999);
+    spawn.mockReturnValueOnce(badKey).mockReturnValueOnce(result({}));
+    await expect(install(pause, now)).resolves.toBe(0);
+    expect(spawn.mock.calls.map(([, , options]) => options?.timeout)).toEqual([165_000, 1]);
+  });
+
   it('fails at once when the installer cannot start, which is no failed download', async () => {
     spawn.mockReturnValue(result({ status: null, error: new Error('spawnSync node_modules/.bin/playwright ENOENT') }));
     await expect(install(pause, now)).rejects.toThrow('the Edge installer did not run: spawnSync node_modules/.bin/playwright ENOENT');
