@@ -101,9 +101,10 @@ describe('CI download caching (shyden-labs/ShyTalk#375)', () => {
     expect(e2e).toMatch(/Dir::Cache::Archives/);
   });
 
-  it('web-e2e installs Edge inside a timeout shorter than its step, naming the last download when it stalls', () => {
+  it('web-e2e installs Edge by the script that limits each try and names a stall’s last download', () => {
+    // scripts/install-edge.ts holds the limits and the tries again, tested in install-edge.test.ts (shyden-labs/ShyTalk#774).
     const e2e = text('ci.yml:web-e2e-browser');
-    expect(e2e).toMatch(/timeout --kill-after=\d+ \d+ [^\n]*playwright install --with-deps msedge/);
-    expect(e2e).toMatch(/stalled[^\n]*last download/);
+    expect(e2e).toMatch(/timeout-minutes: 4\n +run: node scripts\/install-edge\.ts\n/);
+    expect(e2e).not.toMatch(/playwright install --with-deps msedge/);
   });
 });

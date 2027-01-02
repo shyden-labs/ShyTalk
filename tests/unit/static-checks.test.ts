@@ -186,7 +186,8 @@ describe('ci.yml', () => {
       { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: EDGE },
       { name: 'Read the Ubuntu security lists from the Azure mirror', run: '|', if: EDGE },
       { name: 'Restore the Edge download', run: '', if: EDGE },
-      { name: 'Install Microsoft Edge', run: '|', if: EDGE },
+      // A failed download is tried again inside the step (shyden-labs/ShyTalk#774).
+      { name: 'Install Microsoft Edge', run: 'node scripts/install-edge.ts', if: EDGE },
       { name: 'Read the installed Edge version and drop older downloads', run: '|', if: EDGE },
       {
         name: 'Save the Edge download for later runs',
