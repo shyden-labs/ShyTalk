@@ -210,8 +210,8 @@ jobs:
           restore-keys: msedge-debs-
       - name: Install Microsoft Edge
         if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
-        # The script tries a failed download again, all inside 210 s (shyden-labs/ShyTalk#774).
-        timeout-minutes: 4
+        # The script tries a failed download again, all inside 420 s (shyden-labs/ShyTalk#774).
+        timeout-minutes: 8
         run: node scripts/install-edge.ts
       - name: Read the installed Edge version and drop older downloads
         if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
