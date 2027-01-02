@@ -182,11 +182,12 @@ describe('ci.yml', () => {
       { name: '', run: 'node scripts/change-scope.ts', if: '' },
       { name: '', run: 'node scripts/npm-ci.ts', if: '' },
       // Edge and its OS packages come from the cache, and the install names its last download if it stalls
-      // (shyden-labs/ShyTalk#375; the steps are checked in ci-download-cache.test.ts).
+      // (shyden-labs/ShyTalk#375; the steps are checked in ci-download-cache.test.ts), trying a failed download
+      // again (shyden-labs/ShyTalk#774; scripts/install-edge.ts).
       { name: 'Keep apts downloads in the Edge cache folder', run: '|', if: EDGE },
       { name: 'Read the Ubuntu security lists from the Azure mirror', run: '|', if: EDGE },
       { name: 'Restore the Edge download', run: '', if: EDGE },
-      { name: 'Install Microsoft Edge', run: '|', if: EDGE },
+      { name: 'Install Microsoft Edge', run: 'node scripts/install-edge.ts', if: EDGE },
       { name: 'Read the installed Edge version and drop older downloads', run: '|', if: EDGE },
       {
         name: 'Save the Edge download for later runs',
