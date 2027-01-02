@@ -210,16 +210,9 @@ jobs:
           restore-keys: msedge-debs-
       - name: Install Microsoft Edge
         if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
-        timeout-minutes: 3
-        shell: bash
-        run: |
-          set -o pipefail
-          status=0
-          timeout --kill-after=5 165 node_modules/.bin/playwright install --with-deps msedge 2>&1 | tee "$RUNNER_TEMP/edge-install.log" || status=$?
-          if [ "$status" = 124 ]; then
-            echo "::error::Edge install stalled at 165 s; its last download was: $(grep -E '^Get:' "$RUNNER_TEMP/edge-install.log" | tail -n 1)"
-          fi
-          exit "$status"
+        # The script tries a failed download again, all inside 420 s (shyden-labs/ShyTalk#774).
+        timeout-minutes: 8
+        run: node scripts/install-edge.ts
       - name: Read the installed Edge version and drop older downloads
         if: steps.classify.outputs.scope != 'docs-only' && matrix.browser == 'msedge'
         id: edge
