@@ -19,6 +19,7 @@ import {
   roadmapWebhookSecret,
   shydeskCallbackSecret,
 } from './targets.ts';
+import { E2E_RUN_LIMIT_MINUTES } from './run-limit.ts';
 
 const PORT = 8787;
 /**
@@ -122,6 +123,8 @@ export default defineConfig({
   testDir: '.',
   forbidOnly: true,
   retries: 0,
+  // A hang ends the run as a failure naming its tests, before CI's job limit cancels the job (shyden-labs/ShyTalk#770).
+  globalTimeout: E2E_RUN_LIMIT_MINUTES * 60_000,
   // CI's one-suite check (shyden-labs/ShyTalk#239) reads the JSON report and the shared package's assertion counts
   // from the repository root; Playwright resolves a relative outputFile from this config's folder, so each is absolute.
   reporter: [
