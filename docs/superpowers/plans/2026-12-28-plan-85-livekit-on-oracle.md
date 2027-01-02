@@ -79,14 +79,21 @@ Each task ends with its read-back written on #85.
    ones. Pass 2 places LibreTranslate: it is the old app's, unused, so Task 2 stops and disables it (not uninstalled),
    following the least-functionality standard (NIST SP 800-53 CM-7: turn off what is not needed). A translation
    feature, if one is ever ruled, gets its own ticket.
-1. **(After Decision A and the parked subnet move.)** London's network, security list and iptables alike, each rule
+1. **(Decision A and the move are done: every shytalk-vcn part and `shytalk-api` are in `shytalk-dev`, read back 1 Jan 2027.)** London's network, security list and iptables alike, each rule
    read back: 443/TCP only from Cloudflare's published ranges (https://www.cloudflare.com/ips/, read when the task
    starts); 7881/TCP and the UDP mux ports 7882-7883 (Task 2) to the world; 22/TCP from the Cloud Shell or a named
    address only. Closed: 80, 3478/UDP, 5349/TCP, 50000-50100/UDP (TURN and the port range go, Task 2); `rpcbind`
    stopped and disabled (CM-7). The SSH change is made last, from a second open session, so a mistake cannot lock the
    agent out.
+   Pass 3 read the starting rules (1 Jan 2027, as the agent and over SSH): the security list opens 22, 80, 443 and
+   **7880-7881/TCP** to the world, plus 5349/TCP, 3478/UDP and 50000-50100/UDP; iptables accepts the same except 7880,
+   which it rejects. So 7880 is closed at the security list too (the list and iptables must agree: defence in depth),
+   leaving 7881/TCP alone. Oracle's default ICMP rules stay (type 3 code 4 from anywhere, type 3 from 10.0.0.0/16:
+   path MTU discovery). Cloudflare's list is 15 IPv4 and 7 IPv6 ranges today, 22 rules per port, well inside a
+   security list's limit; read again when the task starts.
 2. **Upgrade and reconfigure London's LiveKit; no Docker.** LiveKit already runs as a systemd service (1.10.1), so
-   this replaces its binary with the pinned **v1.14.1** release (checksum from the release page checked) and edits
+   this replaces its binary with the pinned **v1.14.1** release (still the latest on 1 Jan 2027; London is `x86_64`,
+   so the asset is `livekit_1.14.1_linux_amd64.tar.gz`, checked against the release's `checksums.txt`) and edits
    `/etc/livekit.yaml` (old file kept as a dated backup, 30 days): `rtc.udp_port: 7882-7883` (a mux of at least one
    port per vCPU, as LiveKit's config sample recommends) replacing the 50000-50100 range, `tcp_port: 7881`,
    `use_external_ip: true`, TURN off (see "Not in this plan"), and two key pairs, DEV and TEST, whose secrets are made
@@ -121,6 +128,14 @@ The app and website joining calls (later plans); TURN (London runs it today for 
 Task 2 and added back only if Task 4 measures a network that needs it).
 
 ## Review log
+
+- Pass 3, 1 Jan 2027: the move finished (security list, subnets, route table, internet gateway and the instance all
+  in `shytalk-dev`, read back as the agent, #85 comment 8275118204), so the reads Tasks 1-2 start with were run,
+  changing nothing: security list and iptables rules, services, memory (954 MB, 527 available), architecture, LiveKit's
+  latest release, Cloudflare's ranges. Findings: (1) the security list opens 7880 to the world, which iptables hides:
+  Task 1 closes it at the list too; (2) the binary asset is amd64; (3) v1.14.1 is still the latest. Tasks 1-3 change
+  the server and are run as the plan's work, each with its read-back on #85; nothing else could be run before them.
+  No finding left: self-approved.
 
 - Pass 2, 30 Dec 2026: read against London itself (SSH, read only), LiveKit's latest release and config sample, and
   Cloudflare's certificate limits. Findings: (1) `voice.dev.shytalk.app` is two levels deep, outside Universal SSL:
