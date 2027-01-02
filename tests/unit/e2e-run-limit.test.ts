@@ -18,6 +18,11 @@ interface Workflow {
 const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as Workflow;
 const jobLimit = ci.jobs['web-e2e-browser']?.['timeout-minutes'];
 
+// Loaded while the file is collected, not inside a test: the config's import graph took 569 ms on CI, over half of a
+// unit test's 1 s limit (shyden-labs/ShyTalk#772).
+process.env.E2E_DOOR_SECRET ??= 'unit-test-door-secret';
+const { default: e2eConfig } = await import('../end-to-end/playwright.config.ts');
+
 describe('the end-to-end run limit', () => {
   it('falls due before each browser job is cancelled, leaving room for setup and the report', () => {
     expect(jobLimit).toBeTypeOf('number');
@@ -28,9 +33,7 @@ describe('the end-to-end run limit', () => {
     expect(E2E_RUN_LIMIT_MINUTES).toBeGreaterThanOrEqual(9);
   });
 
-  it('is the global timeout the end-to-end config sets', async () => {
-    process.env.E2E_DOOR_SECRET ??= 'unit-test-door-secret';
-    const { default: config } = await import('../end-to-end/playwright.config.ts');
-    expect(config.globalTimeout).toBe(E2E_RUN_LIMIT_MINUTES * 60_000);
+  it('is the global timeout the end-to-end config sets', () => {
+    expect(e2eConfig.globalTimeout).toBe(E2E_RUN_LIMIT_MINUTES * 60_000);
   });
 });
